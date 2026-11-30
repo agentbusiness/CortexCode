@@ -47,6 +47,7 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("prompts/plan.md", include_str!("../data/prompts/plan.md")),
     ("prompts/plan_edit.md", include_str!("../data/prompts/plan_edit.md")),
     ("prompts/describe.md", include_str!("../data/prompts/describe.md")),
+    ("prompts/contract.md", include_str!("../data/prompts/contract.md")),
     ("prompts/knowledge.md", include_str!("../data/prompts/knowledge.md")),
     ("prompts/learn.md", include_str!("../data/prompts/learn.md")),
     ("prompts/procedure.md", include_str!("../data/prompts/procedure.md")),

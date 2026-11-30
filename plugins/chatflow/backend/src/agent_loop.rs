@@ -1967,7 +1967,7 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                             }
                             FormAnswer::Answered { .. } => {
                                 let params = json!({"session_id": env.session_id, "call_id": call.id, "resume": resume, "shown": true});
-                                outcome = env.host.get::<ToolOutcome>(tools_methods::MCP_ANSWER, params).await?;
+                                outcome = Box::new(env.host.get::<ToolOutcome>(tools_methods::MCP_ANSWER, params).await?);
                             }
                             FormAnswer::Stopped => {
                                 if !resume.is_empty() {
