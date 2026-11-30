@@ -7,6 +7,13 @@
 //! - One model call's `reasoning`, `assistant_message` and `tool_call` entries (same `run_id` and
 //!   `step`) -> one assistant message, immediately followed by its calls' `tool_result`s as tool
 //!   messages (the raw call name and argument text the model wrote are replayed verbatim).
+//! - A `tool_result` with `attachments` (a tool that answered with a picture, `look`): for a model
+//!   that takes images the pictures are image parts of the tool message, before its text; any other
+//!   model gets the text and each picture's file. A picture leaves the prompt only where the result
+//!   is rewritten in place anyway (a later look at the same target, the notebook, a fold: all at a
+//!   settle or a compaction), as one line naming its file; between those points it never moves.
+//! - `mockup`, `ui` and `resumed` entries are the person's view (the conversation draws them): the
+//!   model reads what happened in its tool results and host notes.
 //! - Host reads (`tool_call`/`tool_result` with `host: true`) -> one host message per consecutive
 //!   group, numbered.
 //! - `route` entries (router and decide outputs) -> a short host message stating the decision.
@@ -421,9 +428,13 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
             if base.is_empty() { command.trim().to_owned() } else { base }
         })
     };
+    // What a look showed: its target as the call named it. A later settled look at the same target
+    // replaces the earlier picture.
+    let look_of = |call: &JournalEntry| -> Option<String> { call.data.get("args")?.get("target").and_then(Value::as_str).map(|target| target.trim().to_owned()).filter(|target| !target.is_empty()) };
     let mut edited_at: HashMap<String, u64> = HashMap::new();
     let mut read_at: HashMap<String, u64> = HashMap::new();
     let mut run_at: HashMap<String, u64> = HashMap::new();
+    let mut look_at: HashMap<String, u64> = HashMap::new();
     for result in settled.iter().filter(|entry| entry.kind == kinds::TOOL_RESULT) {
         let Some(call) = calls.get(str_field(&result.data, "call_id")) else { continue };
         let ok = bool_field(&result.data, "ok");
@@ -444,6 +455,12 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
             "run" => {
                 if let Some(command) = command_of(call) {
                     let at = run_at.entry(command).or_insert(0);
+                    *at = (*at).max(result.seq);
+                }
+            }
+            "look" if ok => {
+                if let Some(target) = look_of(call) {
+                    let at = look_at.entry(target).or_insert(0);
                     *at = (*at).max(result.seq);
                 }
             }
@@ -503,6 +520,10 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
             "run" => {
                 let command = command_of(call)?;
                 later(&run_at, &command, result.seq).then(|| ds.text("run_superseded", &[("command", command.trim())]))
+            }
+            "look" => {
+                let target = look_of(call)?;
+                later(&look_at, &target, result.seq).then(|| attachments::picture_stub(ds, &attachments::of_entry(&result.data)))
             }
             _ => None,
         }
@@ -607,6 +628,20 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
             return str_field(&earlier.data, "output").to_owned();
         }
         render_base(result)
+    };
+    // A result's tool message: its text, and its pictures while the result stands as it was
+    // written. Rewritten in place (above: only at a settle or a compaction), the pictures go with
+    // it and one line names their file.
+    let tool_message = |result: &JournalEntry| -> ChatMessage {
+        let rendered = render_output(result);
+        let pictures = attachments::of_entry(&result.data);
+        if pictures.is_empty() {
+            ChatMessage::new("tool", rendered)
+        } else if rendered != str_field(&result.data, "output") {
+            ChatMessage::new("tool", attachments::picture_stub(ds, &pictures))
+        } else {
+            attachments::tool_message(ds, rendered, &pictures, image_input)
+        }
     };
     let failed_calls: HashSet<&str> = entries
         .iter()
@@ -786,7 +821,7 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
             messages.push(message);
             for call in &tool_calls {
                 let mut tool = match results.get(&call.id) {
-                    Some(result) => ChatMessage::new("tool", render_output(result)),
+                    Some(result) => tool_message(result),
                     None => ChatMessage::new("tool", ds.text("no_result", &[])),
                 };
                 tool.tool_call_id = Some(call.id.clone());
@@ -986,6 +1021,13 @@ fn emit_other(
         kinds::ROUTE => messages.push(host_message(ds, &describe_decision(ds, data))),
         kinds::NOTE if bool_field(data, "host_message") && pins.short_baselines.contains(&entry.seq) && str_field(data, "purpose") == "baseline" => {
             messages.push(host_message(ds, str_field(data, "short")))
+        }
+        // A note with pictures (a failed screen check's crop pair): the pictures go with the text,
+        // as image parts for a model that takes images.
+        kinds::NOTE if bool_field(data, "host_message") && data.get("attachments").is_some() => {
+            let attached = attachments::of_entry(data);
+            let text = attachments::message_text(ds, str_field(data, "text"), &attached, image_input);
+            messages.push(attachments::user_message(format!("{} {text}", ds.text("host_prefix", &[])), &attached, image_input))
         }
         kinds::NOTE if bool_field(data, "host_message") => messages.push(host_message(ds, str_field(data, "text"))),
         kinds::TOOL_RESULT if is_host(entry) => {

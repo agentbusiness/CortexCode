@@ -19,6 +19,14 @@
 //! - **Notifications.** Only alerts reach the person: at once when critical, malicious, exploited,
 //!   a campaign indicator or a live credential; the rest in one daily digest. Quiet and muted
 //!   findings never notify.
+//! - **The same mistake elsewhere.** After a finding is fixed in a session, the sentinel looks for
+//!   the other places with the same cause, once per fixed finding: the host gathers the session's
+//!   real change (`tools.timeline`, `tools.timeline.diff`) and the candidate places (the code
+//!   graph's search on the sink and on its function, that function's callers), and one session
+//!   judges one place per step. Each place is recorded as a finding with `source: variant`
+//!   ([`variant`]), linked to the fixed one (`VARIANT_OF`): `found` ones are open findings, the
+//!   ruled-out and the could-not-tell ones are kept without ever notifying. The fixing session is
+//!   never widened; a found place waits for the person.
 //!
 //! Records live in the graph (`docs/GRAPH-MODEL.md`, "Security sentinel"): the feed cursors and
 //! the last sweep on `SecuritySentinel` and `SecurityFeed` nodes, mute rules as `SecurityMute`
@@ -58,7 +66,28 @@ pub mod methods {
     /// The filter for another app's security events (a process, a connection, a file, a login):
     /// [`super::JudgeParams`] -> [`super::JudgeResult`], one short judgment each.
     pub const JUDGE: &str = "skills-security.judge";
-    pub const ALL: &[&str] = &[STATUS, FLEET, SWEEP, TRIAGE, INVESTIGATE, MUTE_ADD, MUTE_LIST, MUTE_REMOVE, AFFECTED, JUDGE];
+    /// The verdict on the one place the calling session is judging in a search for the same
+    /// mistake as a fixed finding: [`super::VariantVerdictParams`] ->
+    /// [`super::VariantVerdictResult`]. Only from a command of that session (the frame stamps
+    /// `_command_session`); the host knows which place the session was given.
+    pub const VARIANT_VERDICT: &str = "skills-security.variant.verdict";
+    pub const ALL: &[&str] = &[STATUS, FLEET, SWEEP, TRIAGE, INVESTIGATE, MUTE_ADD, MUTE_LIST, MUTE_REMOVE, AFFECTED, JUDGE, VARIANT_VERDICT];
+}
+
+/// A place compared with a fixed finding (`memory.security.findings.put` with `source`
+/// [`variant::SOURCE`], `variant_of` the fixed finding): what its `verdict` says.
+pub mod variant {
+    /// The `source` of a finding the search after a fix recorded.
+    pub const SOURCE: &str = "variant";
+    /// The same condition is missing here: an open finding like any other.
+    pub const FOUND: &str = "found";
+    /// The condition is already present; the reason names the line that has it.
+    pub const RULED_OUT: &str = "ruled_out";
+    /// It could not be told; the reason names what is missing (a library the graph does not cover).
+    pub const UNKNOWN: &str = "unknown";
+    pub const VERDICTS: &[&str] = &[FOUND, RULED_OUT, UNKNOWN];
+    /// The status of a `ruled_out` or `unknown` place: kept, never listed as open, never told.
+    pub const NOTED: &str = "noted";
 }
 
 pub mod topics {
@@ -167,6 +196,9 @@ pub struct SentinelStatus {
     pub judging: u32,
     #[serde(default)]
     pub investigations: u32,
+    /// Fixed findings whose other places with the same mistake are being searched or wait for it.
+    #[serde(default)]
+    pub variant_searches: u32,
     /// Campaign persistence found on this computer itself, outside any project, one line each.
     #[serde(default)]
     pub machine: Vec<String>,
@@ -403,4 +435,30 @@ pub struct JudgeVerdict {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct JudgeResult {
     pub verdicts: Vec<JudgeVerdict>,
+}
+
+/// [`methods::VARIANT_VERDICT`] parameters.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct VariantVerdictParams {
+    /// One of [`variant::VERDICTS`].
+    pub verdict: String,
+    /// One sentence: for `found` what is missing here, for `ruled_out` what already stops it, for
+    /// `unknown` what could not be read.
+    pub reason: String,
+    /// `path:line`. For `found` the line of this place that does the unguarded thing (the sink a
+    /// fix must change); for `ruled_out` the line that has the condition. Not needed for `unknown`.
+    #[serde(default)]
+    pub line: Option<String>,
+}
+
+/// [`methods::VARIANT_VERDICT`] result.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct VariantVerdictResult {
+    /// The place judged, as `path:line`.
+    pub place: String,
+    /// The verdict as recorded.
+    pub verdict: String,
+    /// Places of this search still to judge after this one.
+    #[serde(default)]
+    pub left: u32,
 }

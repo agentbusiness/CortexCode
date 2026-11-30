@@ -352,6 +352,166 @@ fn format_tab(value: &Value) -> String {
     format!("tab {}  {}  {}\n", s(value, "tab_id"), s(value, "url"), s(value, "title"))
 }
 
+fn format_mockups(value: &Value) -> String {
+    let mockups = value.get("mockups").and_then(Value::as_array).cloned().unwrap_or_default();
+    if mockups.is_empty() {
+        return "no mockups in this project\n".to_owned();
+    }
+    let mut out = String::new();
+    for mockup in &mockups {
+        let version = mockup.get("version").and_then(Value::as_u64).unwrap_or(0);
+        let _ = writeln!(out, "{}  [{}]  v{version}  {}", s(mockup, "id"), s(mockup, "status"), s(mockup, "title"));
+    }
+    out
+}
+
+fn format_styles(value: &Value) -> String {
+    let list = |key: &str| value.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let (tokens, parts) = (list("tokens"), list("parts"));
+    if tokens.is_empty() && parts.is_empty() {
+        return "no design tokens or shared parts found in this project's code\n".to_owned();
+    }
+    let mut out = String::new();
+    for token in &tokens {
+        let _ = writeln!(out, "{}  {}  {}", s(token, "name"), s(token, "kind"), s(token, "value"));
+    }
+    for part in &parts {
+        let _ = writeln!(out, "part {}  {}", s(part, "name"), s(part, "source"));
+    }
+    out
+}
+
+fn format_screen(value: &Value) -> String {
+    let css = s(value, "css").trim_end();
+    if css.is_empty() {
+        return format!("{}\n", s(value, "html").trim_end());
+    }
+    format!("{}\n\n{css}\n", s(value, "html").trim_end())
+}
+
+fn format_design_comments(value: &Value) -> String {
+    let comments = value.get("comments").and_then(Value::as_array).cloned().unwrap_or_default();
+    if comments.is_empty() {
+        return "no comments\n".to_owned();
+    }
+    let mut out = String::new();
+    for comment in &comments {
+        let _ = writeln!(out, "{}  [{}]  {}  {}  {}", s(comment, "id"), s(comment, "state"), s(comment, "screen_id"), s(comment, "part"), s(comment, "text"));
+    }
+    out
+}
+
+/// The `notes` of a design answer, one per line.
+fn design_notes(value: &Value, out: &mut String) {
+    for note in value.get("notes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let _ = writeln!(out, "{note}");
+    }
+}
+
+fn format_design_capture(value: &Value) -> String {
+    let empty = Value::Null;
+    let (mockup, screen) = (value.get("mockup").unwrap_or(&empty), value.get("screen").unwrap_or(&empty));
+    let side = |name: &str| screen.get(name).and_then(Value::as_u64).unwrap_or(0);
+    let mut out = format!("mockup {}  screen {}  {}x{}  {}\n", s(mockup, "id"), s(screen, "id"), side("width"), side("height"), s(mockup, "title"));
+    design_notes(value, &mut out);
+    out
+}
+
+fn format_design_outline(value: &Value) -> String {
+    let nodes = value.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default();
+    if nodes.is_empty() {
+        return "the screen has no parts\n".to_owned();
+    }
+    // A part comes after the part it stands in: its depth is one more than its parent's.
+    let mut depth: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    let mut out = String::new();
+    for node in &nodes {
+        let level = node.get("parent").and_then(Value::as_str).and_then(|parent| depth.get(parent)).map_or(0, |level| level + 1);
+        depth.insert(s(node, "part").to_owned(), level);
+        let _ = writeln!(out, "{}{}  {}  {}", "  ".repeat(level), s(node, "part"), s(node, "tag"), s(node, "name"));
+    }
+    out
+}
+
+fn format_paths(value: &Value) -> String {
+    let paths = value.get("paths").and_then(Value::as_array).cloned().unwrap_or_default();
+    if paths.is_empty() {
+        return "nothing was written\n".to_owned();
+    }
+    paths.iter().filter_map(Value::as_str).map(|path| format!("{path}\n")).collect()
+}
+
+fn format_design_import(value: &Value) -> String {
+    let mut out = match value.get("mockup").filter(|mockup| mockup.is_object()) {
+        Some(mockup) => format!("mockup {}  {}\n", s(mockup, "id"), s(mockup, "title")),
+        None => {
+            let count = |key: &str| value.get(key).and_then(Value::as_u64).unwrap_or(0);
+            format!("{} tokens, {} parts\n", count("tokens"), count("parts"))
+        }
+    };
+    design_notes(value, &mut out);
+    out
+}
+
+fn format_design_icons(value: &Value) -> String {
+    let list = |key: &str| value.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
+    let (sets, icons) = (list("sets"), list("icons"));
+    if sets.is_empty() {
+        return "no icon set is installed in this project (for example: npm install lucide-static)\n".to_owned();
+    }
+    let mut out = String::new();
+    let mut total = 0;
+    for set in &sets {
+        let count = set.get("count").and_then(Value::as_u64).unwrap_or(0);
+        total += count;
+        let _ = writeln!(out, "{}  {count}", s(set, "set"));
+    }
+    // Without a query the service lists every icon of every set: then the sets alone are shown.
+    if icons.len() as u64 >= total {
+        return out;
+    }
+    if icons.is_empty() {
+        out.push_str("no icon has that name; try a shorter query\n");
+    }
+    for icon in &icons {
+        let _ = writeln!(out, "{}  {}", s(icon, "set"), s(icon, "name"));
+    }
+    out
+}
+
+fn format_design_serve(value: &Value) -> String {
+    let command = value.get("command").and_then(Value::as_array).map(|words| words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    let url = s(value, "url");
+    match (command.is_empty(), url.is_empty()) {
+        (true, true) => "no server declared for this project\n".to_owned(),
+        (false, false) => format!("{command}  {url}\n"),
+        (false, true) => format!("{command}\n"),
+        (true, false) => format!("{url}\n"),
+    }
+}
+
+fn format_design_compare(value: &Value) -> String {
+    let differences = value.get("differences").and_then(Value::as_array).cloned().unwrap_or_default();
+    if value.get("pass").and_then(Value::as_bool).unwrap_or(differences.is_empty()) {
+        let mut out = format!("matches ({} parts)\n", value.get("matched").and_then(Value::as_u64).unwrap_or(0));
+        design_notes(value, &mut out);
+        return out;
+    }
+    if differences.is_empty() {
+        return "does not match; no single difference was named\n".to_owned();
+    }
+    let mut out = String::new();
+    for (index, difference) in differences.iter().enumerate() {
+        let source = match s(difference, "source") {
+            "" => String::new(),
+            source => format!("  {source}"),
+        };
+        let _ = writeln!(out, "{}. {}{source}", index + 1, s(difference, "text"));
+    }
+    design_notes(value, &mut out);
+    out
+}
+
 fn format_snapshot(value: &Value) -> String {
     format!("{}  {}\n{}\n", s(value, "url"), s(value, "title"), s(value, "tree").trim_end())
 }
@@ -970,6 +1130,211 @@ pub fn commands() -> Vec<Command> {
             prepare: Prepare::BrowserTab,
             build: plain_args,
             format: format_screenshot,
+        },
+        Command {
+            path: "browser capture",
+            method: "browser.capture",
+            summary: "The page's visible elements in document order, each with its box and styles (JSON).",
+            positional: &[],
+            schema: schema(json!({"tab_id": tab()}), &[]),
+            prepare: Prepare::BrowserTab,
+            build: plain_args,
+            format: format_json,
+        },
+        Command {
+            path: "browser measure",
+            method: "browser.measure",
+            summary: "Every part of the page (elements with data-cx): box, text, styles, and what overflows or overlaps (JSON).",
+            positional: &[],
+            schema: schema(json!({"tab_id": tab(), "attr": string("The attribute that marks a part (default data-cx).")}), &[]),
+            prepare: Prepare::BrowserTab,
+            build: plain_args,
+            format: format_json,
+        },
+        Command {
+            path: "browser pick",
+            method: "browser.pick",
+            summary: "Turn the element picker on in a tab: the person's next click there names an element. --off turns it off.",
+            positional: &[],
+            schema: schema(json!({"tab_id": tab(), "off": boolean("Turn the picker off.")}), &[]),
+            prepare: Prepare::BrowserTab,
+            build: |_context, mut args| {
+                let off = args.remove("off").and_then(|off| off.as_bool()).unwrap_or(false);
+                args.insert("on".to_owned(), json!(!off));
+                Ok(Value::Object(args))
+            },
+            format: format_json,
+        },
+        Command {
+            path: "design mockups",
+            method: "design.mockup.list",
+            summary: "The project's mockups: id, status, version, title.",
+            positional: &[],
+            schema: schema(json!({}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_mockups,
+        },
+        Command {
+            path: "design styles",
+            method: "design.styles.read",
+            summary: "The project's design tokens (name, kind, value) and reusable parts, read from its code.",
+            positional: &[],
+            schema: schema(json!({"refresh": boolean("Read the code again instead of answering from the last read.")}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_styles,
+        },
+        Command {
+            path: "design screen",
+            method: "design.screen.read",
+            summary: "One screen of a mockup: its HTML (parts carry data-cx ids), then its CSS.",
+            positional: &["mockup_id", "screen_id"],
+            schema: schema(
+                json!({"mockup_id": string("The mockup's id (cx design mockups)."), "screen_id": string("The screen's id (s1, s2, ...)."), "version": integer("A version of the mockup (default: the current one).")}),
+                &["mockup_id", "screen_id"],
+            ),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_screen,
+        },
+        Command {
+            path: "design comments",
+            method: "design.comment.list",
+            summary: "The comments on a mockup: id, state, screen, part, text.",
+            positional: &["mockup_id"],
+            schema: schema(
+                json!({"mockup_id": string("The mockup's id (cx design mockups)."), "state": string("Only comments in this state (open, sent, resolved, orphaned).")}),
+                &["mockup_id"],
+            ),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_design_comments,
+        },
+        Command {
+            path: "design capture",
+            method: "design.capture.run",
+            summary: "A browser tab's page as a clean screen of a new mockup; prints the mockup's and the screen's id.",
+            positional: &["tab_id"],
+            schema: schema(json!({"tab_id": tab(), "title": string("The mockup's title (default: the page's title).")}), &[]),
+            prepare: Prepare::BrowserTab,
+            build: |context, mut args| {
+                if let Some(session) = &context.session_id {
+                    args.entry("session_id").or_insert(json!(session));
+                }
+                Ok(with(args, json!({"project_id": context.project()?})))
+            },
+            format: format_design_capture,
+        },
+        Command {
+            path: "design compare",
+            method: "design.compare.run",
+            summary: "What a built page does differently from a mockup screen: `matches`, or one numbered line per difference.",
+            positional: &["screen", "url"],
+            schema: schema(
+                json!({"screen": string("<mockup_id>/<screen_id>, with @<version> for another version than the approved one."), "url": string("The built page's address, e.g. http://localhost:5173/export."), "version": integer("A version of the mockup (default: the approved one).")}),
+                &["screen", "url"],
+            ),
+            prepare: Prepare::None,
+            build: |context, mut args| {
+                let screen = args.remove("screen").and_then(|screen| screen.as_str().map(str::to_owned)).unwrap_or_default();
+                let (target, version) = match screen.rsplit_once('@') {
+                    Some((target, version)) => (target, Some(version.parse::<u32>().map_err(|_| format!("`{version}` is not a version number; write <mockup_id>/<screen_id>@<number>"))?)),
+                    None => (screen.as_str(), None),
+                };
+                let Some((mockup_id, screen_id)) = target.split_once('/').filter(|(mockup_id, screen_id)| !mockup_id.is_empty() && !screen_id.is_empty()) else {
+                    return Err(format!("`{screen}` is not <mockup_id>/<screen_id>; the ids are in `cx design mockups` and `cx design screen`"));
+                };
+                args.insert("mockup_id".to_owned(), json!(mockup_id));
+                args.insert("screen_id".to_owned(), json!(screen_id));
+                if let Some(version) = version {
+                    args.insert("version".to_owned(), json!(version));
+                }
+                if let Some(session) = &context.session_id {
+                    args.entry("session_id").or_insert(json!(session));
+                }
+                Ok(Value::Object(args))
+            },
+            format: format_design_compare,
+        },
+        Command {
+            path: "design outline",
+            method: "design.outline",
+            summary: "A screen's parts in document order: part, tag, name, indented by depth.",
+            positional: &["mockup_id", "screen_id"],
+            schema: schema(json!({"mockup_id": string("The mockup's id (cx design mockups)."), "screen_id": string("The screen's id (s1, s2, ...).")}), &["mockup_id", "screen_id"]),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_design_outline,
+        },
+        Command {
+            path: "design export",
+            method: "design.export.run",
+            summary: "A mockup or one screen as files: html, svg, png, jpeg, webp, pdf, tokens, design-md, project.",
+            positional: &["mockup_id", "format"],
+            schema: schema(
+                json!({
+                    "mockup_id": string("The mockup's id (cx design mockups)."),
+                    "format": string("html, svg, png, jpeg, webp, pdf, tokens, design-md or project."),
+                    "screen_id": string("Only this screen (default: every screen)."),
+                    "into": string("The folder to write into; for project, a folder of the repository."),
+                }),
+                &["mockup_id", "format"],
+            ),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_paths,
+        },
+        Command {
+            path: "design import",
+            method: "design.import.run",
+            summary: "A design file (pen, fig, html, svg) as a new mockup, or a token file as the project's tokens.",
+            positional: &["path"],
+            schema: schema(
+                json!({"path": string("The file, absolute or relative to the project's root."), "format": string("pen, fig, html, svg, tokens or design-md (default: from the file's ending).")}),
+                &["path"],
+            ),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_design_import,
+        },
+        Command {
+            path: "design icons",
+            method: "design.icons.list",
+            summary: "The icon sets installed in the project: set and count; with a query, the icons named so.",
+            positional: &["query"],
+            schema: schema(json!({"query": string("Only icons whose name holds this text.")}), &[]),
+            prepare: Prepare::None,
+            build: |context, args| {
+                let query = args.get("query").and_then(Value::as_str).map(str::trim).unwrap_or("").to_owned();
+                let mut out = Map::new();
+                out.insert("project_id".to_owned(), json!(context.project()?));
+                if !query.is_empty() {
+                    out.insert("query".to_owned(), json!(query));
+                }
+                Ok(Value::Object(out))
+            },
+            format: format_design_icons,
+        },
+        Command {
+            path: "design icon",
+            method: "design.icons.read",
+            summary: "One icon of an installed set as SVG markup.",
+            positional: &["set", "name"],
+            schema: schema(json!({"set": string("The set, as `cx design icons` prints it (lucide, heroicons/24/outline)."), "name": string("The icon's name.")}), &["set", "name"]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: |value| format!("{}\n", s(value, "svg").trim_end()),
+        },
+        Command {
+            path: "design serve",
+            method: "design.serve.resolve",
+            summary: "How the project is served for a look: the command and its address. Nothing is started.",
+            positional: &[],
+            schema: schema(json!({}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_design_serve,
         },
         Command {
             path: "research search",

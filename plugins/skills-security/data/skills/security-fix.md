@@ -29,4 +29,5 @@ python3 "$SA" resolve <id> "ran <test command>: <what it showed>"
 
 - Replying before `resolve` recorded the fix: the turn does not end, and a turn that ends without it puts the finding back to open.
 - Fixing more than the finding: other suspicious lines are the audit's work, not this session's.
+- Looking for the same mistake in other files: the app searches for those places itself once the fix is recorded and lists them for the person.
 - A version bump without the test run: the lockfile changes, the build may not.

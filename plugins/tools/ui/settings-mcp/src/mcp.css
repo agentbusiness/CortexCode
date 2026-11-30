@@ -1,0 +1,16 @@
+/* settings.mcp@1: the theme's blocks, rows, switches, fields and buttons; only layout is added. */
+#cc .cx-mcp-list{list-style:none;margin:12px 0 0;padding:0;}
+#cc .cx-mcp-server{padding-bottom:10px;}
+#cc .cx-mcp-server .row{padding-bottom:6px;}
+#cc .cx-mcp-server .row .ap{white-space:nowrap;}
+#cc .cx-mcp-where{font-family:var(--font-mono);font-size:11px;line-height:16px;color:var(--ink-2);margin:0;overflow-wrap:anywhere;max-width:none;}
+#cc .cx-mcp-kept{display:block;margin-top:4px;}
+#cc .cx-mcp-tools{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;}
+#cc .cx-mcp-tools li{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;}
+#cc .cx-mcp-tool{font-family:var(--font-mono);font-size:11px;color:var(--ink);}
+#cc .cx-mcp-about{font-family:var(--font-reading);font-size:13px;color:var(--ink-2);min-width:0;}
+#cc .cx-mcp-form{display:grid;grid-template-columns:150px minmax(0,1fr);column-gap:16px;row-gap:8px;align-items:start;margin-top:10px;}
+#cc .cx-mcp-form > .ap{line-height:22px;white-space:nowrap;}
+#cc .cx-mcp-form .field{min-width:0;box-sizing:border-box;}
+#cc .cx-mcp-write{font-family:var(--font-mono);font-size:11px;line-height:16px;box-sizing:border-box;}
+#cc .cx-mcp-acts{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:22px;}

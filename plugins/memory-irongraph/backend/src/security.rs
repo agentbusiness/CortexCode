@@ -14,18 +14,27 @@
 //! (:Security:Finding {id, project, ...SecurityFinding's scalar fields})
 //! (f)-[:HAS_STEP]->(:SecurityTraceStep {id, finding_id, position, kind, file, line, what})
 //! (f)-[:QUICK_FIX]->(:SecurityQuickFix {id, finding_id, kind, ecosystem, package, from, to, lockfile, commands})
-//! (f)-[:CHANGED]->(:SecurityStatusChange {id, finding_id, position, status, note, by, ms, session_id, commit, triage})
+//! (f)-[:CHANGED]->(:SecurityStatusChange {id, finding_id, position, status, note, by, ms, session_id, commit, triage, first_step, last_step})
 //! (f)-[:FOUND_BY]->(a:Audit)                     every audit that reported it
 //! (f)-[:AT {step, kind, what, line}]->(c:Code)   each trace step's innermost symbol, else its file
 //! (f)-[:IN_PACKAGE]->(d:Code:Dependency)         the package a quick fix upgrades
 //! (f)-[:FIXED_IN]->(s:Session)                   the session that fixes or fixed it
+//! (f)-[:VARIANT_OF]->(p:Security:Finding)         a place compared with the fixed finding `p`
 //! ```
+//!
+//! **The same mistake elsewhere.** After a fix the security sentinel compares other places with
+//! the fixed finding and puts each as a finding with `source: variant` and `variant_of`: its
+//! `verdict` is `found` (an open finding like any other), `ruled_out` or `unknown` (both kept with
+//! status `noted`: never listed as open, never counted, opened only by the person or by an audit
+//! that reports the place itself). A variant is compared once: a put of one already stored changes
+//! nothing. A variant is never the fixed finding of another (no chains). The fixed finding keeps
+//! `variants_searched_ms`, and its move to `fixed` the first and last step of the change.
 //!
 //! A finding is identified by its fingerprint, so an audit that reports it again updates the node
 //! instead of adding one. Nothing is deleted: an audit a newer one replaced, a forgotten finding and
 //! an advisory a later check no longer reports are retired (`ended_ms`); a trace step or quick
 //! fix a newer report replaced is retired too (`ended_ms`, `ended_reason`, `state: 'gone'`), and an
-//! edge that no longer holds (`AT`, `IN_PACKAGE`, `FIXED_IN`) gets `ended_ms`. Reads skip them; a
+//! edge that no longer holds (`AT`, `IN_PACKAGE`, `FIXED_IN`, `VARIANT_OF`) gets `ended_ms`. Reads skip them; a
 //! write that names them again opens them. Every node and edge keeps `first_ms` and `last_ms`.
 //!
 //! **Commands.** A call from a command in the model's shells carries `_command_session` (the frame
@@ -53,7 +62,14 @@ use std::sync::Arc;
 const ACTIVE: [&str; 3] = ["open", "fixing", "accepted"];
 
 /// Every status, for the callers that ask by id or by audit.
-const STATUSES: [&str; 6] = ["open", "fixing", "accepted", "fixed", "verified", "gone"];
+const STATUSES: [&str; 7] = ["open", "fixing", "accepted", "fixed", "verified", "gone", NOTED];
+
+/// The `source` of a place the search after a fix compared with the fixed finding, its verdicts,
+/// and the status of the ones that are not findings (ruled out, or not decidable).
+const VARIANT: &str = "variant";
+const VARIANT_FOUND: &str = "found";
+const VARIANT_VERDICTS: [&str; 3] = [VARIANT_FOUND, "ruled_out", "unknown"];
+const NOTED: &str = "noted";
 
 /// Finding properties, in the order `finding_from` reads them (the JSON field names of
 /// [`SecurityFinding`], plus `history`, `project`, `name`, `updated_ms`).
@@ -119,6 +135,8 @@ const FINDING_FIELDS: &[&str] = &[
     "muted_by",
     "investigation_session",
     "fleet_key",
+    "variant_of",
+    "variants_searched_ms",
     "history",
     "project",
     "name",
@@ -344,6 +362,8 @@ fn allowed_moves(status: &str) -> &'static [&'static str] {
         "accepted" => &["open", "gone"],
         "fixed" => &["verified", "open"],
         "verified" | "gone" => &["open"],
+        // A place the search ruled out or could not decide: the person takes it up, or closes it.
+        NOTED => &["open", "gone"],
         _ => &[],
     }
 }
@@ -1010,7 +1030,48 @@ impl SecurityStore {
             )
             .await?;
         }
+        self.link_variant(&finding.id, finding.variant_of.as_deref(), now).await?;
         self.link_session(&finding.id, finding.session_id.as_deref(), now).await
+    }
+
+    /// Replace a finding's `VARIANT_OF` edge with one to the fixed finding it was compared with
+    /// (the edge in force ends; the same finding's is opened again). A finding that never was a
+    /// variant has no such edge, and none is looked for.
+    async fn link_variant(&self, id: &str, fixed: Option<&str>, now: u64) -> Result<(), RpcError> {
+        if let Some(fixed) = fixed.filter(|fixed| !fixed.is_empty() && *fixed != id) {
+            self.end_edges(id, "VARIANT_OF", now).await?;
+            self.run(
+                &format!(
+                    "{} MATCH (f:Security:Finding {{id: $id}}), (p:Security:Finding {{id: $fixed}}) MERGE (f)-[r:VARIANT_OF]->(p) SET r.ended_ms = null, r.first_ms = CASE WHEN r.first_ms IS NULL THEN $now ELSE r.first_ms END, r.last_ms = $now",
+                    layer::WORKSPACE_WRITE
+                ),
+                params! { "id" => id, "fixed" => fixed, "now" => now },
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// A variant as it must be put: one of the three verdicts, and the fixed finding it was
+    /// compared with, which is a finding of this project and not a variant itself (no chains).
+    async fn check_variant(&self, finding: &SecurityFinding) -> Result<(), RpcError> {
+        let id = &finding.id;
+        if !VARIANT_VERDICTS.contains(&finding.verdict.as_str()) {
+            return Err(RpcError::invalid_params(format!("variant {id}: the verdict is found, ruled_out or unknown, not `{}`", finding.verdict)));
+        }
+        let Some(fixed) = finding.variant_of.as_deref().filter(|fixed| !fixed.is_empty()) else {
+            return Err(RpcError::invalid_params(format!("variant {id} names no fixed finding it was compared with (variant_of)")));
+        };
+        if fixed == id {
+            return Err(RpcError::invalid_params(format!("variant {id} cannot be a variant of itself")));
+        }
+        let Some((parent, _)) = self.load(fixed).await? else {
+            return Err(RpcError::not_found(format!("variant {id}: no finding {fixed} in this project (or it was forgotten)")));
+        };
+        if parent.source == VARIANT {
+            return Err(RpcError::invalid_params(format!("variant {id}: {fixed} is itself a variant; a variant is compared with the fixed finding that started the search")));
+        }
+        Ok(())
     }
 
     /// The parts of findings: their trace steps, quick fix and status moves, by finding id.
@@ -1108,12 +1169,13 @@ impl SecurityStore {
         for (position, change) in history.iter().enumerate().skip(known) {
             self.run(
                 &format!(
-                    "{} MATCH (f:Security:Finding {{id: $finding}}) MERGE (c:SecurityStatusChange {{id: $id}}) SET c.finding_id = $finding, c.position = $position, c.status = $status, c.note = $note, c.by = $by, c.ms = $ms, c.session_id = $session, c.commit = $commit, c.triage = $triage, c.first_ms = $ms, c.last_ms = $ms MERGE (f)-[e:CHANGED]->(c) SET e.first_ms = CASE WHEN e.first_ms IS NULL THEN $ms ELSE e.first_ms END, e.last_ms = $ms",
+                    "{} MATCH (f:Security:Finding {{id: $finding}}) MERGE (c:SecurityStatusChange {{id: $id}}) SET c.finding_id = $finding, c.position = $position, c.status = $status, c.note = $note, c.by = $by, c.ms = $ms, c.session_id = $session, c.commit = $commit, c.triage = $triage, c.first_step = $first_step, c.last_step = $last_step, c.first_ms = $ms, c.last_ms = $ms MERGE (f)-[e:CHANGED]->(c) SET e.first_ms = CASE WHEN e.first_ms IS NULL THEN $ms ELSE e.first_ms END, e.last_ms = $ms",
                     layer::WORKSPACE_WRITE
                 ),
                 params! {
                     "finding" => id, "id" => format!("{id}#{position}"), "position" => position, "status" => change.status, "note" => change.note, "by" => change.by,
-                    "ms" => change.ms, "session" => change.session_id, "commit" => change.commit, "triage" => change.triage
+                    "ms" => change.ms, "session" => change.session_id, "commit" => change.commit, "triage" => change.triage,
+                    "first_step" => change.first_step, "last_step" => change.last_step
                 },
             )
             .await?;
@@ -1193,6 +1255,13 @@ impl SecurityStore {
                     finding.sink_line = Some(sink.line);
                 }
             }
+            let variant = finding.source == VARIANT;
+            if variant {
+                self.check_variant(&finding).await?;
+            } else {
+                // Only the search after a fix says what a place is a variant of.
+                finding.variant_of = None;
+            }
             record_evidence(root, &mut finding);
             let mut history: Vec<SecurityStatusChange>;
             let row = self.finding_row(&finding.id).await?;
@@ -1200,12 +1269,28 @@ impl SecurityStore {
                 None => {
                     self.floor_severity(&mut finding, None, &mut outcome.notes);
                     let rejected = finding.verdict == "rejected";
+                    // A place the search ruled out or could not decide is kept, not opened.
+                    let noted = variant && finding.verdict != VARIANT_FOUND;
                     let note = if rejected {
                         format!("rejected by audit {audit_name}: {}", finding.reason.clone().unwrap_or_default())
+                    } else if variant {
+                        let fixed = finding.variant_of.clone().unwrap_or_default();
+                        let why = finding.reason.clone().unwrap_or_default();
+                        match finding.verdict.as_str() {
+                            VARIANT_FOUND => format!("the same mistake as fixed finding {fixed}: {why}"),
+                            "ruled_out" => format!("compared with fixed finding {fixed} and ruled out: {why}"),
+                            _ => format!("compared with fixed finding {fixed}; it could not be told: {why}"),
+                        }
                     } else {
                         format!("found by {} {audit_name}", if audit.is_some() { "audit" } else { "the" })
                     };
-                    finding.status = if rejected { "gone".into() } else { "open".into() };
+                    finding.status = if rejected {
+                        "gone".into()
+                    } else if noted {
+                        NOTED.into()
+                    } else {
+                        "open".into()
+                    };
                     finding.status_by = "model".into();
                     finding.status_note = note.clone();
                     finding.status_ms = now;
@@ -1215,9 +1300,10 @@ impl SecurityStore {
                     finding.fixed_commit = None;
                     finding.notified_ms = None;
                     finding.ended_ms = None;
+                    finding.variants_searched_ms = None;
                     // A new finding waits for the filter's judgment.
                     clear_triage(&mut finding);
-                    history = vec![SecurityStatusChange { status: finding.status.clone(), by: "model".into(), ms: now, note, session_id: None, commit: None, triage: None }];
+                    history = vec![SecurityStatusChange { status: finding.status.clone(), by: "model".into(), ms: now, note, ..Default::default() }];
                 }
                 Some(row) => {
                     let parts = self.parts(std::slice::from_ref(&finding.id)).await?;
@@ -1226,6 +1312,13 @@ impl SecurityStore {
                     history = history_from(&row, parts);
                     if known.ended_ms.is_some() {
                         outcome.notes.push(format!("{} was forgotten by the person; it stays out of the list", known.id));
+                        outcome.findings.push(known);
+                        continue;
+                    }
+                    if variant {
+                        // A place is compared once: what is stored (a finding an audit or a sweep
+                        // recorded, or the earlier comparison) stays as it is.
+                        outcome.notes.push(format!("{} is already recorded ({}); the comparison changes nothing", known.id, known.status));
                         outcome.findings.push(known);
                         continue;
                     }
@@ -1262,12 +1355,17 @@ impl SecurityStore {
                     finding.session_id = known.session_id;
                     finding.fixed_commit = known.fixed_commit;
                     finding.ended_ms = None;
+                    // What the search after a fix recorded stays: the fixed finding it was compared
+                    // with, and on a fixed finding that its other places were searched.
+                    finding.variant_of = known.variant_of.clone();
+                    finding.variants_searched_ms = known.variants_searched_ms;
                     let person_closed = finding.status == "gone" && finding.status_by == "user";
                     if person_closed {
                         outcome.notes.push(format!("{} stays gone: the person marked it not an issue", finding.id));
-                    } else if finding.verdict != "rejected" && matches!(finding.status.as_str(), "fixed" | "verified" | "gone") {
-                        // Reported again after it was closed: the fix did not hold, or the code came back.
-                        let change = SecurityStatusChange { status: "open".into(), by: "recheck".into(), ms: now, note: format!("reported again by {audit_name}"), session_id: None, commit: None, triage: None };
+                    } else if finding.verdict != "rejected" && matches!(finding.status.as_str(), "fixed" | "verified" | "gone" | NOTED) {
+                        // Reported again after it was closed: the fix did not hold, or the code came
+                        // back. A place the search only noted is a finding once an audit reports it.
+                        let change = SecurityStatusChange { status: "open".into(), by: "recheck".into(), ms: now, note: format!("reported again by {audit_name}"), ..Default::default() };
                         finding.status = change.status.clone();
                         finding.status_by = change.by.clone();
                         finding.status_note = change.note.clone();
@@ -1365,6 +1463,15 @@ impl SecurityStore {
     /// a command asks, or when a `fixed` is not borne out by the working tree `root`.
     pub async fn finding_update(&self, p: SecurityFindingUpdateParams, caller: &Caller, root: &Path) -> Result<Option<SecurityFinding>, RpcError> {
         let Some((finding, history)) = self.load(&p.id).await? else { return Ok(None) };
+        if p.variants_searched {
+            if caller.command() {
+                return Err(RpcError::invalid_params(format!(
+                    "finding {} is marked searched by the app itself after its fix. Next: reply with what was changed and how it was verified.",
+                    p.id
+                )));
+            }
+            return Ok(Some(self.mark_searched(finding, history, &p).await?));
+        }
         let current = finding.status.clone();
         let id = p.id.clone();
         let mut by = p.by.clone();
@@ -1416,8 +1523,35 @@ impl SecurityStore {
                 by = "recheck".into();
             }
         }
-        let change = SecurityStatusChange { status: p.status, note, by, ms: now_ms(), session_id: session, commit: p.commit, triage: None };
+        let change = SecurityStatusChange { status: p.status, note, by, ms: now_ms(), session_id: session, commit: p.commit, ..Default::default() };
         Ok(Some(self.apply_move(finding, history, change).await?))
+    }
+
+    /// The search for the same mistake elsewhere ran for a fixed finding: keep when (it runs once),
+    /// say what it found in the history, and put the first and last step of the fixing session's
+    /// change on the move to `fixed`, so the change is found again without the session. No move.
+    async fn mark_searched(&self, mut finding: SecurityFinding, mut history: Vec<SecurityStatusChange>, p: &SecurityFindingUpdateParams) -> Result<SecurityFinding, RpcError> {
+        let now = now_ms();
+        finding.variants_searched_ms = Some(now);
+        // The fix's own move: the newest `fixed` that is not a note of the host.
+        let fix = history.iter().rposition(|change| change.status == "fixed" && change.triage.is_none() && change.by != "host");
+        let steps = p.first_step.map(|first| (first, p.last_step.unwrap_or(first).max(first)));
+        if let (Some(position), Some((first, last))) = (fix, steps) {
+            history[position].first_step = Some(first);
+            history[position].last_step = Some(last);
+        }
+        let note = if p.note.trim().is_empty() { "searched for the same mistake elsewhere".to_owned() } else { p.note.trim().to_owned() };
+        history.push(SecurityStatusChange { status: finding.status.clone(), note, by: "host".into(), ms: now, ..Default::default() });
+        self.write(&finding, &history, now).await?;
+        // A move already stored is not written again by `write`: its steps are set here.
+        if let (Some(position), Some((first, last))) = (fix, steps) {
+            self.run(
+                &format!("{} MATCH (c:SecurityStatusChange {{id: $id}}) SET c.first_step = $first, c.last_step = $last, c.last_ms = $now", layer::WORKSPACE_WRITE),
+                params! { "id" => format!("{}#{position}", finding.id), "first" => first, "last" => last, "now" => now },
+            )
+            .await?;
+        }
+        Ok(finding)
     }
 
     /// The host's re-check: what the working tree shows of each finding's sink, and the moves it
@@ -1453,7 +1587,7 @@ impl SecurityStore {
                     checked.push(row);
                     continue;
                 };
-                let change = SecurityStatusChange { status: status.to_owned(), note, by: "recheck".into(), ms: now_ms(), session_id: None, commit: None, triage: None };
+                let change = SecurityStatusChange { status: status.to_owned(), note, by: "recheck".into(), ms: now_ms(), ..Default::default() };
                 let after = self.apply_move(stored, history, change).await?;
                 row.now = Some(after.status.clone());
                 moved.push(after.id);
@@ -1477,8 +1611,7 @@ impl SecurityStore {
                 by: "host".into(),
                 ms: now_ms(),
                 session_id: Some(session_id.to_owned()),
-                commit: None,
-                triage: None,
+                ..Default::default()
             };
             reopened.push(self.apply_move(stored, history, change).await?.id);
         }
@@ -1564,7 +1697,7 @@ impl SecurityStore {
             }
             if before != (finding.triage.clone(), finding.triage_reason.clone()) {
                 let session = if by == "investigation" { finding.investigation_session.clone() } else { None };
-                history.push(SecurityStatusChange { status: finding.status.clone(), note: item.reason.clone(), by, ms: now, session_id: session, commit: None, triage: Some(wanted.to_owned()) });
+                history.push(SecurityStatusChange { status: finding.status.clone(), note: item.reason.clone(), by, ms: now, session_id: session, triage: Some(wanted.to_owned()), ..Default::default() });
             }
             self.write(&finding, &history, now).await?;
             outcome.findings.push(finding);
@@ -1610,7 +1743,7 @@ impl SecurityStore {
         let mut finding = finding;
         finding.ended_ms = Some(now);
         let mut history = history;
-        history.push(SecurityStatusChange { status: finding.status.clone(), note: "forgotten by the person".into(), by: "user".into(), ms: now, session_id: None, commit: None, triage: None });
+        history.push(SecurityStatusChange { status: finding.status.clone(), note: "forgotten by the person".into(), by: "user".into(), ms: now, ..Default::default() });
         self.write(&finding, &history, now).await?;
         Ok(true)
     }

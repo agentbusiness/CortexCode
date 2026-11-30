@@ -76,19 +76,28 @@ pub struct Attribution {
     pub session_id: Option<String>,
     pub label: String,
     pub detail: String,
+    /// The model's tool call the step comes from (`ToolCall::id`), when one made it: the step
+    /// keeps it, so a call whose result was lost in a restart is still linked to its effect.
+    pub call_id: Option<String>,
 }
 
 impl Attribution {
     pub fn session(session_id: &str, label: &str, detail: &str) -> Self {
-        Self { actor: format!("session:{session_id}"), session_id: Some(session_id.to_owned()), label: label.to_owned(), detail: detail.to_owned() }
+        Self { actor: format!("session:{session_id}"), session_id: Some(session_id.to_owned()), label: label.to_owned(), detail: detail.to_owned(), call_id: None }
     }
 
     pub fn user(label: &str) -> Self {
-        Self { actor: "user".to_owned(), session_id: None, label: label.to_owned(), detail: String::new() }
+        Self { actor: "user".to_owned(), session_id: None, label: label.to_owned(), detail: String::new(), call_id: None }
     }
 
     pub fn host(label: &str, detail: &str) -> Self {
-        Self { actor: "host".to_owned(), session_id: None, label: label.to_owned(), detail: detail.to_owned() }
+        Self { actor: "host".to_owned(), session_id: None, label: label.to_owned(), detail: detail.to_owned(), call_id: None }
+    }
+
+    /// The same, as the effect of the tool call `call_id` (an empty id names none).
+    pub fn of_call(mut self, call_id: &str) -> Self {
+        self.call_id = Some(call_id.trim().to_owned()).filter(|id| !id.is_empty());
+        self
     }
 }
 
@@ -354,6 +363,7 @@ async fn read_graph(graph: &Graph, workspace: &str) -> Result<(Option<Meta>, Vec
             session_id,
             label: graph::text(props, "label"),
             detail: graph::text(props, "detail"),
+            call_id: props.get("call_id").and_then(Value::as_str).map(str::to_owned),
             files: Vec::new(),
             undoes,
             undone: false,
@@ -494,6 +504,7 @@ fn step_batches(hash: &str, workspace: &str, record: &TimelineRecord) -> Vec<Bat
             "detail": record.detail,
             "undoes": undoes,
             "session_id": record.session_id,
+            "call_id": record.call_id,
         })),
     );
     let mut soft: Vec<_> = record.undoes.iter().map(|seq| graph::edge(&me, "UNDOES", &graph::gref("Step", &step_key(hash, *seq)))).collect();
@@ -699,6 +710,7 @@ impl ProjectLog {
             session_id: who.session_id.clone(),
             label: who.label.clone(),
             detail: who.detail.clone(),
+            call_id: who.call_id.clone(),
             files,
             undoes,
             undone: false,
@@ -989,6 +1001,24 @@ impl ProjectLog {
             .map(|record| (record.session_id.clone(), record.label.clone()))
     }
 
+    /// The standing steps the tool call `call_id` of `session` wrote: how many, and the files
+    /// they changed (each once, in the order first changed).
+    pub fn of_call(&self, session: &str, call_id: &str) -> (u32, Vec<String>) {
+        let state = lock(&self.state);
+        let active = active_set(&state.records);
+        let mut steps = 0u32;
+        let mut files: Vec<String> = Vec::new();
+        for record in state.records.iter().filter(|record| active.contains(&record.seq) && record.call_id.as_deref() == Some(call_id) && record.session_id.as_deref() == Some(session)) {
+            steps += 1;
+            for file in &record.files {
+                if !files.contains(&file.path) {
+                    files.push(file.path.clone());
+                }
+            }
+        }
+        (steps, files)
+    }
+
     pub fn timeline(&self, params: &TimelineParams) -> TimelineResult {
         let state = lock(&self.state);
         let active = active_set(&state.records);
@@ -1078,6 +1108,7 @@ impl ProjectLog {
             session_id: params.session_id.clone(),
             label: "undo".to_owned(),
             detail: String::new(),
+            call_id: None,
         };
         // What stands on disk now is the starting point: a change nobody recorded yet becomes a
         // step first, so the undo never overwrites it unseen.
@@ -1112,6 +1143,7 @@ impl ProjectLog {
             session_id: session_id.map(str::to_owned),
             label: "redo".to_owned(),
             detail: String::new(),
+            call_id: None,
         };
         self.revert(&mut state, who, BTreeSet::from([latest]), true, allowed)
     }
@@ -1313,6 +1345,7 @@ impl ProjectLog {
                 session_id: Some(owner),
                 label: "restore".to_owned(),
                 detail: "put back after another session's command deleted them".to_owned(),
+                call_id: None,
             };
             seqs.push(self.append(&mut state, &who, changes, Vec::new()).seq);
         }

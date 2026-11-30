@@ -1,0 +1,73 @@
+# CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
+# data, UI packages and README together, separable into its own repository (only cc-protocol,
+# cc-lang-kit and @cortex/sdk come from outside). `cortex-pack` builds the folder and packs it into
+# a portable .ccplugin; the frame runs it only as an installed package.
+# Paths are relative to this folder.
+
+[plugin]
+id = "design"
+name = "Design"
+version = "0.1.0"
+description = "Mockups as real HTML and CSS: a person designs a screen by chat, by comments pinned to its parts and by moving things with the mouse, approves it, and the built page is checked against it part by part. Versions, options, notes, a board served on this computer, the project's own tokens, parts and icons, capture of a running page, export and import (pen.dev, Figma, token files), and the design skills."
+license = "UNLICENSED"
+platforms = ["macos", "linux"]
+
+# The logic plugin: a supervised process speaking CPP/1 to the frame (its own Cargo workspace).
+# The board's files (backend/board/) are built into the binary.
+[backend]
+category = "design"
+contract = "design@1"
+dir = "backend"
+build = ["cargo", "build", "--release"]
+exec = "backend/target/release/cc-design"
+provides = [
+  "design.mockup.create", "design.mockup.list", "design.mockup.get", "design.mockup.delete",
+  "design.screen.read", "design.screen.write", "design.screen.edit", "design.screen.delete",
+  "design.version.restore",
+  "design.comment.create", "design.comment.list", "design.comment.edit", "design.comment.delete", "design.comment.send",
+  "design.option.create", "design.option.use", "design.approve",
+  "design.styles.read", "design.capture.run", "design.compare.run", "design.export.run", "design.import.run",
+  "design.icons.list", "design.icons.read",
+  "design.note.create", "design.note.edit", "design.note.delete",
+  "design.outline", "design.serve.resolve",
+  "design.server", "design.shares", "design.skills", "design.skill",
+  "design.mockups.list", "design.mockups.get", "design.mockups.screen.read", "design.mockups.comment.list",
+  "design.mockups.create", "design.mockups.screen.create", "design.mockups.comment.create",
+  "design.mockups.screen.edit", "design.mockups.comment.edit", "design.mockups.compare.run", "design.mockups.export.run",
+  "design.boards.list", "design.boards.get", "design.boards.screen.read", "design.boards.asset.read",
+  "design.boards.comment.list", "design.boards.comment.send",
+]
+publishes = ["design.changed", "skills.changed"]
+# `lang-*.describe`: the language plugins are found with frame.plugins.list (contract lang@1) and
+# asked how the project is served.
+uses = [
+  "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append", "memory.files",
+  "memory.outline", "memory.search", "memory.symbol",
+  "frame.project.get", "frame.session.get", "frame.plugins.list",
+  "tools.save",
+  "chatflow-coding.state", "chatflow-coding.turn", "chatflow-coding.steer", "chatflow-coding.attachment.put",
+  "browser.open", "browser.close", "browser.eval", "browser.cdp", "browser.view", "browser.screenshot", "browser.capture", "browser.measure",
+]
+
+# UI packages: one npm workspace rooted at ui/ (own package-lock.json); each package builds
+# <dir>/dist with manifest.json {id, version, slot, entry, css}, which the frame serves.
+[ui]
+dir = "ui"
+build = ["npm", "run", "build"]
+
+# The Design tab of the right pane: the board with Look, Comment and Edit, compare, styles, parts.
+[[ui.package]]
+dir = "ui/pane"
+id = "design.pane"
+slot = "pane.design@1"
+
+# The mockup entry of the conversation.
+[[ui.package]]
+dir = "ui/entries"
+id = "design.entries"
+slot = "chat.entry.mockup@1"
+
+# The plugin's data (skills): packed at the same path; the app reads and edits it live in the live
+# folder (<home>/live/plugins/design/data).
+[data]
+dirs = ["data"]

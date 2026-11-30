@@ -392,6 +392,20 @@ pub struct CheckResult {
     /// otherwise). The work is compared by them with the run before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_tests: Option<Vec<String>>,
+    /// A failed screen check (`check_kinds::SCREEN`): the one difference to fix now, as the local
+    /// model gets it (its sentence, where it is in the source, the edit last). `output_tail` holds
+    /// every difference, numbered, one line each: what a person and a frontier worker read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub one: Option<String>,
+    /// A failed screen check: every difference as one sentence, the most visible first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<String>,
+    /// A screen check: two pictures, the approved one first, then the built one (files among the
+    /// artifacts). For a failed check run for a session, the part of the difference to fix now
+    /// (a crop pair, `[data-cx="<part>"]` at the screen's width); else the comparison's pictures
+    /// of the whole pages. Empty when the browser took none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

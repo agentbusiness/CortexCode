@@ -178,11 +178,17 @@ pub async fn chat(journal: &mut Journal, spec: CallSpec, cancel: &CancellationTo
     let session = spec.cache_key.clone();
     // The prompt's size, so the call goes only to a model whose conversation holds it (0: unknown).
     let tokens = journal.host().get::<CountResult>(model_methods::COUNT, json!({"messages": params["messages"], "tools": params["tools"]})).await.map_or(0, |counted| counted.tokens);
+    // The wait for a model slot (the claim), summed over the call's attempts: time the turn spent
+    // before the model plugin even queued the request, which `queue_ms` does not hold.
+    let mut claim_ms = 0u64;
     loop {
         if cancel.is_cancelled() {
             return Err(RpcError::cancelled());
         }
-        let computer = claim(journal, &session, &spec.stream.run_id, spec.priority, tokens, cancel).await?;
+        let claiming = Instant::now();
+        let claimed = claim(journal, &session, &spec.stream.run_id, spec.priority, tokens, cancel).await;
+        claim_ms += claiming.elapsed().as_millis() as u64;
+        let computer = claimed?;
         let outcome = stream_once(journal, &params, &spec.stream, &spec.stage, cancel).await;
         release(journal, &session).await;
         match outcome {
@@ -203,6 +209,10 @@ pub async fn chat(journal: &mut Journal, spec: CallSpec, cancel: &CancellationTo
                         "prefill_ms": usage.prefill_ms,
                         "decode_ms": usage.decode_ms,
                         "queue_ms": usage.queue_ms,
+                        "claim_ms": claim_ms,
+                        "reasoning_tokens": usage.reasoning_tokens,
+                        "draft_accepted": usage.draft_accepted,
+                        "draft_total": usage.draft_total,
                         "wall_ms": called.wall_ms,
                         "finish_reason": called.result.finish_reason,
                     }),
@@ -220,6 +230,10 @@ pub async fn chat(journal: &mut Journal, spec: CallSpec, cancel: &CancellationTo
                             "prefill_ms": usage.prefill_ms,
                             "decode_ms": usage.decode_ms,
                             "queue_ms": usage.queue_ms,
+                            "claim_ms": claim_ms,
+                            "reasoning_tokens": usage.reasoning_tokens,
+                            "draft_accepted": usage.draft_accepted,
+                            "draft_total": usage.draft_total,
                             "wall_ms": called.wall_ms,
                             "finish_reason": called.result.finish_reason,
                             "instance": journal.host().ctx().env.instance,

@@ -78,6 +78,9 @@ enum Stage {
     Plan { decision_seq: u64, auto: bool },
     /// IMPLEMENT: the open plan goes to the task machinery.
     Implement { route_seq: u64 },
+    /// MOCKUP: the host starts the mockup the MOCKUP decision names, then the DRAW loop draws its
+    /// screens ([`crate::mockups`]).
+    Mockup { route_seq: u64 },
     /// After the answer, when the router judged that the message states
     /// something durable about the project's world (docs/PROJECT-KNOWLEDGE-PLAN.md P3).
     Knowledge { route_seq: u64 },
@@ -248,6 +251,11 @@ fn derive_work(entries: &[JournalEntry], run_id: &str, read_rounds_limit: usize)
             "STATUS" => Stage::StatusReads,
             "IMPLEMENT" if note_after(&run, last.seq, "implement_done") => Stage::Done,
             "IMPLEMENT" => Stage::Implement { route_seq: last.seq },
+            "MOCKUP" if note_after(&run, last.seq, "mockup_done") => Stage::Done,
+            // No mockup could be started: the turn answers in words.
+            "MOCKUP" if note_after(&run, last.seq, "mockup_failed") && reply_finished(&run, last.seq) => Stage::Done,
+            "MOCKUP" if note_after(&run, last.seq, "mockup_failed") => Stage::Reply,
+            "MOCKUP" => Stage::Mockup { route_seq: last.seq },
             // A plan card's Revise names its plan: the comments are the change, PLAN_EDIT writes it.
             "PLAN" if !str_field(&last.data, "plan_id").is_empty() && plan_written(&run, last.seq) => Stage::Done,
             "PLAN" if !str_field(&last.data, "plan_id").is_empty() => Stage::Plan { decision_seq: last.seq, auto: false },
@@ -383,7 +391,7 @@ async fn set_stage(env: &RunEnv, journal: &mut Journal, status_seq: u64, stage: 
 
 /// Run (or resume) the foreground turn whose `status` entry is `status_seq`.
 pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> Result<TurnEnd, RpcError> {
-    agent_loop::repair_interrupted(journal, &env.run_id, &env.data).await?;
+    agent_loop::repair_interrupted(env, journal).await?;
     let mut done_reads: HashSet<String> = HashSet::new();
     // Reads already made in this run are never repeated.
     for entry in journal.entries().filter(|entry| str_field(&entry.data, "run_id") == env.run_id) {
@@ -449,6 +457,11 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                 // turn ended in a reply that could only say "I will").
                 if open.is_empty() {
                     route_shape = route_shape.without("route", "MANAGE");
+                }
+                // MOCKUP needs something that keeps and shows mockups: without an active design
+                // plugin the grammar has no such route, and the request is answered or built.
+                if !crate::mockups::available(env).await {
+                    route_shape = route_shape.without("route", "MOCKUP");
                 }
                 let message = journal.entries().filter(|entry| entry.kind == kinds::USER_MESSAGE).last().map(|entry| str_field(&entry.data, "text").to_owned()).unwrap_or_default();
                 let work_live = if !open.is_empty() {
@@ -736,9 +749,11 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                         // path runs (CHECKS drops a check that cannot judge the work, e.g. a
                         // test runner with no tests in this workspace); run once per run, then
                         // each task keeps the checks that stood.
-                        let mut proposed: Vec<String> = decision.checks.clone();
+                        // A check that names an approved screen is no command: it has no baseline to
+                        // run and stays with its task.
+                        let mut proposed: Vec<String> = crate::mockups::commands_only(&decision.checks);
                         for task in plan.tasks.iter().filter(|task| task.task_id.is_none()) {
-                            for check in &task.checks {
+                            for check in task.checks.iter().filter(|check| !crate::mockups::is_screen_check(check)) {
                                 if !proposed.contains(check) {
                                     proposed.push(check.clone());
                                 }
@@ -750,7 +765,7 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                             contract::commands(&crate::checks::refine(env, journal, &contract::contract_from(&proposed)).await?)
                         };
                         for task in plan.tasks.iter_mut().filter(|task| task.task_id.is_none()) {
-                            task.checks.retain(|check| stood.contains(check));
+                            task.checks.retain(|check| crate::mockups::is_screen_check(check) || stood.contains(check));
                         }
                         // What the baseline revised (new commands) joins the last task.
                         let last_checks: Vec<String> = stood.iter().filter(|check| !plan.tasks.iter().any(|task| task.checks.contains(check))).cloned().collect();
@@ -1152,6 +1167,29 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
             Stage::Implement { route_seq } => {
                 set_stage(env, journal, status_seq, "implement").await?;
                 implement(env, journal, route_seq).await
+            }
+            Stage::Mockup { route_seq } => {
+                set_stage(env, journal, status_seq, "mockup").await?;
+                // Once per run: what to draw is decided, the mockup started and the project's
+                // style names read (a resumed run finds the note and goes on drawing).
+                let planned = entries.iter().any(|entry| entry.seq > route_seq && entry.kind == kinds::NOTE && str_field(&entry.data, "run_id") == env.run_id && str_field(&entry.data, "purpose") == "mockup_plan");
+                if !planned && !crate::mockups::plan(env, journal).await? {
+                    continue;
+                }
+                let spec = LoopSpec { kind: LoopKind::Mockup, effort: effort.clone(), task: None, step: None };
+                match agent_loop::run(env, journal, &spec).await {
+                    Ok(outcome) if outcome.outcome == "parked" || outcome.outcome == "cancelled" => {
+                        return Ok(TurnEnd { state: outcome.outcome.clone(), detail: outcome.summary.clone(), route: route_name, agent: Some(outcome) });
+                    }
+                    Ok(outcome) => {
+                        journal
+                            .append(kinds::NOTE, json!({"text": act_note(&outcome), "purpose": "mockup_done", "run_id": env.run_id, "host_message": false, "outcome": outcome.outcome}))
+                            .await?;
+                        agent_outcome = Some(outcome);
+                        Ok(())
+                    }
+                    Err(error) => Err(error),
+                }
             }
             Stage::Knowledge { route_seq } => {
                 set_stage(env, journal, status_seq, "knowledge").await?;
@@ -2062,6 +2100,11 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
     let skills_max = env.data.limits.skills_per_turn;
     // Each task's `checks` is a pick of the project's own check commands (none: no checks).
     let candidates = crate::verifiers::candidates(env, &run_files(&entries, &env.run_id)).await;
+    // And of the screens of the conversation's approved mockup: a task that builds one takes its
+    // check, and the host compares the built page with the screen (a check of kind `screen`).
+    let approved = crate::mockups::approved_screens(env, &entries).await;
+    let mut offered_checks = crate::verifiers::commands(&candidates);
+    offered_checks.extend(approved.iter().map(|screen| screen.check.clone()));
     // The session's background work still open: the plan may take its place (`replaces`).
     let open_work = crate::manage::open_work(env, &entries).await;
     let open_labels: Vec<String> = open_work.iter().map(crate::manage::OpenWork::label).collect();
@@ -2092,7 +2135,7 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         .filled(schemas::OPEN_WORK_PLACEHOLDER, &open_labels, None)
         .filled(schemas::PENDING_PLACEHOLDER, &pending_titles, None)
         .filled(schemas::TASKS_PLACEHOLDER, &plan::task_numbers(max), None)
-        .filled(schemas::VERIFIERS_PLACEHOLDER, &crate::verifiers::commands(&candidates), None)
+        .filled(schemas::VERIFIERS_PLACEHOLDER, &offered_checks, None)
         .with_catalog(&catalog, skills_max);
     // The planner is told how its plan is used: carried out at once task by task (auto), written
     // again after a task ended badly, or the next version of the open plan.
@@ -2201,7 +2244,18 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         PlanMode::Replan { outcome, .. } => !matches!(outcome.as_str(), "done" | "steered" | "unmet"),
     };
     let notes_live = joined(&[direction_live.clone(), done_live.clone(), open_live.clone(), carry_live.clone(), asks.clone(), edit.clone()]);
-    let live = joined(&[direction_live, done_live, open_live, carry_live, asks, edit, parallel, crate::verifiers::candidates_text(&env.data, &candidates), skills_live(&env.data, &env.prefix, &catalog, &previous_skills)]);
+    let live = joined(&[
+        direction_live,
+        done_live,
+        open_live,
+        carry_live,
+        asks,
+        edit,
+        parallel,
+        crate::verifiers::candidates_text(&env.data, &candidates),
+        crate::mockups::screens_text(&env.data, &approved),
+        skills_live(&env.data, &env.prefix, &catalog, &previous_skills),
+    ]);
     // A lead session's plan is written by a frontier planning agent (it reads the code, changes
     // nothing, and answers with this same plan); when none can, the local planner writes it.
     // Work that must stay on this computer (ROUTE's `private`, or a plan whose tasks were all held
@@ -2491,7 +2545,8 @@ fn final_check_task(env: &RunEnv, journal: &Journal, made: &mut plan::Plan) {
     }
     let failures = crate::checks::baseline_failures(journal, &env.run_id);
     let mut every_check: Vec<String> = Vec::new();
-    for check in open.iter().flat_map(|task| &task.checks).chain(failures.iter().map(|(command, _)| command)) {
+    // Commands only: a screen check stays with the task that builds its screen.
+    for check in open.iter().flat_map(|task| &task.checks).filter(|check| !crate::mockups::is_screen_check(check)).chain(failures.iter().map(|(command, _)| command)) {
         if !every_check.contains(check) {
             every_check.push(check.clone());
         }
@@ -2726,7 +2781,7 @@ async fn materialize_plan_tasks(env: &RunEnv, journal: &mut Journal, plan_seq: u
     if current.tasks.iter().all(|task| task.task_id.is_none()) && current.tasks.last().is_some_and(|task| task.title != fix_title) {
         let failures = crate::checks::baseline_failures(journal, &env.run_id);
         let mut every_check: Vec<String> = Vec::new();
-        for check in current.tasks.iter().flat_map(|task| &task.checks).chain(failures.iter().map(|(command, _)| command)) {
+        for check in current.tasks.iter().flat_map(|task| &task.checks).filter(|check| !crate::mockups::is_screen_check(check)).chain(failures.iter().map(|(command, _)| command)) {
             if !every_check.contains(check) {
                 every_check.push(check.clone());
             }
@@ -2795,7 +2850,10 @@ async fn materialize_plan_tasks(env: &RunEnv, journal: &mut Journal, plan_seq: u
         let task = current.tasks[index].clone();
         let depends: Vec<String> = task.depends_on.iter().filter_map(|n| current.tasks.iter().find(|other| other.n == *n).and_then(|other| other.task_id.clone())).collect();
         let last = index + 1 == current.tasks.len();
-        let checks: Vec<String> = task.checks.iter().chain(last_checks.iter().filter(|_| last)).map(|command| contract::rooted(command, &dirs)).collect();
+        let checks: Vec<String> = task.checks.iter().chain(last_checks.iter().filter(|_| last)).filter(|check| !crate::mockups::is_screen_check(check)).map(|command| contract::rooted(command, &dirs)).collect();
+        // The task's commands, then the approved screens it builds (checks of kind `screen`).
+        let mut task_contract = contract::contract_from(&checks);
+        task_contract.checks.extend(crate::mockups::screen_contract_checks(&task.checks));
         let made: Task = env
             .host
             .effect(
@@ -2807,7 +2865,7 @@ async fn materialize_plan_tasks(env: &RunEnv, journal: &mut Journal, plan_seq: u
                     "brief": if task.title == fix_title { format!("{direction}{}", plan::agent_brief(&env.data, current, &task)) } else { format!("{direction}{}{already_failing}{}", plan::agent_brief(&env.data, current, &task), missing_note(env, current, &task).await) },
                     "plan": "",
                     "worker": task.local.then_some(cc_protocol::contracts::agents::workers::LOCAL),
-                    "contract": contract::contract_from(&checks),
+                    "contract": task_contract,
                     "depends_on": depends,
                     "touches": task.touches,
                 }),
@@ -2890,7 +2948,7 @@ async fn implement_by_agents(env: &RunEnv, journal: &mut Journal, plan_seq: u64,
     // The plan's checks on the code before any task: what fails already becomes the last task.
     if baseline && current.tasks.iter().all(|task| task.task_id.is_none()) {
         let mut checks: Vec<String> = Vec::new();
-        for check in current.tasks.iter().flat_map(|task| &task.checks) {
+        for check in current.tasks.iter().flat_map(|task| &task.checks).filter(|check| !crate::mockups::is_screen_check(check)) {
             if !checks.contains(check) {
                 checks.push(check.clone());
             }
@@ -3328,10 +3386,26 @@ fn foreground_brief<'a>(entries: impl Iterator<Item = &'a JournalEntry>, run_id:
         .unwrap_or_default()
 }
 
+/// The contract of a foreground task: its commands as their baseline left them, then the approved
+/// screens the work builds.
+async fn refined_with_screens(
+    env: &RunEnv,
+    journal: &mut Journal,
+    proposed: &cc_protocol::contracts::memory::Contract,
+    screens: &[cc_protocol::contracts::memory::ContractCheck],
+) -> Result<cc_protocol::contracts::memory::Contract, RpcError> {
+    let mut contract = if proposed.checks.is_empty() { proposed.clone() } else { crate::checks::refine(env, journal, proposed).await? };
+    contract.checks.extend(screens.iter().cloned());
+    Ok(contract)
+}
+
 /// The task (with its contract) behind a foreground DO decision, created once and linked.
 async fn foreground_task(env: &RunEnv, journal: &mut Journal, decision: &Decision) -> Result<Option<Task>, RpcError> {
-    let proposed = contract::contract_from(&decision.checks);
-    if proposed.checks.is_empty() {
+    // The decision's commands get their baseline (`checks::refine`); the approved screens it names
+    // are checks of kind `screen`, which need none and join the contract as they are.
+    let screens = crate::mockups::screen_contract_checks(&decision.checks);
+    let proposed = contract::contract_from(&crate::mockups::commands_only(&decision.checks));
+    if proposed.checks.is_empty() && screens.is_empty() {
         return Ok(None);
     }
     let brief = foreground_brief(journal.entries(), &env.run_id, decision);
@@ -3348,10 +3422,10 @@ async fn foreground_task(env: &RunEnv, journal: &mut Journal, decision: &Decisio
             }
             return Ok(Some(task));
         }
-        let contract = crate::checks::refine(env, journal, &proposed).await?;
+        let contract = refined_with_screens(env, journal, &proposed, &screens).await?;
         return Ok(Some(local_task(env, &task_id, &brief, contract)));
     }
-    let contract = crate::checks::refine(env, journal, &proposed).await?;
+    let contract = refined_with_screens(env, journal, &proposed, &screens).await?;
     if contract.checks.is_empty() {
         return Ok(None);
     }

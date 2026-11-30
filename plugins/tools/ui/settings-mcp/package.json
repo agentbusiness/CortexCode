@@ -1,0 +1,35 @@
+{
+  "name": "@cortex-ui/tools-settings-mcp",
+  "version": "0.1.0",
+  "description": "The outside MCP servers you added: their state and tools, add, switch off, remove.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "cortex": {
+    "id": "tools.settings-mcp",
+    "slot": "settings.mcp@1",
+    "label": "MCP servers",
+    "order": 35
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@cortex/sdk": "^0.1.0"
+  },
+  "devDependencies": {
+    "@cortex/sdk": "file:../../../../ui/sdk",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}

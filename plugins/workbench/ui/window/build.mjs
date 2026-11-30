@@ -70,7 +70,8 @@ function importMapPlugin() {
     "connect-src 'self' ws://127.0.0.1:* http://127.0.0.1:*",
     "object-src 'none'",
     "base-uri 'none'",
-    "frame-src 'none'",
+    // The design plugin's board is a page of its own local server, shown in a frame of the Design view.
+      "frame-src http://127.0.0.1:*",
   ].join('; ');
   return {
     name: 'cortex-import-map',

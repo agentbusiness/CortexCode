@@ -1,0 +1,129 @@
+/* pane.design@1 — the Design view: the bar, the board's region (the board, the compare page or
+   present mode) with its tray, and one rail in the annotation margin's grammar. Tokens and the theme's classes only: hairlines, no radius, no shadow. */
+#cc .cx-design{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;container-type:inline-size;}
+/* A narrow pane wraps the bar's right half onto its own line; nothing runs past the edge. */
+#cc .cx-design-bar{padding-left:16px;flex-wrap:wrap;row-gap:6px;}
+#cc .cx-design-bar .seg-set{flex:none;}
+#cc .cx-design-bar .seg-set button:disabled{color:var(--ink-3);cursor:default;}
+#cc .cx-design-pick{min-width:0;max-width:220px;}
+#cc .cx-design-pick .v{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#cc .cx-design-pick svg{flex:none;}
+#cc .cx-design-url{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-transform:none;letter-spacing:.02em;font-family:var(--font-mono);font-size:11px;font-weight:400;}
+#cc .cx-design>.inline-error{margin:8px 16px 0 16px;}
+
+/* The region: the board (a frame the design backend fills) over its tray, and the rail beside. */
+#cc .cx-design-region{flex:1;min-height:0;margin:0 0 0 16px;border-left:1px solid var(--rule);display:flex;}
+#cc .cx-design-stage{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative;}
+#cc .cx-design-board{flex:1;min-height:0;width:100%;border:0;display:block;background:var(--ground);}
+#cc .cx-design-board[hidden]{display:none;}
+#cc .cx-design-stage>.empty-line{flex:1;}
+
+/* The tray under the board: what the mode offers (parts to drag in, options to keep, the version). */
+#cc .cx-design-tray{flex:none;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 0 8px 14px;border-top:1px solid var(--rule);background:var(--ground);max-height:96px;overflow-y:auto;}
+#cc .cx-design-tray .grow{flex:1;}
+#cc .cx-design-tray .detent{white-space:nowrap;}
+#cc .cx-design-tray .ap{line-height:1.6;}
+#cc .cx-design-part{
+  height:26px;display:inline-flex;align-items:center;padding:0 9px;border:1px dashed var(--rule-2);background:transparent;
+  font-family:var(--font-apparatus);font-size:10px;letter-spacing:.06em;color:var(--ink-2);white-space:nowrap;cursor:grab;
+}
+#cc .cx-design-part:hover{color:var(--ink);border-color:var(--ink-3);}
+#cc .cx-design-part:active{cursor:grabbing;border-color:var(--rubric);color:var(--rubric);}
+#cc .cx-design-part:disabled{color:var(--ink-3);border-color:var(--rule);cursor:default;}
+#cc .cx-design-part:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+
+/* The rail: comments as the theme's nota, the project's styles, versions, differences. */
+#cc .cx-design-rail{flex:0 0 232px;min-width:0;border-left:1px solid var(--rule);padding:12px 0 12px 13px;overflow-y:auto;scrollbar-width:thin;}
+#cc .cx-design-rail-h{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
+#cc .cx-design-rail-h .grow{flex:1;}
+#cc .cx-design-rail-next{margin-top:20px;padding-top:12px;border-top:1px solid var(--rule);}
+#cc .cx-design-rail .hint{margin:0 12px 14px 0;line-height:1.5;}
+#cc .cx-design-nota{margin-bottom:14px;padding-right:12px;box-sizing:border-box;}
+#cc .cx-design-nota[data-comment="new"]{cursor:default;}
+#cc .cx-design-nota:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+#cc .cx-design-nota p{overflow-wrap:anywhere;white-space:pre-wrap;}
+#cc .cx-design-nota[data-state="resolved"] p{color:var(--ink-3);text-decoration:line-through;text-decoration-color:var(--rule-2);}
+#cc .cx-design-nota[data-state="orphaned"]{border-left-style:dashed;}
+#cc .cx-design-nota .lbl{line-height:1.5;}
+#cc .cx-design-state{color:var(--ink-3);}
+#cc .cx-design-state.hot{color:var(--rubric-lift);}
+#cc .cx-design-write{display:block;box-sizing:border-box;min-height:0;font-size:14px;line-height:1.45;padding:7px 9px;margin-top:2px;}
+#cc .cx-design-acts{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:7px;}
+#cc .cx-design-acts .grow{flex:1;}
+#cc .cx-design-act{
+  border:0;background:transparent;padding:0;cursor:pointer;color:var(--ink-3);
+  font-family:var(--font-apparatus);font-size:9px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;
+}
+#cc .cx-design-act:hover{color:var(--ink);}
+#cc .cx-design-act.warn:hover{color:var(--rubric);}
+#cc .cx-design-act:disabled{color:var(--unwritten);cursor:default;}
+#cc .cx-design-act:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+#cc .cx-design-send{margin:4px 12px 0 0;}
+
+/* From the project: each kind of style under its label; colours as the swatches themselves. */
+#cc .cx-design-set{margin:0 12px 12px 0;}
+#cc .cx-design-set p{margin:5px 0 0;font-size:13px;line-height:1.45;color:var(--ink-2);overflow-wrap:anywhere;}
+#cc .cx-design-swatches{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;}
+#cc .cx-design-swatch{width:18px;height:18px;border:1px solid var(--rule-2);display:inline-block;background-clip:padding-box;}
+
+/* A version, a file, a difference: a hairline entry in the rail. */
+#cc .cx-design-version{border-left:1px solid var(--rule);padding:0 12px 0 11px;margin:0 0 14px;}
+#cc .cx-design-version.on{border-left-color:var(--rubric);}
+#cc .cx-design-version p{margin:5px 0 0;font-size:13px;line-height:1.45;color:var(--ink-2);overflow-wrap:anywhere;}
+#cc .cx-design-version .cx-design-file{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);}
+
+#cc .cx-design-difference{cursor:pointer;}
+#cc .cx-design-difference:hover{border-left-color:var(--rubric-deep);}
+#cc .cx-design-difference:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+#cc .cx-design-rail>.inline-error{margin:0 12px 14px 0;}
+
+/* Zoom: three detents side by side, no number. The compare tray's view switch is the theme's seg-set. */
+#cc .cx-design-zoom{display:inline-flex;flex:none;}
+#cc .cx-design-zoom .detent{position:relative;}
+#cc .cx-design-zoom .detent+.detent{margin-left:-1px;}
+#cc .cx-design-zoom .detent:hover:not(:disabled){z-index:1;}
+#cc .cx-design-tray .seg-set{flex:none;}
+
+/* The project's steps by name; in Edit each is pressed to set it on the selection. */
+#cc .cx-design-steps{display:flex;flex-wrap:wrap;gap:4px 5px;margin-top:6px;}
+#cc .cx-design-step{
+  display:inline-flex;align-items:center;min-height:20px;padding:0 7px;border:1px solid var(--rule);background:transparent;
+  font-family:var(--font-apparatus);font-size:10px;letter-spacing:.04em;color:var(--ink-2);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#cc button.cx-design-step{cursor:pointer;border-color:var(--rule-2);}
+#cc button.cx-design-step:hover{color:var(--rubric);border-color:var(--rubric);}
+#cc button.cx-design-swatch{padding:0;cursor:pointer;}
+#cc button.cx-design-swatch:hover{outline:1px solid var(--rubric);outline-offset:2px;}
+#cc button.cx-design-step:focus-visible,#cc button.cx-design-swatch:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+
+/* Layers: the open screen's parts, indented by depth. The row a dragged part would land on shows
+   where: a rule above it, a rule below it, or an outline for "into". */
+#cc .cx-design-layers{margin:0 12px 12px 0;border-top:1px solid var(--rule);}
+#cc .cx-design-layer{
+  display:flex;align-items:baseline;gap:8px;width:100%;min-height:24px;padding:3px 6px;border:0;border-bottom:1px solid var(--rule);
+  background:transparent;text-align:left;cursor:pointer;color:var(--ink-2);font-family:var(--font-reading);font-size:13px;line-height:1.35;
+}
+#cc .cx-design-layer:hover{color:var(--ink);}
+#cc .cx-design-layer.on{color:var(--rubric);box-shadow:inset 1px 0 0 var(--rubric);}
+#cc .cx-design-layer.dragging{color:var(--ink-3);}
+#cc .cx-design-layer[data-drop="before"]{box-shadow:inset 0 1px 0 var(--rubric);}
+#cc .cx-design-layer[data-drop="after"]{border-bottom-color:var(--rubric);}
+#cc .cx-design-layer[data-drop="into"]{outline:1px solid var(--rubric);outline-offset:-1px;background:var(--rubric-wash);}
+#cc .cx-design-layer:focus-visible{outline:1px solid var(--rubric);outline-offset:-1px;}
+#cc .cx-design-layer-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#cc .cx-design-layer-tag{flex:none;font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3);}
+
+/* The project's mockups: a title to press, its state and when it changed, and its acts. */
+#cc .cx-design-mockup{
+  display:block;width:100%;border:0;background:transparent;padding:0;text-align:left;cursor:pointer;color:var(--ink);
+  font-family:var(--font-reading);font-size:14px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+#cc .cx-design-mockup:hover,#cc .cx-design-mockup[aria-current="true"]{color:var(--rubric);}
+#cc .cx-design-mockup:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+#cc .cx-design-when{display:block;margin-top:5px;line-height:1.5;}
+
+/* A narrow pane: the rail goes under the board instead of beside it. */
+@container (max-width:520px){
+  #cc .cx-design-region{flex-direction:column;}
+  #cc .cx-design-rail{flex:0 0 auto;max-height:45%;border-left:0;border-top:1px solid var(--rule);}
+}

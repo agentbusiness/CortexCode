@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { DiffView, duration, hunkCounts, parseUnifiedDiff, useNow, type FileDiff, type Json, type JournalEntry } from '@cortex/sdk';
+import { useEffect, useState } from 'react';
+import { DiffView, duration, errorMessage, hunkCounts, parseUnifiedDiff, useClient, useNow, type FileDiff, type Json, type JournalEntry } from '@cortex/sdk';
 import { useContext } from 'react';
 import { RevealContext, holds } from './TurnView';
-import { isFailure, str, type Step } from './transcript';
+import { interruption, isFailure, str, type Step } from './transcript';
 
 /** The tool's name as the row's label. */
 const TOOL_LABEL: Record<string, string> = {
@@ -12,6 +12,9 @@ const TOOL_LABEL: Record<string, string> = {
   cx: 'cx',
   write: 'Write',
   search: 'Search',
+  look: 'Look',
+  mockup: 'Mockup',
+  form: 'Form',
 };
 
 /** `read` -> Read; a host call like `memory.search` is labelled by its verb: Search. */
@@ -106,12 +109,78 @@ function plain(value: Json): string {
   return String(value);
 }
 
+/** A picture a tool answered with (`tool_result.attachments`: the chat flow's image attachments). */
+interface Picture {
+  path: string;
+  name: string;
+  mime: string;
+  width?: number;
+  height?: number;
+}
+
+/** The pictures of a result: its `attachments` of kind image (malformed items are left out). */
+export function resultPictures(result: JournalEntry | null): Picture[] {
+  const list = result?.data.attachments;
+  if (!Array.isArray(list)) return [];
+  const out: Picture[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const record = item as Record<string, Json>;
+    if (record.kind !== 'image' || typeof record.path !== 'string' || !record.path) continue;
+    out.push({
+      path: record.path,
+      name: typeof record.name === 'string' && record.name ? record.name : record.path,
+      mime: typeof record.mime === 'string' && record.mime.startsWith('image/') ? record.mime : 'image/jpeg',
+      width: typeof record.width === 'number' ? record.width : undefined,
+      height: typeof record.height === 'number' ? record.height : undefined,
+    });
+  }
+  return out;
+}
+
+/**
+ * The picture the model saw, read from its file when the step is opened (the journal holds the
+ * file's path, never its bytes): the tools plugin returns an artifact file as base64.
+ */
+function PictureView({ picture }: { picture: Picture }) {
+  const client = useClient();
+  const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    let current = true;
+    setSrc('');
+    setFailed('');
+    client.call<{ encoding: string; data: string }>('tools.artifact', { path: picture.path })
+      .then((file) => {
+        if (!current) return;
+        if (file.encoding === 'base64' && file.data) setSrc(`data:${picture.mime};base64,${file.data}`);
+        else setFailed('its file is not a picture');
+      })
+      .catch((cause) => {
+        if (current) setFailed(errorMessage(cause));
+      });
+    return () => {
+      current = false;
+    };
+  }, [client, picture.path, picture.mime]);
+  const size = picture.width && picture.height ? ` · ${picture.width}×${picture.height}` : '';
+  if (failed) return <span className="ap faint">The picture could not be shown: {failed}.</span>;
+  if (!src) return <span className="ap faint">Loading the picture…</span>;
+  return (
+    <figure className="cx-look" style={{ margin: '4px 0 8px' }}>
+      <img src={src} alt={`What the model saw: ${picture.name}`} title={`${picture.path}${size}`} style={{ display: 'block', maxWidth: '100%', height: 'auto' }} />
+    </figure>
+  );
+}
+
 export function StepRow({ step, onOpenFile }: { step: Step; onOpenFile: (path: string) => void }) {
   const { call, result } = step;
   const isResultOnly = call === result;
   const running = !result;
   const ok = result ? !isFailure(result.data) : true;
-  const status = running ? 'running' : ok ? 'done' : 'failed';
+  // A call the app was restarted in the middle of: what is known of it, not a failure.
+  const cut = result ? interruption(result.data) : null;
+  const status = running ? 'running' : cut ? 'interrupted' : ok ? 'done' : 'failed';
   const now = useNow(1000, running);
   // A step something asked to show opens by itself; the person's choice wins after that.
   const reveal = useContext(RevealContext);
@@ -123,12 +192,15 @@ export function StepRow({ step, onOpenFile }: { step: Step; onOpenFile: (path: s
   // A finished edit says what it changed (+added -removed), the rest how long it took.
   const end = running
     ? `${Math.max(0, Math.floor((now - call.ts_ms) / 1000))}s`
-    : counts ? `+${counts.added} -${counts.removed}`
+    : cut ? cut.label
+      : counts ? `+${counts.added} -${counts.removed}`
       : typeof result?.data.duration_ms === 'number' ? duration(result.data.duration_ms) : '';
   const changed = Array.isArray(result?.data.changed_files) ? (result!.data.changed_files as Json[]).filter((p): p is string => typeof p === 'string') : [];
   // While it runs, what it has printed so far; the result then carries the whole output.
   const output = result ? str(result.data.output) : str(call.data.live_output);
   const command = isResultOnly ? '' : argsText(call);
+  // What the tool answered with as pictures (a look at a page): shown when the step is open.
+  const pictures = resultPictures(result);
   return (
     <div className={`run-item run-item-${status}`} data-call={step.callId} data-status={status} data-call-seq={step.result?.seq ?? step.call.seq}
       data-step-seqs={[step.call.seq, step.result?.seq].filter((seq) => typeof seq === 'number').join(' ')}>
@@ -137,7 +209,7 @@ export function StepRow({ step, onOpenFile }: { step: Step; onOpenFile: (path: s
         <span className="who">{toolLabel(tool)}</span>
         <span className="subject" title={subject(call)}>{subject(call)}</span>
         <span className={`row-end${counts ? ' cx-edit-counts' : ''}`}>
-          {counts && !running ? <><span className="cx-add">+{counts.added}</span> <span className="cx-del">-{counts.removed}</span></> : end}
+          {counts && !running && !cut ? <><span className="cx-add">+{counts.added}</span> <span className="cx-del">-{counts.removed}</span></> : end}
           {!running && diffs.length > 1 ? ` · ${diffs.length} files` : ''}
         </span>
       </button>
@@ -161,6 +233,12 @@ export function StepRow({ step, onOpenFile }: { step: Step; onOpenFile: (path: s
             <>
               <span className="ap faint">Change</span>
               <DiffView files={diffs} onOpenFile={onOpenFile} />
+            </>
+          )}
+          {pictures.length > 0 && (
+            <>
+              <span className="ap faint">What it saw</span>
+              {pictures.map((picture) => <PictureView key={picture.path} picture={picture} />)}
             </>
           )}
           {output && (

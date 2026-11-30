@@ -1,10 +1,10 @@
-import { createContext, memo, useState, type ReactNode } from 'react';
-import { clock, duration, kinds, useQuery, useSelection, type Json, type JournalEntry, type Task } from '@cortex/sdk';
+import { createContext, memo, useContext, useState, type ReactNode } from 'react';
+import { clock, duration, kinds, setShared, showPane, useHost, useQuery, useSelection, useSlotState, useUiPlugins, type ChatFocus, type Json, type JournalEntry, type Task } from '@cortex/sdk';
 import { Activity, activityItems, isScaffolding } from './Activity';
 import { Attachments } from './Attachments';
 import { Edits, type ChangedNote, type EditedFile } from './Edits';
 import { KNOWLEDGE, PLAN } from './plan';
-import { PlanCard, type PlanActions } from './PlanCard';
+import { PlanCard, PlanContext, type PlanActions } from './PlanCard';
 import { MarkdownBlock } from './Markdown';
 import { routeText, str, type Block, type Step, type Turn } from './transcript';
 
@@ -38,6 +38,18 @@ export interface TurnActions extends PlanActions {
   undoSteps: ((note: ChangedNote) => Promise<void>) | null;
   /** The net diff of one path over a turn's steps, from the step log. */
   stepDiff: ((note: ChangedNote, path: string) => Promise<string>) | null;
+  /** Send a message to this conversation as the composer does: a turn, or a steer while a run goes. */
+  say: (text: string) => Promise<void>;
+}
+
+/** After a restart: what happened to each call that was open (drawn by the conversation itself). */
+const RESUMED = 'resumed';
+/** A note the Design view writes for edits made by hand (`purpose`); the model reads it as a host note. */
+const HAND_EDIT = 'design_edit';
+
+/** Whether a block is a hand-edit note: said in the conversation as it happened, not folded into the work. */
+function isHandEdit(block: Block): boolean {
+  return block.kind === 'entry' && block.entry.kind === kinds.NOTE && str(block.entry.data.purpose) === HAND_EDIT;
 }
 
 /** A turn's blocks in reading order: each run of scaffolding as one group, everything else as itself. */
@@ -83,6 +95,11 @@ export function segments(blocks: readonly Block[]): Segment[] {
     }
   };
   for (const block of blocks) {
+    if (isHandEdit(block)) {
+      releaseHeld();
+      out.push({ kind: 'entry', key: block.key, block });
+      continue;
+    }
     const key = stepKey(block);
     if (block.kind === 'entry' && block.entry.kind === kinds.REASONING && key && withCalls.has(key)) {
       if (heldKey !== key) releaseHeld();
@@ -167,7 +184,7 @@ export const TurnView = memo(function TurnView({ turn, actions, live, progress =
   });
   // No scaffolding: the line (what the turn cost) closes the turn.
   if (closingAt < 0 || trailing) {
-    place(<Activity key="activity" turn={turn} items={closingAt < 0 ? activityItems(turn.blocks) : []} live={live} progress={progress} liveLines={liveLines} after={trailing} onOpenFile={actions.openFile} />);
+    place(<Activity key="activity" turn={turn} items={closingAt < 0 ? activityItems(turn.blocks.filter((block) => !isHandEdit(block))) : []} live={live} progress={progress} liveLines={liveLines} after={trailing} onOpenFile={actions.openFile} />);
   }
   const isSection = (item: ReactNode | Section): item is Section => typeof item === 'object' && item !== null && (item as Section).kind === 'section';
   const rendered: ReactNode[] = body.map((item) => (isSection(item)
@@ -303,15 +320,178 @@ function EntryView({ entry, actions }: { entry: JournalEntry; actions: TurnActio
       // (a skill's text, referenced projects) are one line, opened on demand. A task's start is
       // the header of its section (TurnView), not a note.
       if (!str(data.text) || str(data.purpose) === 'task_start') return null;
+      if (str(data.purpose) === HAND_EDIT) return <HandEdits entry={entry} />;
       return <p className="cx-note" data-seq={entry.seq}>{str(data.text)}</p>;
     case PLAN:
       return <PlanCard entry={entry} actions={actions} />;
     // Knowledge is kept at once; the run's learned line counts it.
     case KNOWLEDGE:
       return null;
+    case RESUMED:
+      return <Resumed entry={entry} actions={actions} />;
     default:
-      return null;
+      return <PluginEntry entry={entry} />;
   }
+}
+
+/**
+ * An entry of a kind the conversation does not draw: the plugin on `chat.entry.<kind>@1` draws it
+ * (a mockup, an interface a tool sent). Props to the plugin: `{ entry, sessionId }`. A kind no
+ * plugin draws shows nothing.
+ */
+function PluginEntry({ entry }: { entry: JournalEntry }) {
+  const host = useHost();
+  const plugins = useUiPlugins();
+  const slot = `chat.entry.${entry.kind}@1`;
+  if (!/^[a-z][a-z0-9_-]*$/.test(entry.kind) || !plugins.some((plugin) => plugin.slot === slot)) return null;
+  return (
+    <div className="cx-entry" data-seq={entry.seq} data-kind={entry.kind}>
+      <host.Slot name={slot} props={{ entry, sessionId: entry.session_id }} className="cx-entry-slot" />
+    </div>
+  );
+}
+
+/** Hand edits of a mockup, one line each, as the person did them ("You moved Format above Period."). */
+function HandEdits({ entry }: { entry: JournalEntry }) {
+  const edits = Array.isArray(entry.data.edits) ? entry.data.edits.filter((edit): edit is string => typeof edit === 'string' && edit.trim() !== '') : [];
+  const said = (edit: string) => {
+    const text = edit.trim();
+    const line = /^you\b/i.test(text) ? text : `You ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
+    return /[.!?]$/.test(line) ? line : `${line}.`;
+  };
+  if (edits.length === 0) return <p className="cx-note" data-seq={entry.seq}>You edited the mockup by hand.</p>;
+  return (
+    <div className="cx-hand-edits" data-seq={entry.seq}>
+      {edits.map((edit, index) => <p key={index} className="cx-note">{said(edit)}</p>)}
+    </div>
+  );
+}
+
+interface ResumedCall {
+  callId: string;
+  tool: string;
+  subject: string;
+}
+
+function resumedCalls(value: Json | undefined): ResumedCall[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => (item && typeof item === 'object' && !Array.isArray(item)
+    ? [{ callId: str(item.call_id), tool: str(item.tool), subject: str(item.subject) }]
+    : []));
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function listed(parts: ReactNode[]): ReactNode[] {
+  return parts.flatMap((part, index) => (index === 0 ? [part] : [index === parts.length - 1 ? ' and ' : ', ', part]));
+}
+
+/**
+ * After a restart (`resumed`): each call that was open when the app stopped, by what became of it.
+ * Saved (its effect is in the step log), Waiting (an approval still asked, a job still running) and
+ * Not known (its result was lost), each with its next step where there is one.
+ */
+function Resumed({ entry, actions }: { entry: JournalEntry; actions: TurnActions }) {
+  const { entries } = useContext(PlanContext);
+  const [left, setLeft] = useSlotState<Record<string, boolean>>('resumed.left', {});
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const saved = resumedCalls(entry.data.saved);
+  const unknown = resumedCalls(entry.data.unknown);
+  const waiting = Array.isArray(entry.data.waiting)
+    ? entry.data.waiting.flatMap((item) => (item && typeof item === 'object' && !Array.isArray(item) ? [{ kind: str(item.kind), subject: str(item.subject) }] : []))
+    : [];
+  // The approvals still asked, in the order they were asked: a waiting answer points at its own.
+  const pending = entries.filter((other) => other.kind === kinds.APPROVAL && str(other.data.state) === 'pending');
+  let nth = 0;
+  const waits = waiting.map((wait) => {
+    if (wait.kind !== 'approval') return { ...wait, approval: null };
+    const named = wait.subject ? pending.find((other) => str(other.data.question).includes(wait.subject) || JSON.stringify(other.data.args ?? '').includes(wait.subject)) : undefined;
+    const approval = named ?? pending[nth] ?? null;
+    nth++;
+    return { ...wait, approval };
+  });
+  // Once the person wrote again, the entry is history: what it offered was taken or passed over.
+  const answered = entries.some((other) => other.seq > entry.seq && (other.kind === kinds.USER_MESSAGE || other.kind === kinds.STEER));
+  const key = `${entry.session_id}:${entry.seq}`;
+  const offers = !answered && left[key] !== true;
+  const edits = saved.every((call) => call.tool === 'edit');
+  const files = [...new Set(saved.map((call) => call.subject).filter(Boolean))];
+  const again = async (call: ResumedCall) => {
+    setBusy(call.callId || call.subject);
+    setError(null);
+    try {
+      await actions.say(call.tool === 'run' || call.tool === ''
+        ? `The result of \`${call.subject}\` was lost when the app restarted. Run it again.`
+        : `The result of ${call.tool} \`${call.subject}\` was lost when the app restarted. Do it again.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const showApproval = (seq: number) => {
+    const focus: ChatFocus = { sessionId: entry.session_id, seq, kind: 'approval' };
+    setShared('chat.focus', focus);
+  };
+  const steps = offers && (unknown.some((call) => call.subject) || waits.some((wait) => wait.approval !== null || wait.kind === 'job'));
+  return (
+    <div className="notice context cx-resumed" data-seq={entry.seq} data-kind="resumed">
+      <span className="kindmark" />
+      <span className="ap lbl">After the restart</span>
+      <ul className="cx-checks cx-resumed-list">
+        {saved.length > 0 && (
+          <li data-group="saved">
+            <span className="ap origin">Saved</span>
+            <span className="cx-resumed-what">
+              {saved.length} {edits ? 'edit' : 'step'}{saved.length === 1 ? '' : 's'}
+              {files.length > 0 && <> in {listed(files.map((file) => (edits
+                ? <button key={file} type="button" className="cx-file-link" onClick={() => actions.openFile(file)}>{file}</button>
+                : <code key={file}>{file}</code>)))}</>}
+            </span>
+          </li>
+        )}
+        {waits.map((wait, index) => (
+          <li key={`w${index}`} data-group="waiting">
+            <span className="ap hot">Waiting</span>
+            <span className="cx-resumed-what">
+              {wait.kind === 'approval' ? <>Your answer: allow <code>{wait.subject || 'the call'}</code></> : <><code>{wait.subject || 'A job'}</code> is still running.</>}
+            </span>
+          </li>
+        ))}
+        {unknown.map((call, index) => (
+          <li key={`u${index}`} data-group="unknown">
+            <span className="ap live">Not known</span>
+            <span className="cx-resumed-what"><code>{call.subject || call.tool || 'A call'}</code> was running. Its result was lost.</span>
+          </li>
+        ))}
+        {saved.length + waits.length + unknown.length === 0 && (
+          <li data-group="none"><span className="cx-resumed-what">Nothing was under way when the app stopped.</span></li>
+        )}
+      </ul>
+      {steps && (
+        <div className="acts">
+          {unknown.filter((call) => call.subject).map((call, index) => (
+            <button key={`u${index}`} type="button" className={`detent${index === 0 ? ' send' : ''}`} data-action="again" disabled={busy !== null}
+              title={`Run ${call.subject} again`} onClick={() => void again(call)}>
+              <span className="cx-resumed-step">{busy === (call.callId || call.subject) ? 'Sending…' : <>Run {call.subject} again</>}</span>
+            </button>
+          ))}
+          {waits.map((wait, index) => (wait.approval
+            ? (
+              <button key={`w${index}`} type="button" className="detent" data-action="answer" title={`Go to the question about ${wait.subject || 'the call'}`}
+                onClick={() => showApproval(wait.approval!.seq)}>
+                <span className="cx-resumed-step">Answer: {wait.subject || 'the call'}</span>
+              </button>
+            )
+            : wait.kind === 'job'
+              ? <button key={`w${index}`} type="button" className="detent" data-action="job" onClick={() => showPane('terminal')}>Show the job</button>
+              : null))}
+          <button type="button" className="detent" data-action="leave" onClick={() => setLeft((current) => ({ ...current, [key]: true }))}>Leave it</button>
+        </div>
+      )}
+      {error && <p className="inline-error" role="alert">Not sent: {error}</p>}
+    </div>
+  );
 }
 
 /**

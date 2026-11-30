@@ -20,7 +20,8 @@ use crate::schemas;
 use cc_protocol::contracts::chatflow::{
     KnowledgeAnswerParams,
     AgentRunParams, AgentRunResult, ApproveParams, Attachment, AttachmentPutParams, AttachmentPutResult, FlowState, PlanCommentParams, PlanEditParams, PlanPutParams, PlanRefParams, PlanUpdateParams,
-    PrewarmParams, PrewarmResult, ReplanAnswerParams, RunnerSetParams, SessionParams, SteerParams, TurnParams, TurnResult, kinds as chatflow_kinds, plan_status, verbs,
+    PrewarmParams, PrewarmResult, ReplanAnswerParams, RunnerSetParams, SessionParams, SteerParams, TurnParams, TurnResult, UiAnswerParams, UiCallParams, UiCallResult, kinds as chatflow_kinds, plan_status,
+    ui_actions, ui_formats, ui_states, verbs,
 };
 use crate::{plan, proposal};
 use cc_protocol::contracts::tools::topics as tools_topics;
@@ -68,6 +69,8 @@ pub fn hello() -> Hello {
         verbs::PLAN_PUT,
         verbs::RUNNER_SET,
         verbs::REPLAN_ANSWER,
+        verbs::UI_ANSWER,
+        verbs::UI_CALL,
     ]
         .iter()
         .map(|verb| cc_protocol::contracts::frame::flows::method(FLOW, verb))
@@ -90,6 +93,8 @@ pub fn hello() -> Hello {
         agents_topics::PAUSED.to_owned(),
         // Who does agent work changed: lead mode may have ended.
         agents_topics::WORKERS_CHANGED.to_owned(),
+        // A mockup was approved: its conversation gets the approved entry.
+        crate::mockups::CHANGED_TOPIC.to_owned(),
     ];
     hello
 }
@@ -1428,6 +1433,136 @@ impl Chatflow {
         Ok(json!({"state": state, "changed": true}))
     }
 
+    // ---- chatflow.ui.answer / chatflow.ui.call ------------------------------------------------
+
+    /// The session's `ui` entry `ui_id` (the newest, should an id ever repeat).
+    async fn ui_entry(host: &Host, session_id: &str, ui_id: &str) -> Result<JournalEntry, RpcError> {
+        host.journal_read(session_id, 0)
+            .await?
+            .into_iter()
+            .rev()
+            .find(|entry| entry.kind == chatflow_kinds::UI && str_field(&entry.data, "ui_id") == ui_id)
+            .ok_or_else(|| RpcError::not_found("no such interface in this conversation"))
+    }
+
+    /// `chatflow.ui.answer`: the person submitted or cancelled an interface shown in the
+    /// conversation. The answer is written before the state: a run waiting for the form reads the
+    /// entry as soon as its state leaves `open`. Answering one that is no longer open changes nothing.
+    async fn ui_answer(&self, ctx: Ctx, params: UiAnswerParams) -> Result<Value, RpcError> {
+        let host = Host::new(ctx);
+        let entry = Self::ui_entry(&host, &params.session_id, &params.ui_id).await?;
+        if str_field(&entry.data, "state") != ui_states::OPEN {
+            return Ok(json!({}));
+        }
+        match params.action.as_str() {
+            ui_actions::SUBMIT => {
+                let value = params.value.unwrap_or(Value::Null);
+                if str_field(&entry.data, "format") == ui_formats::FORM && !value.is_object() {
+                    return Err(RpcError::invalid_params("a form's answer is an object of each field's name and its value"));
+                }
+                host.journal_set(&params.session_id, entry.seq, "answer", value).await?;
+                host.journal_set(&params.session_id, entry.seq, "state", json!(ui_states::ANSWERED)).await?;
+            }
+            ui_actions::CANCEL => host.journal_set(&params.session_id, entry.seq, "state", json!(ui_states::CLOSED)).await?,
+            other => return Err(RpcError::invalid_params(format!("unknown action `{other}` (submit or cancel)"))),
+        }
+        Ok(json!({}))
+    }
+
+    /// `chatflow.ui.call`: a tool call an embedded interface asks for. It runs as the session's
+    /// own calls do, in ask mode whatever the session's mode: what an interface asks for is asked
+    /// of the person exactly where a model's call would be (an `approval` entry, answered with
+    /// `chatflow.approve`), and it runs only when they allow it. The transcript notes the call.
+    async fn ui_call(&self, ctx: Ctx, params: UiCallParams, cancel: CancellationToken) -> Result<UiCallResult, RpcError> {
+        let host = Host::new(ctx);
+        let entry = Self::ui_entry(&host, &params.session_id, &params.ui_id).await?;
+        if str_field(&entry.data, "state") == ui_states::CLOSED {
+            return Err(RpcError::new(codes::CONFLICT, "this interface is closed: it can ask for nothing any more"));
+        }
+        let tool = params.tool.trim().to_owned();
+        if tool.is_empty() {
+            return Err(RpcError::invalid_params("name the tool to call"));
+        }
+        let session = host.session_get(&params.session_id).await?;
+        let project = host.project_get(&session.project_id).await?;
+        let workspace = if session.workspace.is_empty() { project.root.clone() } else { session.workspace.clone() };
+        let arguments = match &params.arguments {
+            Value::Null => "{}".to_owned(),
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        let call = cc_protocol::contracts::model::ToolCall { id: format!("ui-{}", uuid::Uuid::new_v4().simple()), name: tool.clone(), arguments };
+        let context = cc_protocol::contracts::tools::ExecContext { project_id: project.id.clone(), session_id: session.id.clone(), workspace, mode: "ask".to_owned(), edit_format: None, lead: false };
+        let mut request = json!({"context": context, "call": call});
+        // An outside server's page may call only that server's tools that are open to interfaces;
+        // the tools plugin holds it to that by the origin named here.
+        if str_field(&entry.data, "format") == ui_formats::MCP_APP {
+            let server = entry.data.pointer("/payload/server").and_then(Value::as_str).unwrap_or("").trim().to_owned();
+            if server.is_empty() {
+                return Err(RpcError::invalid_params("this interface names no server, so it can call no tool"));
+            }
+            request["from_ui"] = json!({"ui_id": params.ui_id, "server": server});
+        }
+        let execute = || host.call_with(cc_protocol::contracts::tools::methods::EXECUTE, request.clone(), crate::host::Effect::Effect, Some(&cancel));
+        let data = self.inner.data.get();
+        let title = str_field(&entry.data, "title").to_owned();
+        let mut outcome: cc_protocol::contracts::tools::ToolOutcome = parse_params(execute().await?)?;
+        let mut denied = false;
+        if outcome.needs_approval {
+            let classes: Vec<String> = outcome.display.pointer("/approval/classes").and_then(Value::as_array).map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+            let seq = host
+                .journal_append(
+                    &params.session_id,
+                    chatflow_kinds::APPROVAL,
+                    json!({"call_id": call.id, "tool": outcome.tool, "args": outcome.args, "classes": classes, "question": outcome.output, "state": "pending", "run_id": "", "ui_id": params.ui_id}),
+                )
+                .await?;
+            // The person's answer, as a run waits for it: the entry's state, read until it changes.
+            let answered = loop {
+                let fresh = host.journal_read(&params.session_id, seq).await?;
+                let Some(approval) = fresh.into_iter().find(|entry| entry.seq == seq) else { return Err(RpcError::internal("the approval entry vanished")) };
+                if str_field(&approval.data, "state") != "pending" {
+                    break approval;
+                }
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_millis(250)) => {}
+                    // The interface went away (or this instance stops): nobody waits for the call.
+                    _ = cancel.cancelled() => {
+                        let _ = host.journal_set(&params.session_id, seq, "state", json!("denied")).await;
+                        return Err(RpcError::cancelled());
+                    }
+                    _ = self.inner.park.cancelled() => {
+                        let _ = host.journal_set(&params.session_id, seq, "state", json!("denied")).await;
+                        return Err(RpcError::new(codes::UNAVAILABLE, "the chat flow is restarting; ask again"));
+                    }
+                }
+            };
+            let classes: Vec<String> = answered.data.get("classes").and_then(Value::as_array).map(|items| items.iter().filter_map(|item| item.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+            if str_field(&answered.data, "state") == "approved" {
+                host.call(cc_protocol::contracts::tools::methods::APPROVE, json!({"session_id": params.session_id, "classes": classes})).await?;
+                outcome = parse_params(execute().await?)?;
+                // Still asking after the person allowed it: it did not run.
+                denied = outcome.needs_approval;
+            } else {
+                denied = true;
+                outcome.ok = false;
+                outcome.output = data.text("ui_call_denied", &[("classes", &classes.join(", "))]);
+            }
+        }
+        let ok = outcome.ok && !denied;
+        let note = json!({"text": data.text("ui_call", &[("title", &title), ("tool", &outcome.tool)]), "purpose": "ui_call", "run_id": "", "host_message": false, "ui_id": params.ui_id, "tool": outcome.tool, "args": outcome.args, "ok": ok, "changed_files": outcome.changed_files});
+        host.journal_append(&params.session_id, kinds::NOTE, note).await?;
+        let pictures = attachments::of_tool(&outcome.attachments);
+        let mut result = json!({"ok": ok, "output": outcome.output, "display": outcome.display});
+        if !pictures.is_empty() {
+            result["attachments"] = json!(pictures);
+        }
+        if denied {
+            result["denied"] = json!(true);
+        }
+        Ok(UiCallResult { result })
+    }
+
     /// A background job of a session ended or matched its wake rule: tell the model (once per
     /// event, whichever instance hears it) and, when nothing runs in a chat session, wake it.
     async fn job_event(&self, ctx: Ctx, data: Value) -> Result<(), RpcError> {
@@ -2039,6 +2174,8 @@ impl Plugin for Chatflow {
                 verbs::PLAN_PUT => this.plan_put(ctx, parse_params(call.params.clone())?).await,
                 verbs::RUNNER_SET => this.runner_set(ctx, parse_params(call.params.clone())?).await,
                 verbs::REPLAN_ANSWER => this.replan_answer(ctx, parse_params(call.params.clone())?).await,
+                verbs::UI_ANSWER => this.ui_answer(ctx, parse_params(call.params.clone())?).await,
+                verbs::UI_CALL => to_value(&this.ui_call(ctx, parse_params(call.params.clone())?, call.cancel.clone()).await?),
                 verbs::AGENT_RUN => {
                     let params: AgentRunParams = parse_params(call.params.clone())?;
                     to_value(&this.agent_run(ctx, &call, params).await?)
@@ -2149,6 +2286,15 @@ impl Plugin for Chatflow {
                         }
                     }
                     Err(error) => tracing::warn!(%error, "an unreadable routine event"),
+                }
+            } else if topic == crate::mockups::CHANGED_TOPIC {
+                if data.get("kind").and_then(Value::as_str) == Some("approved")
+                    && let Some(mockup_id) = data.get("mockup_id").and_then(Value::as_str)
+                {
+                    let host = Host::new(ctx);
+                    if let Err(error) = crate::mockups::approved(&host, &this.inner.data.get(), mockup_id).await {
+                        tracing::warn!(%error, mockup = %mockup_id, "a mockup's approval could not be written into its conversation");
+                    }
                 }
             } else if topic == frame_topics::SESSION_DELETED
                 && let Ok(deleted) = serde_json::from_value::<SessionDeleted>(data)

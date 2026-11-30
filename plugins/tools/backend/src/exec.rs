@@ -90,6 +90,10 @@ pub struct Session<'a> {
     pub workspace: PathBuf,
     /// Give commands a Python environment (the project's venv, or an automatic one).
     pub python_env: bool,
+    /// The model's tool call being carried out (`ToolCall::id`), empty for the host's own reads
+    /// and runs: the steps, the job and the delegated command it leaves keep it, so a call whose
+    /// result a restart lost is still linked to its effect (`tools.call.effects`).
+    pub call_id: &'a str,
 }
 
 impl Session<'_> {
@@ -118,12 +122,22 @@ pub async fn execute_in(
     python_env: bool,
 ) -> ToolOutcome {
     let started = Instant::now();
-    let ExecuteParams { context, call } = params;
+    let ExecuteParams { context, call, from_ui } = params;
+    // A tool of an outside MCP server the person added (`<server>__<tool>`), or any call that a
+    // page of such a server asks for: that page gets its own server's tools and nothing else.
+    if let Some(outcome) = core.mcp.execute(core, &context, &call, from_ui.as_ref(), started, &cancel).await {
+        return outcome;
+    }
     // A shared service of this machine offered as a tool (`services`).
     if let Some(outcome) = crate::services::execute(core, host.as_ref(), &context, &call, started).await {
         return outcome;
     }
-    let session = Session { workspace: util::canonical_lenient(&util::expand_home(&context.workspace)), context: &context, python_env };
+    // The design tools (mockup, look, form): they touch no project file, so they run apart from
+    // the step log and the argument repair of read, edit and run.
+    if let Some(outcome) = crate::design::execute(core, host.as_ref(), &context, &call, started, &cancel).await {
+        return outcome;
+    }
+    let session = Session { workspace: util::canonical_lenient(&util::expand_home(&context.workspace)), context: &context, python_env, call_id: &call.id };
     let mut canonical = match repair::normalize(&call.name, &call.arguments) {
         Ok(canonical) => canonical,
         Err(error) => {
@@ -148,6 +162,7 @@ pub async fn execute_in(
                 needs_approval: false,
                 duration_ms: started.elapsed().as_millis() as u64,
                 error_kind: Some(format!("call_{}", error.kind)),
+                attachments: Vec::new(),
             };
         }
     };
@@ -186,6 +201,7 @@ pub async fn execute_in(
             needs_approval: false,
             duration_ms: started.elapsed().as_millis() as u64,
             error_kind: Some("lead_no_edit".to_owned()),
+            attachments: Vec::new(),
         };
     }
     // The step log: an edit records itself with the text in hand; a command's effects are found
@@ -211,7 +227,7 @@ pub async fn execute_in(
                 "terminal" => format!("terminal {}", canonical.args.get("action").and_then(Value::as_str).unwrap_or("")),
                 _ => canonical.args.get("command").and_then(Value::as_str).unwrap_or("").chars().take(200).collect(),
             };
-            let who = crate::undo::Attribution::session(&session.context.session_id, "run", &detail);
+            let who = crate::undo::Attribution::session(&session.context.session_id, "run", &detail).of_call(session.call_id);
             // Files the command deleted that another session made and has not committed are put
             // back at once (seen: one agent's `rm -r` of "stray" folders took another agent's
             // verified crates). Run with `permission` and it ran: the user approved this command,
@@ -282,6 +298,7 @@ pub async fn execute_in(
         needs_approval: out.needs_approval,
         duration_ms: started.elapsed().as_millis() as u64,
         error_kind: out.error_kind,
+        attachments: Vec::new(),
     }
 }
 
@@ -1462,7 +1479,7 @@ fn commit(core: &Core, host: &Arc<dyn Host>, session: &Session<'_>, commit: Comm
         // The edit tool opened the workspace's log before it started.
         match core.steps.opened(&session.workspace) {
             Some(log) => {
-                log.record_edit(&crate::undo::Attribution::session(&session.context.session_id, "edit", &display), &display, old.as_deref().map(str::as_bytes), Some(new.as_bytes()), mode);
+                log.record_edit(&crate::undo::Attribution::session(&session.context.session_id, "edit", &display).of_call(session.call_id), &display, old.as_deref().map(str::as_bytes), Some(new.as_bytes()), mode);
             }
             None => {
                 let path = display.clone();
@@ -2135,7 +2152,7 @@ async fn apply_patch(core: &Arc<Core>, host: &Arc<dyn Host>, session: &Session<'
                 let removed = util::remove_file_checked(&absolute, |path| util::is_inside(path, &session.workspace) && !core.sandbox.protected(path) && !core.sandbox.git_control_write_denied(&session.workspace, path));
                 if removed.is_ok() {
                     core.tree.reserve(&absolute, &session.workspace, &session.context.session_id);
-                    core.steps.open(&session.workspace).await.record_edit(&crate::undo::Attribution::session(&session.context.session_id, "edit", &display), &display, before.as_deref(), None, 0);
+                    core.steps.open(&session.workspace).await.record_edit(&crate::undo::Attribution::session(&session.context.session_id, "edit", &display).of_call(session.call_id), &display, before.as_deref(), None, 0);
                 }
                 match removed {
                 Ok(()) => {
@@ -2707,6 +2724,7 @@ async fn run_in_container(
         let wake = args.get("wake").and_then(|wake| serde_json::from_value::<Wake>(wake.clone()).ok()).unwrap_or_default();
         return match core.jobs.start(StartRequest {
             session_id,
+            call_id: session.call_id,
             project_id: &session.context.project_id,
             command: &docker,
             cwd: &session.workspace,
@@ -3067,6 +3085,7 @@ async fn exec_run(core: &Arc<Core>, host: &Arc<dyn Host>, session: &Session<'_>,
         let repeats = stop_repeats(core, &identity.session_id, &effective_cwd, command).await;
         return match core.jobs.start(StartRequest {
             session_id: &identity.session_id,
+            call_id: session.call_id,
             project_id: &identity.project_id,
             command,
             cwd: &effective_cwd,
@@ -3527,6 +3546,7 @@ fn delegate_request<'a>(
     writable.dedup();
     crate::delegate::Request {
         session_id,
+        call_id: session.call_id,
         project_id: &session.context.project_id,
         command,
         cwd: cwd.to_path_buf(),

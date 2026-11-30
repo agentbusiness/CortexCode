@@ -6,7 +6,7 @@ pub mod js;
 pub mod npm;
 pub mod server;
 
-use cc_lang_kit::cc_protocol::contracts::lang::{FileFacts, LanguageInfo, SourceFile, Runner, Verifier};
+use cc_lang_kit::cc_protocol::contracts::lang::{FileFacts, LanguageInfo, Runner, Server, SourceFile, Verifier};
 use cc_lang_kit::lsp::ServerSpec;
 use cc_lang_kit::{ExtractContext, FoundServer, LanguagePack, PackEnv, Sample};
 use js::Dialect;
@@ -191,6 +191,31 @@ impl LanguagePack for TypeScriptPack {
             // The test script's runner (jest, vitest) fails when it finds no tests.
             Verifier { files: strings(&["**/*.test.*", "**/*.spec.*", "**/__tests__/**"]), ..verifier("npm test", "test", &["npm", "test"], &["package.json"]) },
             verifier("eslint", "lint", &["npx", "--no", "--", "eslint", "."], ESLINT_CONFIGS),
+        ]
+    }
+
+    /// The project's own dev script, with the address its tool answers on by default. Each
+    /// applies only to a project whose `package.json` has the script (the consumer checks it and
+    /// takes a port the script names), so the order is the order of trust: a tool known by its
+    /// config file, then a tool known by its package, then any `dev`, `start` or `preview` script.
+    fn servers(&self) -> Vec<Server> {
+        let server = |name: &str, script: &str, url: &str, when: &[&str], ready: Option<&str>| Server {
+            name: name.into(),
+            command: if script == "start" { strings(&["npm", "start"]) } else { strings(&["npm", "run", script]) },
+            url: url.into(),
+            when: strings(when),
+            requires: strings(&["npm"]),
+            ready: ready.map(str::to_owned),
+        };
+        vec![
+            server("next", "dev", "http://localhost:3000/", &["next.config.js", "next.config.mjs", "next.config.ts", "next.config.cjs"], Some("Local:")),
+            server("astro", "dev", "http://localhost:4321/", &["astro.config.mjs", "astro.config.ts", "astro.config.js", "astro.config.cjs"], Some("Local")),
+            server("sveltekit", "dev", "http://localhost:5173/", &["svelte.config.js", "svelte.config.ts", "svelte.config.mjs"], Some("Local:")),
+            server("vite", "dev", "http://localhost:5173/", &["vite.config.ts", "vite.config.js", "vite.config.mjs", "vite.config.mts", "vite.config.cjs", "node_modules/vite/package.json"], Some("Local:")),
+            server("create-react-app", "start", "http://localhost:3000/", &["node_modules/react-scripts/package.json"], Some("Compiled")),
+            server("dev script", "dev", "http://localhost:3000/", &["package.json"], None),
+            server("start script", "start", "http://localhost:3000/", &["package.json"], None),
+            server("vite preview", "preview", "http://localhost:4173/", &["package.json"], None),
         ]
     }
 

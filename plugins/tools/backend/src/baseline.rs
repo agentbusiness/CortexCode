@@ -143,7 +143,7 @@ pub async fn check(
         return Ok(json!({ "checked": false, "reason": "the turn changed no code file apart from its tests" }));
     }
     let context = crate::service::host_context(workspace, None, Some(session_id));
-    let session = crate::exec::Session { workspace: root.clone(), context: &context, python_env: true };
+    let session = crate::exec::Session { workspace: root.clone(), context: &context, python_env: true, call_id: "" };
     let runtime =
         core.runtime(host, session_id, &root, true).await.map_err(|message| RpcError::new(cc_protocol::codes::UNAVAILABLE, message))?;
     let mut identity = crate::exec::identity(core, &session, Some(&runtime));

@@ -1,0 +1,256 @@
+/*
+ * The design board and the compare page, in the app's own grammar.
+ *
+ * These pages are served by the design backend on their own origin, so the theme's stylesheet is
+ * not there to link: its tokens (both grounds) and the few control rules the board draws are
+ * copied here from plugins/theme-cortex (generated/tokens.css, design-rules.css, primitives.css).
+ * One ground, 1px hairlines, no radius, no shadow, no gradient; Archivo apparatus in capitals;
+ * the rubric for selection and live state; the 5px square as the mark.
+ */
+
+/* ─── tokens ─────────────────────────────────────────────────────────────── */
+:root{
+  --ground:#EDEFF0; --ink:#15181B; --ink-2:#4A5157; --ink-3:#636B71; --unwritten:#7C858B; --rule:#D3D7DA; --rule-2:#AFB6BB; --rubric:#B23520; --rubric-deep:#8E2E19; --rubric-lift:#7E4C04; --counter:#2C5F80; --rubric-wash:#B2352009;
+  --font-reading:"Source Serif 4","Iowan Old Style",Georgia,serif; --font-apparatus:Archivo,"Helvetica Neue",Arial,sans-serif; --font-mono:ui-monospace,"SF Mono",SFMono-Regular,Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#14171A; --ink:#E9EBEC; --ink-2:#A8AFB3; --ink-3:#828A8F; --unwritten:#616A70; --rule:#262B2F; --rule-2:#3B4247; --rubric:#E2603F; --rubric-deep:#B8452E; --rubric-lift:#F59A5B; --counter:#6E9BB5; --rubric-wash:#E2603F14;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#14171A; --ink:#E9EBEC; --ink-2:#A8AFB3; --ink-3:#828A8F; --unwritten:#616A70; --rule:#262B2F; --rule-2:#3B4247; --rubric:#E2603F; --rubric-deep:#B8452E; --rubric-lift:#F59A5B; --counter:#6E9BB5; --rubric-wash:#E2603F14;
+  color-scheme:dark;
+}
+
+/* ─── page ───────────────────────────────────────────────────────────────── */
+*{box-sizing:border-box;scrollbar-width:none;}
+::-webkit-scrollbar{display:none;width:0;height:0;}
+html,body{height:100%;margin:0;}
+body{
+  background:var(--ground);color:var(--ink);
+  font:400 15px/1.5 var(--font-reading);-webkit-font-smoothing:antialiased;
+  display:flex;flex-direction:column;overflow:hidden;caret-color:var(--rubric);
+}
+::selection{background:var(--rubric);color:var(--ground);}
+:focus{outline:0;}
+:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+[hidden]{display:none !important;}
+.cx-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+.grow{flex:1;}
+
+/* ─── the theme's controls, as the board uses them ───────────────────────── */
+.ap{
+  font-family:var(--font-apparatus);font-size:9.5px;font-weight:600;letter-spacing:.17em;
+  text-transform:uppercase;color:var(--ink-2);font-variant-numeric:tabular-nums;line-height:1;
+}
+.ap.faint{color:var(--ink-3);}
+.ap.live{color:var(--rubric);}
+.ap.hot{color:var(--rubric-lift);}
+.ap.origin{color:var(--counter);}
+.detent{
+  height:22px;display:inline-flex;align-items:center;gap:7px;padding:0 9px;
+  border:1px solid var(--rule-2);background:transparent;color:var(--ink-2);
+  font-family:var(--font-apparatus);font-size:9.5px;font-weight:600;letter-spacing:.17em;
+  text-transform:uppercase;cursor:pointer;white-space:nowrap;transition:border-color .12s linear;
+}
+.detent:hover{color:var(--ink);border-color:var(--ink-3);}
+.detent[aria-pressed="true"]{color:var(--rubric);border-color:var(--rubric);}
+.detent:disabled,.detent[aria-disabled="true"]{color:var(--ink-3);border-color:var(--rule);cursor:default;}
+.detent:disabled:hover,.detent[aria-disabled="true"]:hover{color:var(--ink-3);border-color:var(--rule);}
+.detent.go{background:var(--rubric);border-color:var(--rubric);color:var(--ground);}
+.detent.tiny{height:20px;}
+.seg-set{display:flex;border:1px solid var(--rule-2);}
+.seg-set button{
+  height:22px;padding:0 9px;border:0;border-right:1px solid var(--rule-2);background:transparent;
+  color:var(--ink-3);font-family:var(--font-apparatus);font-size:9.5px;font-weight:600;
+  letter-spacing:.15em;text-transform:uppercase;cursor:pointer;white-space:nowrap;
+}
+.seg-set button:last-child{border-right:0;}
+.seg-set button:hover{color:var(--ink);}
+.seg-set button[aria-pressed="true"]{color:var(--rubric);box-shadow:inset 0 -1px 0 var(--rubric);}
+.seg-set button:disabled{color:var(--rule-2);cursor:default;}
+.pip{width:5px;height:5px;background:var(--rubric);flex:0 0 auto;display:inline-block;}
+.pip.hollow{background:transparent;box-shadow:inset 0 0 0 1px var(--ink-3);}
+.pip.run{background:var(--counter);animation:cx-pulse 1.6s ease-in-out infinite;}
+.pip.done{background:var(--ink-3);}
+@keyframes cx-pulse{0%,100%{opacity:1;}50%{opacity:.35;}}
+.bar{
+  display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto;
+  padding:8px 16px 9px;border-bottom:1px solid var(--rule);
+}
+.notice{
+  display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 11px;align-items:start;
+  padding:10px 12px 11px;border-top:1px solid;border-bottom:1px solid;background:var(--ground);
+}
+.notice>.km{width:6px;height:6px;margin-top:5px;}
+.notice>:not(.km){grid-column:2;min-width:0;}
+.notice .lbl{display:block;margin-bottom:5px;}
+.notice p{margin:0;font-size:14.5px;line-height:1.45;}
+.notice .acts{display:flex;gap:7px;margin-top:9px;flex-wrap:wrap;}
+.notice.context{border-color:var(--counter);}
+.notice.context .km{background:var(--counter);}
+.notice.context .lbl{color:var(--counter);}
+.notice.contradiction{border-color:var(--rubric-deep);border-top-style:double;border-top-width:3px;}
+.notice.contradiction .km{box-shadow:inset 0 0 0 1px var(--rubric-deep);}
+.notice.contradiction .lbl{color:var(--rubric);}
+
+/* ─── the surface: screens that pan and zoom ─────────────────────────────── */
+#viewport{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;}
+#surface{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0;will-change:transform;}
+/* A screen keeps a hairline at any zoom: the surface is scaled, so the rule is divided back. */
+.cx-screen{position:absolute;background:#fff;outline:calc(1px / var(--z,1)) solid var(--rule-2);}
+.cx-screen.sel{outline-color:var(--rubric);}
+.cx-screen iframe{display:block;border:0;width:100%;height:100%;background:#fff;}
+/* The shield takes every pointer and wheel event: a screen is a page being designed, never a page
+   being used, and events inside a frame would not reach the board. */
+#shield{position:absolute;inset:0;z-index:2;}
+#overlay{position:absolute;inset:0;z-index:3;pointer-events:none;overflow:hidden;}
+#overlay [data-ui]{pointer-events:auto;}
+/* One clip per screen, a little wider than it, so marks on a part that has scrolled out of its
+   frame are not drawn over the board, and corner marks on the frame's own edge stay whole. */
+.cx-clip{position:absolute;overflow:hidden;}
+.cx-clip-in{position:absolute;left:4px;top:4px;width:0;height:0;}
+#top{position:absolute;inset:0;}
+#empty{position:absolute;left:18px;top:18px;margin:0;z-index:1;}
+#notice{position:absolute;left:16px;bottom:16px;z-index:6;max-width:min(520px,calc(100% - 32px));}
+
+.cx-label{
+  position:absolute;height:18px;display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:transparent;
+  cursor:pointer;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis;
+}
+.cx-label:hover,.cx-label.sel{color:var(--rubric);}
+.cx-group{position:absolute;height:1px;background:var(--rule-2);}
+.cx-group span{position:absolute;left:0;bottom:6px;white-space:nowrap;}
+
+/* ─── marks drawn over the screens ───────────────────────────────────────── */
+.cx-hl{position:absolute;border:1px solid var(--rubric);pointer-events:none;}
+.cx-hl i{position:absolute;width:5px;height:5px;background:var(--rubric);}
+.cx-hl i.a{left:-3px;top:-3px;}.cx-hl i.b{right:-3px;top:-3px;}
+.cx-hl i.c{left:-3px;bottom:-3px;}.cx-hl i.d{right:-3px;bottom:-3px;}
+/* edge handles are the hollow square: they resize, the filled corners mark */
+.cx-hl i.n,.cx-hl i.s,.cx-hl i.e,.cx-hl i.w{background:var(--ground);box-shadow:inset 0 0 0 1px var(--rubric);}
+.cx-hl i.n{left:calc(50% - 2.5px);top:-3px;}.cx-hl i.s{left:calc(50% - 2.5px);bottom:-3px;}
+.cx-hl i.w{top:calc(50% - 2.5px);left:-3px;}.cx-hl i.e{top:calc(50% - 2.5px);right:-3px;}
+.cx-hl.hover{border-color:var(--rule-2);border-style:dashed;}
+.cx-hl.hover.live{border-color:var(--rubric);}
+.cx-hl.mate{border-color:var(--rubric-deep);}
+.cx-hl.ghost{border-style:dashed;background:var(--rubric-wash);}
+.cx-hl.typing{border-style:dashed;}
+.cx-zone{position:absolute;background:var(--rubric-wash);box-shadow:inset 0 0 0 1px var(--rubric);pointer-events:none;}
+.cx-guide{position:absolute;background:var(--rubric);pointer-events:none;}
+/* where a dragged part will land: a hairline with a square at each end */
+.cx-line{position:absolute;background:var(--rubric);pointer-events:none;}
+.cx-line::before,.cx-line::after{content:"";position:absolute;width:5px;height:5px;background:var(--rubric);}
+.cx-line.h::before{left:-2px;top:-2px;}.cx-line.h::after{right:-2px;top:-2px;}
+.cx-line.v::before{left:-2px;top:-2px;}.cx-line.v::after{left:-2px;bottom:-2px;}
+.cx-marquee{position:absolute;border:1px solid var(--rubric);background:var(--rubric-wash);pointer-events:none;}
+
+.cx-pin{
+  position:absolute;min-width:16px;height:16px;display:inline-flex;align-items:center;justify-content:center;padding:0 3px;
+  border:1px solid var(--rubric);background:var(--ground);color:var(--rubric);cursor:pointer;
+  font-family:var(--font-apparatus);font-size:9.5px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;
+}
+.cx-pin.on,.cx-pin:hover{background:var(--rubric);color:var(--ground);}
+.cx-pin.pending{pointer-events:none;}
+
+.cx-read{
+  position:absolute;display:flex;align-items:center;gap:8px;height:24px;padding:0 9px;
+  border:1px solid var(--rubric);background:var(--ground);white-space:nowrap;pointer-events:none;
+}
+.cx-read.crumbs{gap:0;padding:0 3px;}
+.cx-crumb{
+  height:22px;padding:0 6px;border:0;background:transparent;cursor:pointer;color:var(--ink-3);
+  font-family:var(--font-apparatus);font-size:9.5px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;
+  max-width:140px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.cx-crumb:hover{color:var(--ink);}
+.cx-crumb[aria-current="true"]{color:var(--rubric);cursor:default;}
+.cx-crumb+.cx-crumb{border-left:1px solid var(--rule);}
+
+/* ─── the box by the selection ───────────────────────────────────────────── */
+.cx-panel{
+  position:absolute;width:276px;max-height:calc(100% - 16px);overflow:auto;
+  border:1px solid var(--rubric);background:var(--ground);padding:9px 11px 10px;
+  user-select:none;-webkit-user-select:none;
+}
+.cx-panel .head{display:block;line-height:1.35;}
+.cx-panel .row{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap;}
+.cx-panel .row>.ap:first-child{flex:0 0 46px;}
+.cx-panel .seg-set button{padding:0 7px;letter-spacing:.1em;}
+.cx-panel .swatches{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px;padding-left:52px;}
+.cx-sw{width:18px;height:18px;padding:0;border:1px solid var(--rule-2);cursor:pointer;display:inline-block;position:relative;}
+.cx-sw[aria-pressed="true"]{outline:1px solid var(--rubric);outline-offset:2px;}
+.cx-sw:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+/* "none": the empty swatch, struck through with a rule, not a tint */
+.cx-sw.none{background:var(--ground);}
+.cx-sw.none::after{content:"";position:absolute;left:-1px;right:-1px;top:8px;height:1px;background:var(--rubric);transform:rotate(-45deg);}
+.cx-pad{display:grid;grid-template-columns:repeat(3,16px);grid-template-rows:repeat(3,16px);border:1px solid var(--rule-2);}
+.cx-pad button{position:relative;width:16px;height:16px;padding:0;border:0;background:transparent;cursor:pointer;}
+.cx-pad button::after{content:"";position:absolute;left:5.5px;top:5.5px;width:5px;height:5px;box-shadow:inset 0 0 0 1px var(--ink-3);}
+.cx-pad button:hover::after{box-shadow:inset 0 0 0 1px var(--ink);}
+.cx-pad button[aria-pressed="true"]::after{background:var(--rubric);box-shadow:none;}
+.cx-pad button:disabled{cursor:default;}
+.cx-pad button:disabled::after{box-shadow:inset 0 0 0 1px var(--rule);}
+.cx-ask{
+  display:block;width:100%;margin-top:9px;border:1px solid var(--rule-2);background:transparent;color:var(--ink);
+  padding:6px 8px;font:400 13.5px/1.3 var(--font-reading);user-select:text;-webkit-user-select:text;
+}
+.cx-ask::placeholder{color:var(--unwritten);}
+.cx-ask:focus{border-color:var(--rubric);outline:0;}
+.cx-note{position:absolute;width:248px;border:1px solid var(--rubric);background:var(--ground);padding:9px 11px 10px;}
+.cx-note .acts{display:flex;gap:6px;margin-top:8px;}
+
+/* ─── compare: the approved screen beside the built page ─────────────────── */
+body.cx-compare{overflow:hidden;}
+.cmp{flex:1;min-height:0;display:flex;}
+.cmp-stage{flex:1;min-width:0;overflow:auto;padding:16px;position:relative;}
+.cmp-pair{display:flex;gap:18px;align-items:flex-start;}
+.cmp-col{flex:0 0 auto;}
+.cmp-col>.ap{display:flex;align-items:center;gap:8px;height:18px;margin-bottom:6px;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.cmp-box{position:relative;border:1px solid var(--rule-2);overflow:hidden;background:#fff;}
+.cmp-box.sel{border-color:var(--rubric);}
+/* Both pages are drawn at the screen's own size and scaled down together to fit. */
+.cmp-scale{position:absolute;left:0;top:0;transform-origin:0 0;}
+.cmp-scale iframe{display:block;border:0;background:#fff;pointer-events:none;}
+.cmp-marks{position:absolute;inset:0;pointer-events:none;}
+.cmp-marks .cx-hl{pointer-events:auto;cursor:pointer;background:transparent;padding:0;}
+.cmp-marks .cx-hl.on{background:var(--rubric-wash);}
+.cmp-marks .cx-pin{pointer-events:none;}
+/* overlay and swipe stack the built page on the approved one */
+.cmp[data-view="overlay"] .cmp-pair,.cmp[data-view="swipe"] .cmp-pair{display:block;position:relative;}
+.cmp[data-view="overlay"] .cmp-col.built,.cmp[data-view="swipe"] .cmp-col.built{position:absolute;left:0;top:0;}
+.cmp[data-view="overlay"] .cmp-col.built>.ap,.cmp[data-view="swipe"] .cmp-col.built>.ap{visibility:hidden;}
+.cmp[data-view="overlay"] .cmp-col.built .cmp-box,.cmp[data-view="swipe"] .cmp-col.built .cmp-box{background:transparent;}
+.cmp-divider{
+  position:absolute;top:24px;width:1px;background:var(--rubric);cursor:col-resize;touch-action:none;z-index:4;
+  border:0;padding:0;
+}
+.cmp-divider::before{content:"";position:absolute;top:0;bottom:0;left:-6px;right:-6px;}
+.cmp-divider::after{content:"";position:absolute;left:-2px;top:calc(50% - 2.5px);width:5px;height:5px;background:var(--rubric);}
+.cmp-rail{flex:0 0 248px;border-left:1px solid var(--rule);padding:12px 12px 12px 13px;overflow:auto;}
+.cmp-list{list-style:none;margin:10px 0 0;padding:0;}
+.cmp-list li{border-top:1px solid var(--rule);}
+.cmp-list button{
+  display:grid;grid-template-columns:1.8em minmax(0,1fr);align-items:baseline;width:100%;padding:7px 0;border:0;background:transparent;
+  text-align:left;cursor:pointer;color:var(--ink-2);font:400 13.5px/1.4 var(--font-reading);
+}
+.cmp-list button:hover,.cmp-list button.on{background:var(--rubric-wash);color:var(--ink);}
+.cmp-list .src{grid-column:2;font-family:var(--font-mono);font-size:11px;color:var(--ink-3);overflow-wrap:anywhere;}
+.cmp-foot{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:9px;border-top:1px solid var(--rule);}
+/* the opacity control: a rule and a square to drag along it; it has no number */
+.cmp-fade{position:relative;width:132px;height:22px;touch-action:none;cursor:ew-resize;}
+.cmp-fade::before{content:"";position:absolute;left:0;right:0;top:10.5px;height:1px;background:var(--rule-2);}
+.cmp-fade i{position:absolute;top:6px;width:9px;height:9px;margin-left:-4.5px;background:var(--rubric);}
+/* Inside the Design pane the pane holds the view switch, Check again and the list of differences. */
+body.cx-compare[data-embedded] #views,body.cx-compare[data-embedded] #again,body.cx-compare[data-embedded] .cmp-rail{display:none;}
+@media (max-width:760px){
+  .cmp{flex-direction:column;}
+  .cmp-rail{flex:0 0 auto;max-height:40%;border-left:0;border-top:1px solid var(--rule);}
+}
+
+@media (prefers-reduced-motion:reduce){
+  *{transition:none !important;animation:none !important;scroll-behavior:auto !important;}
+}

@@ -1,0 +1,19 @@
+# The projects each skill can help in: the catalog offers a skill only to a project that shows one
+# of its conditions. `languages`: as the code graph names a project's languages; `files`: path
+# globs (no `/`: any directory) of which one must exist; `imports`: packages the code imports or
+# the manifests declare. A skill not listed applies to every project; a project with no indexed
+# language yet is offered every skill.
+
+# `design-mockup` is not listed: a screen can be drawn for any project, also an empty one.
+
+# Capturing a running page and building to match a screen are about web interfaces.
+
+[design-from-app]
+languages = ["html", "css", "scss", "less", "tsx"]
+files = ["*.jsx", "*.vue", "*.svelte", "*.astro"]
+imports = ["react", "preact", "vue", "svelte", "solid-js", "@angular/core"]
+
+[design-match]
+languages = ["html", "css", "scss", "less", "tsx"]
+files = ["*.jsx", "*.vue", "*.svelte", "*.astro"]
+imports = ["react", "preact", "vue", "svelte", "solid-js", "@angular/core"]

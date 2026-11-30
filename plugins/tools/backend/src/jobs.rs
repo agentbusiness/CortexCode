@@ -5,7 +5,8 @@
 //!
 //! ```text
 //! (:Job {key: job id, command, cwd, pid, state*, exit_code, started_ms, finished_ms, wake_pattern,
-//!     wake_silence_s, note, wake_published, exit_published, session_id, project_id, artifact})
+//!     wake_silence_s, note, wake_published, exit_published, session_id, project_id, artifact,
+//!     call_id})
 //!     -[:FOR]->(:Session)   -[:IN]->(:Project)   -[:ON]->(:Machine)   -[:OUTPUT]->(:Artifact)
 //! ```
 //!
@@ -72,6 +73,9 @@ pub struct JobMeta {
     /// The exit was published.
     #[serde(default)]
     pub exit_published: bool,
+    /// The model's tool call that started the job (`ToolCall::id`); empty when the host did.
+    #[serde(default)]
+    pub call_id: String,
 }
 
 impl JobMeta {
@@ -97,6 +101,7 @@ impl JobMeta {
                 "session_id": self.session_id,
                 "project_id": self.project_id,
                 "artifact": self.artifact,
+                "call_id": (!self.call_id.is_empty()).then_some(self.call_id.as_str()),
             })),
         );
         node.temporal.insert("state".to_owned(), json!(self.state));
@@ -138,6 +143,7 @@ impl JobMeta {
             note: optional("note"),
             wake_published: props.get("wake_published").and_then(Value::as_bool).unwrap_or(false),
             exit_published: props.get("exit_published").and_then(Value::as_bool).unwrap_or(false),
+            call_id: text(props, "call_id"),
         })
     }
 
@@ -249,6 +255,8 @@ pub struct Jobs {
 
 pub struct StartRequest<'a> {
     pub session_id: &'a str,
+    /// The model's tool call that starts the job; empty when the host starts it.
+    pub call_id: &'a str,
     pub project_id: &'a str,
     pub command: &'a str,
     pub cwd: &'a Path,
@@ -495,6 +503,7 @@ impl Jobs {
             note: None,
             wake_published: false,
             exit_published: false,
+            call_id: request.call_id.to_owned(),
         };
         self.write_meta(&meta);
         if let Ok(mut running) = self.running.lock() {
@@ -860,6 +869,50 @@ impl Jobs {
         }
         let cwd = cwd.to_string_lossy();
         self.running().into_iter().filter(|meta| meta.session_id == session && meta.cwd == cwd && command_head(&meta.command) == head).collect()
+    }
+
+    /// The job the tool call `call_id` of `session` started, as it is now. Asked right after a
+    /// restart, before the jobs of the graph are held again, it is read from its node; a job still
+    /// `running` on record is checked against its exit file and its processes, so the answer is
+    /// how it is, not how it was last written.
+    pub async fn of_call(&self, session: &str, call_id: &str) -> Option<JobMeta> {
+        if call_id.is_empty() {
+            return None;
+        }
+        let held = self.metas.lock().ok().and_then(|metas| metas.values().find(|meta| meta.call_id == call_id && meta.session_id == session).cloned());
+        let mut meta = match held {
+            Some(meta) => meta,
+            None => {
+                let found = self
+                    .graph
+                    // `state` is temporal: a whole node leaves it out, so it is its own column.
+                    .query(
+                        "MATCH (j:Job) WHERE j.call_id = $call AND j.session_id = $session AND j.ended_ms IS NULL RETURN j, j.state AS state LIMIT 1",
+                        json!({ "call": call_id, "session": session }),
+                        1,
+                        1,
+                    )
+                    .await
+                    .ok()?;
+                let row = found.rows.first()?;
+                let mut props = row.first().and_then(crate::graph::properties)?.clone();
+                if let Some(state) = row.get(1).filter(|state| !state.is_null()) {
+                    props.insert("state".to_owned(), state.clone());
+                }
+                JobMeta::from_node(&props)?
+            }
+        };
+        if meta.state == "running" {
+            let dir = self.dir(&meta.job_id);
+            let exited = [exit_file(&dir), dir.join("exit")].iter().find_map(|path| std::fs::read_to_string(path).ok().and_then(|text| text.trim().parse::<i32>().ok()));
+            if let Some(code) = exited {
+                meta.state = "exited".to_owned();
+                meta.exit_code = Some(code);
+            } else if !process_group_alive(meta.pid) {
+                meta.state = "lost".to_owned();
+            }
+        }
+        Some(meta)
     }
 
     pub fn list(&self, session: Option<&str>) -> Vec<JobMeta> {

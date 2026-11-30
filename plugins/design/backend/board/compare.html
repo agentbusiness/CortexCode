@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Compare with the approved screen</title>
+<!-- Served at <base_url>/compare/<mockup_id>/<screen_id>?url=<built url>; its files are the board's. -->
+<link rel="stylesheet" href="../../board/assets/board.css">
+</head>
+<body class="cx-compare">
+
+<header class="bar">
+  <span class="pip run" id="pip" aria-hidden="true"></span>
+  <span class="ap live" id="status" role="status">Comparing</span>
+  <span class="ap faint" id="matched"></span>
+  <span class="grow"></span>
+  <div class="cmp-fade" id="fade" role="slider" tabindex="0" hidden
+       aria-label="How much of the built page shows over the approved screen"
+       aria-valuemin="0" aria-valuemax="100" aria-valuenow="50" aria-valuetext="half and half"><i></i></div>
+  <div class="seg-set" id="views" role="group" aria-label="How the two are shown">
+    <button type="button" data-view="side" aria-pressed="true">Side by side</button>
+    <button type="button" data-view="overlay" aria-pressed="false">Overlay</button>
+    <button type="button" data-view="swipe" aria-pressed="false">Swipe</button>
+  </div>
+  <button type="button" class="detent" id="again">Check again</button>
+</header>
+
+<div class="cmp" id="cmp" data-view="side">
+  <main class="cmp-stage" id="stage">
+    <div class="cmp-pair" id="pair">
+      <section class="cmp-col approved" aria-label="The approved screen">
+        <div class="ap" id="approved-label">Approved</div>
+        <div class="cmp-box" id="approved-box">
+          <div class="cmp-scale"><iframe id="approved" sandbox="allow-same-origin" title="The approved screen" tabindex="-1"></iframe></div>
+        </div>
+      </section>
+      <section class="cmp-col built" aria-label="The built page">
+        <div class="ap live" id="built-label">Built</div>
+        <div class="cmp-box sel" id="built-box">
+          <div class="cmp-scale" id="built-scale"><iframe id="built" sandbox="allow-scripts allow-same-origin allow-forms" title="The built page" tabindex="-1" referrerpolicy="no-referrer"></iframe></div>
+          <div class="cmp-marks" id="marks"></div>
+        </div>
+      </section>
+      <button type="button" class="cmp-divider" id="divider" role="separator" aria-orientation="vertical" hidden
+              aria-label="Divider between the approved screen and the built page. Drag, or use the arrow keys."
+              aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"></button>
+    </div>
+  </main>
+  <aside class="cmp-rail" aria-label="Differences">
+    <div class="ap" id="count">Differences</div>
+    <ol class="cmp-list" id="list"></ol>
+    <div class="notice contradiction" id="problem" role="alert" hidden>
+      <span class="km"></span>
+      <span class="ap lbl">Not compared</span>
+      <p id="problem-text"></p>
+    </div>
+  </aside>
+</div>
+
+<script type="module" src="../../board/assets/compare.js"></script>
+</body>
+</html>

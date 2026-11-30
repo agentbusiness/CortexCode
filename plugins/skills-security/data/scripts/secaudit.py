@@ -23,6 +23,7 @@
                                                     the security sentinel's sweep of every project (one JSON object, nothing written)
     python3 secaudit.py affected --json --query <package|name@version|advisory|file> --root <dir>...
     python3 secaudit.py verdict <id> alert|quiet "<reason>" --evidence "<fact>"...   an investigation's verdict
+    python3 secaudit.py sibling found|ruled_out|unknown "<reason>" [--line <path:line>]   the verdict on the one place a search after a fix gave this session
     python3 secaudit.py cve <GHSA-... | CVE-...>
 
 Runs from the repository root (every CortexCode `run` starts there). The audit's records (its map,
@@ -3506,7 +3507,8 @@ def cmd_settle(args):
                 again = {k: v for k, v in finding.items() if k not in ("status", "status_note", "status_by", "status_ms", "notified_ms", "ended_ms")}
                 again["priority"], again["priority_reason"] = priority_of(again)
                 state.put_findings([again])
-                carried = {"confirmed": "finding", "needs_validation": "lead"}.get(finding.get("verdict"), "hardening")
+                # `found`: a place the search after a fix found (the same mistake as a fixed finding).
+                carried = {"confirmed": "finding", "found": "finding", "needs_validation": "lead"}.get(finding.get("verdict"), "hardening")
                 changes[hid] = {"status": carried, "note": "still open: " + note, "finding_id": fid, "record": "carried"}
             continue
         if status in ("finding", "lead"):
@@ -4823,9 +4825,26 @@ def cmd_verdict(args):
     print("Next: reply to the user with the verdict and the evidence in two lines.")
 
 
+def cmd_sibling(args):
+    """`sibling found|ruled_out|unknown "<reason>" [--line <path:line>]`: the verdict on the one
+    place this session was given in the search for the same mistake as a fixed finding. The app
+    knows which place the session has; `found` and `ruled_out` name a line."""
+    positional, flags = parse_flags(args, {"line": "one"})
+    if len(positional) < 2 or positional[0] not in ("found", "ruled_out", "unknown"):
+        fail("usage: sibling found|ruled_out|unknown \"<reason in one sentence>\" [--line <path:line>]", "%s sibling found \"<reason>\" --line <path:line>" % tool())
+    verdict, reason = positional[0], " ".join(positional[1:]).strip()
+    params = {"verdict": verdict, "reason": reason}
+    line = flags.get("line")
+    if isinstance(line, str) and line.strip():
+        params["line"] = line.strip()
+    result = write("skills-security.variant.verdict", params, "The verdict") or {}
+    print("Recorded %s as %s." % (result.get("place") or "this place", result.get("verdict") or verdict))
+    print("Next: reply with one line: the verdict and its reason.")
+
+
 # ----------------------------------------------------------------------------- main
 
-COMMANDS = {"next": cmd_next, "units": cmd_units, "settle": cmd_settle, "recon": cmd_recon, "hunt": cmd_hunt, "cover": cmd_cover, "new": cmd_new, "finding": cmd_finding, "status": cmd_status, "report": cmd_report, "scan": cmd_scan, "deps": cmd_deps, "cve": cmd_cve, "show": cmd_show, "fix-plan": cmd_fix_plan, "recheck": cmd_recheck, "resolve": cmd_resolve, "check-change": cmd_check_change, "watch": cmd_watch, "fleet": cmd_fleet, "affected": cmd_affected, "verdict": cmd_verdict}
+COMMANDS = {"next": cmd_next, "units": cmd_units, "settle": cmd_settle, "recon": cmd_recon, "hunt": cmd_hunt, "cover": cmd_cover, "new": cmd_new, "finding": cmd_finding, "status": cmd_status, "report": cmd_report, "scan": cmd_scan, "deps": cmd_deps, "cve": cmd_cve, "show": cmd_show, "fix-plan": cmd_fix_plan, "recheck": cmd_recheck, "resolve": cmd_resolve, "check-change": cmd_check_change, "watch": cmd_watch, "fleet": cmd_fleet, "affected": cmd_affected, "verdict": cmd_verdict, "sibling": cmd_sibling}
 
 
 def main(argv):

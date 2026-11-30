@@ -19,13 +19,13 @@ use crate::reads::Scope;
 use crate::repetition::{Detector, Verdict};
 use crate::schemas::min_effort;
 use cc_protocol::contracts::agents::{VerifyReport, methods as agents_methods};
-use cc_protocol::contracts::chatflow::{kinds as chatflow_kinds, topics as chatflow_topics};
+use cc_protocol::contracts::chatflow::{kinds as chatflow_kinds, topics as chatflow_topics, ui_formats, ui_states};
 use cc_protocol::contracts::model::methods as model_methods;
 use cc_protocol::contracts::frame::SessionStatus;
 use cc_protocol::contracts::frame::{JournalEntry, kinds};
-use cc_protocol::contracts::memory::{BoardListResult, Task, methods as memory_methods};
+use cc_protocol::contracts::memory::{BoardListResult, Task, check_kinds, methods as memory_methods};
 use cc_protocol::contracts::model::{ChatMessage, Priority, ToolCall};
-use cc_protocol::contracts::tools::{ExecContext, ToolOutcome, methods as tools_methods};
+use cc_protocol::contracts::tools::{CallEffect, CallEffectsResult, ExecContext, ToolOutcome, display_keys, methods as tools_methods};
 use cc_protocol::{RpcError, codes};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -217,6 +217,8 @@ pub enum LoopKind {
     Question,
     /// A named background agent working a task.
     Agent { name: String },
+    /// The DRAW loop of a MOCKUP turn: the model draws the mockup's screens ([`crate::mockups`]).
+    Mockup,
 }
 
 pub struct LoopSpec {
@@ -379,10 +381,40 @@ pub fn next_step(entries: &[JournalEntry], run_id: &str) -> u64 {
     of_run(entries, run_id).filter_map(|entry| entry.data.get("step").and_then(Value::as_u64)).max().unwrap_or(0) + 1
 }
 
-/// Close what a stopped instance left open: streaming entries are marked interrupted (the step is
-/// generated again) and calls without results get an honest result (their effect is unknown, so
-/// they are never replayed blindly).
-pub async fn repair_interrupted(journal: &mut Journal, run_id: &str, data: &Dataset) -> Result<(), RpcError> {
+/// A tool call that had no result when the app stopped.
+struct OpenCall {
+    call_id: String,
+    tool: String,
+    /// What the call was about, in a few words: the file of an edit or a read, a command's line.
+    subject: String,
+    /// The host's own read (`host: true`), not the model's call.
+    host_read: bool,
+    /// The result the parking instance wrote for it (to be made true), none for a call that never
+    /// got one.
+    result_seq: Option<u64>,
+}
+
+/// What a tool call is about, for a person: the file of an edit or a read, the line of a command,
+/// else the tool's name.
+fn call_subject(tool: &str, args: &Value) -> String {
+    let field = |name: &str| args.get(name).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
+    let subject = match tool {
+        "run" => field("command"),
+        "edit" | "read" => field("path").or_else(|| field("target")),
+        "terminal" => field("action"),
+        _ => field("path").or_else(|| field("command")).or_else(|| field("name")).or_else(|| field("target")),
+    };
+    subject.unwrap_or(tool).lines().next().unwrap_or(tool).to_owned()
+}
+
+/// Close what a stopped instance left open. Streaming entries are marked interrupted (the step is
+/// generated again). Every tool call without a result gets its true one: the tools plugin is asked
+/// what each call left under its id (`tools.call.effects`: the steps it wrote, the job or command
+/// it started), so an edit that was saved says so and names its files, a job still running says
+/// how to read it, one that ended gives its exit code, and only a call that left nothing is "not
+/// known". One `resumed` entry then lists the same for the person, with what still waits.
+pub async fn repair_interrupted(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
+    let (run_id, data) = (env.run_id.as_str(), &env.data);
     let entries = journal.entries_vec();
     for entry in of_run(&entries, run_id) {
         let streaming = entry.data.get("streaming").and_then(Value::as_bool).unwrap_or(false);
@@ -391,36 +423,143 @@ pub async fn repair_interrupted(journal: &mut Journal, run_id: &str, data: &Data
             journal.set(entry.seq, "streaming", json!(false)).await?;
         }
     }
-    let results: HashSet<String> = entries
+    let results: HashMap<&str, &JournalEntry> =
+        entries.iter().filter(|entry| entry.kind == kinds::TOOL_RESULT).map(|entry| (str_field(&entry.data, "call_id"), entry)).collect();
+    // A call that asked the user for approval, or asks them with a form, is not interrupted: the
+    // run resumes waiting for it.
+    let asked: HashSet<&str> = entries
         .iter()
-        .filter(|entry| entry.kind == kinds::TOOL_RESULT)
-        .map(|entry| str_field(&entry.data, "call_id").to_owned())
+        .filter(|entry| entry.kind == chatflow_kinds::APPROVAL || entry.kind == chatflow_kinds::UI)
+        .map(|entry| str_field(&entry.data, "call_id"))
         .collect();
-    // A call that asked the user for approval is not interrupted: the run resumes waiting for it.
-    let asked: HashSet<String> = entries
-        .iter()
-        .filter(|entry| entry.kind == chatflow_kinds::APPROVAL)
-        .map(|entry| str_field(&entry.data, "call_id").to_owned())
-        .collect();
+    let mut open: Vec<OpenCall> = Vec::new();
     for entry in of_run(&entries, run_id).filter(|entry| entry.kind == kinds::TOOL_CALL) {
         let call_id = str_field(&entry.data, "call_id");
-        if !results.contains(call_id) && !asked.contains(call_id) {
-            let host_read = entry.data.get("host").and_then(Value::as_bool).unwrap_or(false);
-            journal
-                .append(
-                    kinds::TOOL_RESULT,
-                    json!({
-                        "call_id": call_id,
-                        "ok": false,
-                        "output": data.text("interrupted", &[]),
-                        "duration_ms": 0,
-                        "run_id": run_id,
-                        "host": host_read,
-                        "interrupted_call": true,
-                    }),
-                )
-                .await?;
+        let result = results.get(call_id);
+        // A parking instance closes the call it cut with a result it could not know (`unresolved`).
+        let unresolved = result.is_some_and(|result| result.data.get("unresolved").and_then(Value::as_bool).unwrap_or(false));
+        if (result.is_none() && !asked.contains(call_id)) || unresolved {
+            let tool = str_field(&entry.data, "tool");
+            open.push(OpenCall {
+                call_id: call_id.to_owned(),
+                tool: tool.to_owned(),
+                subject: call_subject(tool, entry.data.get("args").unwrap_or(&Value::Null)),
+                host_read: entry.data.get("host").and_then(Value::as_bool).unwrap_or(false),
+                result_seq: result.filter(|_| unresolved).map(|result| result.seq),
+            });
         }
+    }
+    if open.is_empty() {
+        return Ok(());
+    }
+    // A read leaves nothing behind: only the calls that could have changed something are asked about.
+    let asked_about: Vec<&str> = open.iter().filter(|call| !call.host_read && call.tool != "read" && !call.call_id.is_empty()).map(|call| call.call_id.as_str()).collect();
+    let effects: HashMap<String, CallEffect> = if asked_about.is_empty() {
+        HashMap::new()
+    } else {
+        let params = json!({"session_id": env.session_id, "call_ids": asked_about, "workspace": env.scope.workspace});
+        match env.host.get::<CallEffectsResult>(tools_methods::CALL_EFFECTS, params).await {
+            Ok(found) => found.effects.into_iter().map(|effect| (effect.call_id.clone(), effect)).collect(),
+            Err(error) => {
+                tracing::warn!(%error, session = %env.session_id, "what the interrupted calls left could not be read; they are told as not known");
+                HashMap::new()
+            }
+        }
+    };
+    let (mut saved, mut waiting, mut unknown) = (Vec::new(), Vec::new(), Vec::new());
+    let mut listed_jobs: HashSet<String> = HashSet::new();
+    for call in &open {
+        let effect = effects.get(&call.call_id);
+        // The job the call started in this app's shells, else the command it handed to a terminal app.
+        let started = effect.and_then(|effect| effect.job.as_ref().or(effect.command.as_ref()));
+        let files: Vec<String> = effect.map(|effect| effect.files.clone()).unwrap_or_default();
+        let named = files.join(", ");
+        let (state, ok, output) = match started {
+            Some(job) if matches!(job.state.as_str(), "running" | "waiting") => {
+                listed_jobs.insert(job.id.clone());
+                let line = if job.text.is_empty() { call.subject.as_str() } else { job.text.lines().next().unwrap_or("") };
+                waiting.push(json!({"kind": "job", "subject": line}));
+                ("running", true, data.text("interrupted_running", &[("job", &job.id), ("read", &job.read)]))
+            }
+            Some(job) => match job.exit_code {
+                Some(code) => {
+                    saved.push(json!({"call_id": call.call_id, "tool": call.tool, "subject": call.subject}));
+                    ("ended", code == 0, data.text("interrupted_ended", &[("exit", &code.to_string()), ("read", &job.read)]))
+                }
+                None => {
+                    unknown.push(json!({"call_id": call.call_id, "tool": call.tool, "subject": call.subject}));
+                    ("unknown", false, data.text("interrupted_lost", &[("read", &job.read)]))
+                }
+            },
+            None if call.host_read || call.tool == "read" => ("unknown", false, data.text("interrupted_read", &[])),
+            None if !files.is_empty() && call.tool == "edit" => {
+                saved.extend(files.iter().map(|file| json!({"call_id": call.call_id, "tool": call.tool, "subject": file})));
+                ("saved", true, data.text("interrupted_saved", &[("files", &named)]))
+            }
+            None => {
+                unknown.push(json!({"call_id": call.call_id, "tool": call.tool, "subject": call.subject}));
+                if files.is_empty() { ("unknown", false, data.text("interrupted", &[])) } else { ("unknown", false, data.text("interrupted_cut", &[("files", &named)])) }
+            }
+        };
+        let exit_code = started.filter(|_| state == "ended").and_then(|job| job.exit_code);
+        let job_id = started.map(|job| job.id.clone());
+        match call.result_seq {
+            Some(seq) => {
+                journal.set(seq, "output", json!(output)).await?;
+                journal.set(seq, "ok", json!(ok)).await?;
+                journal.set(seq, "interrupted_state", json!(state)).await?;
+                if !files.is_empty() {
+                    journal.set(seq, "changed_files", json!(files)).await?;
+                }
+                if let Some(code) = exit_code {
+                    journal.set(seq, "exit_code", json!(code)).await?;
+                }
+                if let Some(job_id) = &job_id {
+                    journal.set(seq, "job_id", json!(job_id)).await?;
+                }
+                journal.set(seq, "unresolved", json!(false)).await?;
+            }
+            None => {
+                let mut result = json!({
+                    "call_id": call.call_id,
+                    "ok": ok,
+                    "output": output,
+                    "duration_ms": 0,
+                    "run_id": run_id,
+                    "host": call.host_read,
+                    "interrupted_call": true,
+                    "interrupted_state": state,
+                });
+                if !files.is_empty() {
+                    result["changed_files"] = json!(files);
+                }
+                if let Some(code) = exit_code {
+                    result["exit_code"] = json!(code);
+                }
+                if let Some(job_id) = &job_id {
+                    result["job_id"] = json!(job_id);
+                }
+                journal.append(kinds::TOOL_RESULT, result).await?;
+            }
+        }
+    }
+    // What still waits for the person: the run's approvals not answered yet, and the session's
+    // other background jobs still running.
+    for approval in of_run(&entries, run_id).filter(|entry| entry.kind == chatflow_kinds::APPROVAL && str_field(&entry.data, "state") == "pending") {
+        waiting.push(json!({"kind": "approval", "subject": call_subject(str_field(&approval.data, "tool"), approval.data.get("args").unwrap_or(&Value::Null))}));
+    }
+    if let Ok(listed) = env.host.call(tools_methods::JOB_LIST, json!({"session_id": env.session_id})).await {
+        for job in listed.get("jobs").and_then(Value::as_array).into_iter().flatten() {
+            let id = str_field(job, "job_id");
+            if matches!(str_field(job, "state"), "running" | "waiting") && listed_jobs.insert(id.to_owned()) {
+                let command = str_field(job, "command").lines().next().unwrap_or("");
+                let line = if command.is_empty() { id } else { command };
+                waiting.push(json!({"kind": "job", "subject": line}));
+            }
+        }
+    }
+    if !(saved.is_empty() && waiting.is_empty() && unknown.is_empty()) {
+        journal.append(chatflow_kinds::RESUMED, json!({"saved": saved, "waiting": waiting, "unknown": unknown, "run_id": run_id})).await?;
     }
     Ok(())
 }
@@ -834,14 +973,20 @@ async fn await_approval(env: &RunEnv, journal: &mut Journal, call: &ToolCall, ou
 /// Wait for the user's answer to approval entry `seq` (the session shows it needs them meanwhile);
 /// the answered entry, or None when the run stopped while waiting.
 pub async fn wait_for_answer(env: &RunEnv, seq: u64) -> Result<Option<JournalEntry>, RpcError> {
+    wait_while(env, seq, "pending").await
+}
+
+/// Wait while entry `seq` (an approval, a form) is in its `waiting` state: the session shows it
+/// needs the person meanwhile. The entry as answered, or None when the run stopped while waiting.
+async fn wait_while(env: &RunEnv, seq: u64, waiting: &str) -> Result<Option<JournalEntry>, RpcError> {
     let _ = env.host.session_status(&env.session_id, SessionStatus::Waiting).await;
     env.set_stage("approval");
     let entry = loop {
         let fresh = env.host.journal_read(&env.session_id, seq).await?;
         let Some(entry) = fresh.into_iter().find(|entry| entry.seq == seq) else {
-            return Err(RpcError::internal("the approval entry vanished"));
+            return Err(RpcError::internal("the entry waiting for an answer vanished"));
         };
-        if str_field(&entry.data, "state") != "pending" {
+        if str_field(&entry.data, "state") != waiting {
             break entry;
         }
         tokio::select! {
@@ -853,6 +998,118 @@ pub async fn wait_for_answer(env: &RunEnv, seq: u64) -> Result<Option<JournalEnt
     let _ = env.host.session_status(&env.session_id, SessionStatus::Running).await;
     env.set_stage("act");
     Ok(Some(entry))
+}
+
+/// What became of a form the model asked the person with.
+enum FormAnswer {
+    /// The text the model gets as the call's result: the answers, or why there are none.
+    Answered { ok: bool, text: String },
+    /// The run was cancelled or parked while waiting (a parked run's form stays open for the
+    /// successor).
+    Stopped,
+}
+
+/// One answered value as the model reads it: a text as it is, yes or no, a list joined.
+fn answer_text(data: &Dataset, value: &Value) -> String {
+    match value {
+        Value::String(text) if !text.trim().is_empty() => text.trim().to_owned(),
+        Value::Bool(true) => data.text("form_yes", &[]),
+        Value::Bool(false) => data.text("form_no", &[]),
+        Value::Number(number) => number.to_string(),
+        Value::Array(items) if !items.is_empty() => items.iter().map(|item| answer_text(data, item)).collect::<Vec<_>>().join(", "),
+        _ => data.text("form_no_answer", &[]),
+    }
+}
+
+/// A form's answers as its tool result: one `name: value` line per field, in the form's order
+/// (`data` is the answered `ui` entry's).
+fn form_answers(data: &Dataset, entry: &Value) -> String {
+    let answer = entry.get("answer").cloned().unwrap_or(Value::Null);
+    let Value::Object(values) = &answer else { return answer_text(data, &answer) };
+    let mut lines: Vec<String> = Vec::new();
+    let mut named: Vec<&str> = Vec::new();
+    for field in entry.pointer("/payload/fields").and_then(Value::as_array).into_iter().flatten() {
+        let name = str_field(field, "name");
+        if name.is_empty() || named.contains(&name) {
+            continue;
+        }
+        named.push(name);
+        lines.push(format!("{name}: {}", answer_text(data, values.get(name).unwrap_or(&Value::Null))));
+    }
+    // What was answered beyond the form's own fields is not dropped.
+    for (name, value) in values.iter().filter(|(name, _)| !named.contains(&name.as_str())) {
+        lines.push(format!("{name}: {}", answer_text(data, value)));
+    }
+    lines.join("\n")
+}
+
+/// Show a form the model asked with (`ui`: the `form` tool's `display.ui`) as a `ui` entry and wait
+/// for the person (`chatflow.ui.answer`), the way an ask-mode call waits for its approval. With
+/// `existing`, the entry a stopped predecessor wrote is waited for instead of a new one.
+async fn await_form(env: &RunEnv, journal: &mut Journal, call_id: &str, ui: &Value, existing: Option<u64>) -> Result<FormAnswer, RpcError> {
+    let seq = match existing {
+        Some(seq) => seq,
+        None => {
+            // A replay, a job a manager runs and a background agent have nobody to fill a form in.
+            if crate::replay::arm(&journal.entries_vec()).is_some() || env.priority == Priority::Agent || unattended(env, journal).await {
+                return Ok(FormAnswer::Answered { ok: false, text: env.data.text("form_unattended", &[]) });
+            }
+            let format = match str_field(ui, "format") {
+                "" => ui_formats::FORM,
+                format => format,
+            };
+            journal
+                .append(
+                    chatflow_kinds::UI,
+                    json!({
+                        "ui_id": format!("ui-{}", uuid::Uuid::new_v4().simple()),
+                        "format": format,
+                        "title": str_field(ui, "title"),
+                        "from": "model",
+                        "payload": ui.get("payload").cloned().unwrap_or(Value::Null),
+                        "state": ui_states::OPEN,
+                        "call_id": call_id,
+                        "run_id": env.run_id,
+                    }),
+                )
+                .await?
+        }
+    };
+    let Some(entry) = wait_while(env, seq, ui_states::OPEN).await? else {
+        // A cancelled run asks nothing any more: its form closes. A parked run's stays open.
+        if env.stops.cancel.is_cancelled() {
+            let _ = journal.set(seq, "state", json!(ui_states::CLOSED)).await;
+        }
+        return Ok(FormAnswer::Stopped);
+    };
+    if str_field(&entry.data, "state") != ui_states::ANSWERED {
+        return Ok(FormAnswer::Answered { ok: false, text: env.data.text("form_cancelled", &[]) });
+    }
+    Ok(FormAnswer::Answered { ok: true, text: form_answers(&env.data, &entry.data) })
+}
+
+/// Finish forms a stopped predecessor left waiting: each is waited for, and its answers become
+/// its call's result. Returns false when the run stopped while waiting.
+async fn resolve_pending_forms(env: &RunEnv, journal: &mut Journal) -> Result<bool, RpcError> {
+    let entries = journal.entries_vec();
+    let answered: HashSet<String> = entries.iter().filter(|entry| entry.kind == kinds::TOOL_RESULT).map(|entry| str_field(&entry.data, "call_id").to_owned()).collect();
+    let open: Vec<JournalEntry> = of_run(&entries, &env.run_id)
+        .filter(|entry| entry.kind == chatflow_kinds::UI && !str_field(&entry.data, "call_id").is_empty() && !answered.contains(str_field(&entry.data, "call_id")))
+        .cloned()
+        .collect();
+    for form in open {
+        let call_id = str_field(&form.data, "call_id").to_owned();
+        let ui = json!({"format": str_field(&form.data, "format"), "title": str_field(&form.data, "title"), "payload": form.data.get("payload").cloned().unwrap_or(Value::Null)});
+        match await_form(env, journal, &call_id, &ui, Some(form.seq)).await? {
+            FormAnswer::Stopped => return Ok(false),
+            FormAnswer::Answered { ok, text } => {
+                journal
+                    .append(kinds::TOOL_RESULT, json!({"call_id": call_id, "ok": ok, "output": text, "display": {"ui": ui}, "duration_ms": 0, "changed_files": [], "run_id": env.run_id}))
+                    .await?;
+            }
+        }
+    }
+    Ok(true)
 }
 
 /// Finish approvals left open by a stopped predecessor. Returns false when the run stopped while
@@ -893,6 +1150,10 @@ async fn resolve_pending_approvals(env: &RunEnv, journal: &mut Journal) -> Resul
                 });
                 if let Some(artifact) = &outcome.artifact {
                     data["artifact"] = json!(artifact);
+                }
+                let pictures = crate::attachments::of_tool(&outcome.attachments);
+                if !pictures.is_empty() {
+                    data["attachments"] = json!(pictures);
                 }
                 journal.append(kinds::TOOL_RESULT, data).await?;
             }
@@ -947,7 +1208,8 @@ pub async fn verify_task(host: &Host, journal: &mut Journal, task: &Task, worksp
     match via_agents {
         Ok(value) => cc_protocol::parse_params(value),
         Err(error) if error.code == codes::UNAVAILABLE || error.code == codes::UNKNOWN_METHOD => {
-            let (report, _) = contract::verify(host, &task.id, workspace, &task.contract, cancel).await?;
+            let session_id = journal.session_id().to_owned();
+            let (report, _) = contract::verify(host, &task.id, &session_id, workspace, &task.contract, cancel).await?;
             journal.append(kinds::VERIFICATION, json!({"task_id": task.id, "report": report})).await?;
             let undecided_only = !report.ok && report.checks.iter().all(|check| check.ok || check.indeterminate);
             let status = if report.ok {
@@ -986,6 +1248,17 @@ fn failing_outside(report: &VerifyReport, own: &std::collections::HashSet<String
 fn report_lines(data: &Dataset, report: &VerifyReport, keep: &dyn Fn(&cc_protocol::contracts::agents::CheckResult) -> bool) -> String {
     let mut text = String::new();
     for check in report.checks.iter().filter(|check| keep(check)) {
+        // A screen check is no command: it names its screen, and a failure is the one difference
+        // to fix now (every difference at once sent the model editing all over the page).
+        if let Some(screen) = screen_of(report, check) {
+            if check.ok {
+                text.push_str(&data.text("check_screen_passed", &[("screen", screen)]));
+            } else {
+                let output = check.one.as_deref().unwrap_or(check.output_tail.as_str());
+                text.push_str(&data.text("check_screen_failed", &[("screen", screen), ("output", output.trim_end())]));
+            }
+            continue;
+        }
         let spec = report.contract.checks.iter().find(|spec| spec.name == check.name).map(|spec| spec.spec.as_str()).unwrap_or("");
         let exit = check.exit_code.map(|code| code.to_string()).unwrap_or_else(|| "none".into());
         if check.ok {
@@ -1002,6 +1275,50 @@ fn report_lines(data: &Dataset, report: &VerifyReport, keep: &dyn Fn(&cc_protoco
         }
     }
     text
+}
+
+/// The screen a check compares the built page with (`<mockup>/<screen>@<version>`), when it is a
+/// screen check.
+fn screen_of<'a>(report: &'a VerifyReport, check: &cc_protocol::contracts::agents::CheckResult) -> Option<&'a str> {
+    let spec = report.contract.checks.iter().find(|spec| spec.name == check.name)?;
+    (spec.kind == check_kinds::SCREEN).then(|| spec.spec.split_whitespace().next().unwrap_or(""))
+}
+
+/// The note for a report whose failures are all screen checks: the first failing screen and the
+/// one difference to fix in it, whose last sentence is the edit. None when a command fails too
+/// (the report then lists every check).
+fn screen_failure(data: &Dataset, report: &VerifyReport) -> Option<String> {
+    let mut failing = report.checks.iter().filter(|check| !check.ok && !check.indeterminate).peekable();
+    let first = *failing.peek()?;
+    if !failing.all(|check| screen_of(report, check).is_some()) {
+        return None;
+    }
+    let screen = screen_of(report, first)?;
+    let difference = first.one.as_deref().unwrap_or(first.output_tail.as_str());
+    Some(data.text("contract_failure_screen", &[("screen", screen), ("difference", difference.trim())]))
+}
+
+/// The pictures of the first failing screen check of `report` (its crop pair), else none.
+fn report_pictures(report: &VerifyReport) -> &[String] {
+    report
+        .checks
+        .iter()
+        .find(|check| !check.ok && !check.indeterminate && screen_of(report, check).is_some())
+        .map(|check| check.pictures.as_slice())
+        .unwrap_or(&[])
+}
+
+/// Picture files as the chat flow's image attachments (those that exist on this computer).
+fn screen_pictures(paths: &[String]) -> Vec<cc_protocol::contracts::chatflow::Attachment> {
+    let values: Vec<Value> = paths
+        .iter()
+        .take(2)
+        .map(|path| {
+            let name = std::path::Path::new(path).file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+            json!({"kind": "image", "path": path, "name": name})
+        })
+        .collect();
+    crate::attachments::of_tool(&values)
 }
 
 /// Finish the run with an outcome.
@@ -1022,7 +1339,7 @@ fn failing_commands(report: &VerifyReport) -> String {
 
 /// Run the loop until the work is done, blocked, stopped, cancelled or parked.
 pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result<LoopOutcome, RpcError> {
-    repair_interrupted(journal, &env.run_id, &env.data).await?;
+    repair_interrupted(env, journal).await?;
     let entries = journal.entries_vec();
     let mut step = next_step(&entries, &env.run_id);
     let mut detector = detector_from(&entries, &env.run_id, env.data.limits.repeat_at);
@@ -1140,21 +1457,28 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             },
         ),
         LoopKind::Agent { name } => ("TASK", format!("{}{}", agent_team.as_ref().map(|team| team.live(&env.data)).unwrap_or_default(), env.data.text("agent_live", &[("name", name)]))),
+        // Drawing a mockup: the stage names the mockup and the screens still to draw (below: it
+        // follows the work, step by step).
+        LoopKind::Mockup => ("DRAW", crate::mockups::draw_live(&env.data, &entries, &env.run_id)),
     };
+    let drawing = matches!(spec.kind, LoopKind::Mockup);
     env.set_stage("act");
     let mut turns = 0u32;
     let mut tool_calls = 0u32;
     let any = env.stops.any();
     // Finding out is a step the correction can name while the research plugin is active.
     let research = research_available(env).await;
-    // Approvals a predecessor was waiting for when it stopped.
-    if !resolve_pending_approvals(env, journal).await? {
+    // Approvals and forms a predecessor was waiting for when it stopped.
+    if !resolve_pending_approvals(env, journal).await? || !resolve_pending_forms(env, journal).await? {
         return Ok(outcome(if env.stops.park.is_cancelled() { "parked" } else { "cancelled" }, String::new(), turns, tool_calls, &changed, None));
     }
     let conversation = |entries: &[JournalEntry]| crate::prewarm::conversation(&env.prefix, &env.data, entries, env.image_input);
     let prompt = |entries: &[JournalEntry]| {
         let mut messages = conversation(entries);
-        messages.push(prompts::stage_message(&env.data, &env.prefix.role, stage, &live));
+        // The stage message is the one message written anew for each call, so what it says may
+        // follow the work: a mockup's screens still to draw.
+        let live_now = if drawing { crate::mockups::draw_live(&env.data, entries, &env.run_id) } else { live.clone() };
+        messages.push(prompts::stage_message(&env.data, &env.prefix.role, stage, &live_now));
         messages
     };
     // The compacted conversation being prefilled while the step's tools run (crate::fit::prepare).
@@ -1471,7 +1795,7 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             let awaited = crate::checks::awaited(env, task).await;
             let not_its = awaited
                 && !crate::checks::no_worse(journal, &report)
-                && match contract::verify(&env.host, &task.id, &env.scope.workspace, &task.contract, &any).await {
+                && match contract::verify(&env.host, &task.id, &env.session_id, &env.scope.workspace, &task.contract, &any).await {
                     Ok((full, outputs)) => !full.ok && crate::checks::not_its_failures(&full, &outputs, &own, &env.scope.workspace),
                     Err(error) if error.code == codes::CANCELLED => continue,
                     Err(_) => false,
@@ -1504,7 +1828,9 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             // the plan's last task's. The host says which is which, so the model does not weigh
             // "touch only your task" against "every check must pass" (seen: one task answered both
             // ways about ten times, step after step). A task nothing waits for owns every failure.
-            let note = if awaited {
+            let note = if let Some(screen) = screen_failure(&env.data, &report) {
+                screen
+            } else if awaited {
                 let outside = failing_outside(&report, &own, &env.scope.workspace);
                 let mine = report_lines(&env.data, &report, &|check| !outside.contains(&check.name));
                 let others = format!("{}{before}", report_lines(&env.data, &report, &|check| outside.contains(&check.name)));
@@ -1513,7 +1839,14 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             } else {
                 prompts::contract_failure(&env.data, &format!("{failures}{before}"))
             };
-            journal.note(&env.run_id, "verify", &note, true).await?;
+            // A failing screen check's crop pair (the part approved, then built) goes with the note
+            // as pictures; a model that takes images sees them, another reads their paths.
+            let pictures = screen_pictures(report_pictures(&report));
+            if pictures.is_empty() {
+                journal.note(&env.run_id, "verify", &note, true).await?;
+            } else {
+                journal.append(kinds::NOTE, json!({"text": note, "purpose": "verify", "run_id": env.run_id, "host_message": true, "attachments": pictures})).await?;
+            }
             footing = Footing::Rethink;
             continue;
         }
@@ -1566,10 +1899,25 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             match execute_call(env, journal, Some(call_seqs[index]), call).await {
                 Exec::Stopped => {
                     stopped = true;
-                    let output = if env.stops.park.is_cancelled() { env.data.text("interrupted", &[]) } else { env.data.text("cancelled_running", &[]) };
-                    journal
-                        .append(kinds::TOOL_RESULT, json!({"call_id": call.id, "ok": false, "output": output, "duration_ms": 0, "run_id": env.run_id, "interrupted_call": true}))
-                        .await?;
+                    // Parked (the app is restarting): what the call left is not known here, so the
+                    // result is marked `unresolved` and the instance that resumes makes it true
+                    // (`repair_interrupted`). Cancelled by the person: that is the whole result.
+                    let parked = env.stops.park.is_cancelled();
+                    let output = if parked { env.data.text("interrupted", &[]) } else { env.data.text("cancelled_running", &[]) };
+                    let state = if parked { "unknown" } else { "cancelled" };
+                    let mut result = json!({
+                        "call_id": call.id,
+                        "ok": false,
+                        "output": output,
+                        "duration_ms": 0,
+                        "run_id": env.run_id,
+                        "interrupted_call": true,
+                        "interrupted_state": state,
+                    });
+                    if parked {
+                        result["unresolved"] = json!(true);
+                    }
+                    journal.append(kinds::TOOL_RESULT, result).await?;
                 }
                 Exec::Failed(message) => {
                     tool_calls += 1;
@@ -1598,6 +1946,75 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                             }
                         }
                     }
+                    // A form (`display.ui`): the conversation shows it and the person's answers are
+                    // the call's result, in the place of the tool's own text. A form an outside MCP
+                    // server asked for carries a `resume`: its answer goes back to that server, whose
+                    // answer is the call's outcome (which may ask again).
+                    let mut form_stopped = false;
+                    while outcome.ok
+                        && let Some(ui) = outcome
+                            .display
+                            .get(display_keys::UI)
+                            .filter(|ui| ui.is_object() && str_field(ui, "format") != ui_formats::MCP_APP)
+                            .cloned()
+                    {
+                        let resume = str_field(&ui, "resume").to_owned();
+                        match await_form(env, journal, &call.id, &ui, None).await? {
+                            FormAnswer::Answered { ok, text } if resume.is_empty() => {
+                                outcome.ok = ok;
+                                outcome.output = text;
+                                break;
+                            }
+                            FormAnswer::Answered { .. } => {
+                                let params = json!({"session_id": env.session_id, "call_id": call.id, "resume": resume, "shown": true});
+                                outcome = env.host.get::<ToolOutcome>(tools_methods::MCP_ANSWER, params).await?;
+                            }
+                            FormAnswer::Stopped => {
+                                if !resume.is_empty() {
+                                    let params = json!({"session_id": env.session_id, "call_id": call.id, "resume": resume, "shown": false});
+                                    let _ = env.host.get::<ToolOutcome>(tools_methods::MCP_ANSWER, params).await;
+                                }
+                                form_stopped = true;
+                                break;
+                            }
+                        }
+                    }
+                    if form_stopped {
+                        stopped = true;
+                        continue;
+                    }
+                    // An outside server's own interface (`mcp-app`): shown in the conversation beside
+                    // the call; the call's text still goes to the model and nothing waits for it. No
+                    // `call_id` on the entry, so a resumed run does not wait for it as a form.
+                    if outcome.ok
+                        && let Some(ui) = outcome
+                            .display
+                            .get(display_keys::UI)
+                            .filter(|ui| ui.is_object() && str_field(ui, "format") == ui_formats::MCP_APP)
+                            .cloned()
+                    {
+                        let from = match str_field(&ui, "from") {
+                            "" => ui.pointer("/payload/server").and_then(Value::as_str).unwrap_or("").to_owned(),
+                            from => from.to_owned(),
+                        };
+                        journal
+                            .append(
+                                chatflow_kinds::UI,
+                                json!({
+                                    "ui_id": format!("ui-{}", uuid::Uuid::new_v4().simple()),
+                                    "format": ui_formats::MCP_APP,
+                                    "title": str_field(&ui, "title"),
+                                    "from": from,
+                                    "payload": ui.get("payload").cloned().unwrap_or(Value::Null),
+                                    "state": ui_states::OPEN,
+                                    "run_id": env.run_id,
+                                }),
+                            )
+                            .await?;
+                        if let Some(display) = outcome.display.as_object_mut() {
+                            display.remove(display_keys::UI);
+                        }
+                    }
                     tool_calls += 1;
                     let seq = call_seqs[index];
                     // Record the repaired, normalized form of the call for the transcript.
@@ -1623,6 +2040,12 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                     }
                     if outcome.needs_approval {
                         data["needs_approval"] = json!(true);
+                    }
+                    // The pictures the tool answered with (a look at a page): their files, as the
+                    // host found them; the projection shows them to a model that takes images.
+                    let pictures = crate::attachments::of_tool(&outcome.attachments);
+                    if !pictures.is_empty() {
+                        data["attachments"] = json!(pictures);
                     }
                     // A failing run: the declarations of the project's types its errors go through,
                     // right under the error, where the next fix is decided (the line number alone
@@ -1832,6 +2255,9 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                 }
             }
         }
+        // A step that saved a mockup screen: the conversation's mockup entry, and the options the
+        // user asked for, follow from it.
+        crate::mockups::after_calls(env, journal, step_start).await?;
         if stopped {
             continue;
         }

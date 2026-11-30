@@ -1,0 +1,23 @@
+[package]
+name = "cc-agent-ui"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.94"
+publish = false
+description = "agentui@1 plugin: serves a conversation as an AG-UI event stream (server-sent events on a loopback port) and starts a turn from a posted AG-UI run input."
+
+# Own workspace: the plugin builds (and ships) on its own.
+[workspace]
+
+[[bin]]
+name = "cc-agent-ui"
+path = "src/main.rs"
+
+[dependencies]
+cc-protocol = { path = "../../../protocol" }
+cc-stats-kit = { path = "../../../stats-kit" }
+serde_json = "1.0.149"
+tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time"] }
+tracing = "0.1.44"
+uuid = { version = "1.29.3", features = ["v4"] }

@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh"];
-pub const ROUTES: &[&str] = &["ANSWER", "LOOKUP", "DO", "DELEGATE", "STATUS", "MANAGE", "PLAN", "IMPLEMENT"];
+pub const ROUTES: &[&str] = &["ANSWER", "LOOKUP", "DO", "DELEGATE", "STATUS", "MANAGE", "PLAN", "IMPLEMENT", "MOCKUP"];
 pub const DECISIONS: &[&str] = &["MORE", "ANSWER", "DO", "DELEGATE", "PLAN"];
 
 /// The shape of a constrained output.
@@ -67,6 +67,9 @@ pub const PENDING_PLACEHOLDER: &str = "@pending";
 /// Placeholder of an enum of the numbers of the user's asks ACCEPT judges ("1" .. the asks shown):
 /// an entry can only be about an ask the host showed.
 pub const ASKS_PLACEHOLDER: &str = "@asks";
+/// Placeholder of an enum of the mockups a MOCKUP decision can be about: `new`, then each mockup
+/// the conversation has drawn (`<mockup_id>: <title>`), so a change names a mockup that exists.
+pub const MOCKUPS_PLACEHOLDER: &str = "@mockups";
 
 impl Shape {
     /// The top-level properties written as free text (a plain string, gated or not), in order:
@@ -552,6 +555,31 @@ pub struct AcceptAsk {
 pub struct Steer {
     #[serde(default)]
     pub kind: String,
+}
+
+/// MOCKUP: what to draw for a request to see an interface before it is built.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct MockupPlan {
+    /// `new`, or the conversation's mockup the message changes (`<mockup_id>: <title>`).
+    #[serde(default)]
+    pub mockup: String,
+    #[serde(default)]
+    pub title: String,
+    /// The screens to draw or change, in order.
+    #[serde(default)]
+    pub screens: Vec<MockupScreen>,
+    /// The ways to do one screen the user asked to see side by side (their names); usually none.
+    #[serde(default)]
+    pub options: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct MockupScreen {
+    #[serde(default)]
+    pub name: String,
+    /// What is on the screen and what the person does there.
+    #[serde(default)]
+    pub shows: String,
 }
 
 /// MANAGE: what happens to a session's background agents.

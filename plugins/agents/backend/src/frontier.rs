@@ -29,7 +29,7 @@ use cc_protocol::contracts::agents::{WorkerInfo, WorkersResult, workers};
 use cc_protocol::contracts::chatflow::AgentRunResult;
 use cc_protocol::contracts::frame::{SessionStatus, kinds};
 use cc_protocol::contracts::frontier::{Offer, Offers, RunParams, RunResult, methods as lent};
-use cc_protocol::contracts::memory::{AgentRecord, Task};
+use cc_protocol::contracts::memory::{AgentRecord, Task, check_kinds};
 use cc_protocol::contracts::mesh::{PeersResult, methods as mesh_methods};
 use cc_protocol::contracts::now_ms;
 use cc_protocol::contracts::records::methods as records_methods;
@@ -1185,6 +1185,23 @@ pub fn task_text(data: &Dataset, task: &Task) -> String {
     let checks: String = task.contract.checks.iter().filter(|check| check.kind == "command").map(|check| data.text("review_check", &[("command", &check.spec)])).collect();
     if !checks.is_empty() {
         text.push_str(&data.text("frontier_checks", &[("checks", &checks)]));
+    }
+    // A screen check: the built page must match an approved mockup screen. The worker is told
+    // which screen, and how to compare and see for itself before it reports (the host compares
+    // again after the run; a failed check comes back as the whole numbered list).
+    let screens: String = task
+        .contract
+        .checks
+        .iter()
+        .filter(|check| check.kind == check_kinds::SCREEN)
+        .filter_map(|check| check_kinds::parse_screen_spec(&check.spec))
+        .map(|(mockup_id, screen_id, version, url)| {
+            let page = if url.is_empty() { data.text("frontier_screen_page_open", &[]) } else { data.text("frontier_screen_page", &[("url", &url)]) };
+            data.text("frontier_screen", &[("mockup", &mockup_id), ("screen", &screen_id), ("version", &version.to_string()), ("page", &page)])
+        })
+        .collect();
+    if !screens.is_empty() {
+        text.push_str(&data.text("frontier_screens", &[("screens", &screens)]));
     }
     text.push_str(&data.text("frontier_go", &[]));
     text

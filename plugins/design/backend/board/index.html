@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Design board</title>
+<!-- Served at <base_url>/board/<mockup_id>; the board's own files sit beside it under board/assets/. -->
+<link rel="stylesheet" href="assets/board.css">
+</head>
+<body class="cx-board">
+
+<!-- Shown only when the board is opened on its own: inside the app the Design pane holds these. -->
+<header id="toolbar" class="bar" hidden>
+  <div class="seg-set" role="group" aria-label="Mode">
+    <button type="button" data-mode="look" aria-pressed="true">Look</button>
+    <button type="button" data-mode="comment" aria-pressed="false">Comment</button>
+    <button type="button" data-mode="edit" aria-pressed="false">Edit</button>
+  </div>
+  <span class="ap faint" id="title"></span>
+  <span class="grow"></span>
+  <button type="button" class="detent" data-act="undo" disabled>Undo</button>
+  <button type="button" class="detent" data-act="redo" disabled>Redo</button>
+  <button type="button" class="detent" data-act="out" aria-label="Zoom out">Smaller</button>
+  <button type="button" class="detent" data-act="in" aria-label="Zoom in">Larger</button>
+  <button type="button" class="detent" data-act="fit" aria-label="Fit every screen in view">Fit</button>
+</header>
+
+<main id="viewport" tabindex="0" aria-label="The mockup's screens. Hold space and drag to move around, pinch to zoom.">
+  <div id="surface"></div>
+  <div id="shield"></div>
+  <div id="overlay">
+    <div id="clips"></div>
+    <div id="top"></div>
+  </div>
+  <p id="empty" class="ap faint" role="status">Opening the mockup</p>
+  <div id="notice" class="notice contradiction" role="alert" data-ui hidden>
+    <span class="km"></span>
+    <span class="ap lbl" id="notice-label">Not saved</span>
+    <p id="notice-text"></p>
+    <div class="acts"><button type="button" class="detent" id="notice-close">Close</button></div>
+  </div>
+</main>
+
+<!-- What a gesture did, said once for a screen reader. -->
+<div id="live" class="cx-sr" aria-live="polite"></div>
+
+<script type="module" src="assets/board.js"></script>
+</body>
+</html>

@@ -66,12 +66,21 @@ export interface SecurityQuickFix {
 export type SecurityVerdict = 'confirmed' | 'needs_validation' | 'hardening' | 'rejected';
 
 /**
+ * The verdict of a place the search after a fix compared with the fixed finding (`source:
+ * variant`): `found` (the same condition is missing: an open finding), `ruled_out` (the condition
+ * is there) or `unknown` (it could not be told).
+ */
+export type VariantVerdict = 'found' | 'ruled_out' | 'unknown';
+
+/**
  * The lifecycle, moves the store allows: `open` -> `accepted` | `fixing` | `gone`, and `fixed` once
  * the host sees the sink gone; `fixing` -> `fixed` | `open`; `accepted` -> `open` | `gone`; `fixed`
  * -> `verified` | `open`; `verified` -> `open`; `gone` -> `open`. Accepting, not an issue, a reopen
- * and a forget are the person's; `verified` comes from the host's re-check.
+ * and a forget are the person's; `verified` comes from the host's re-check. `noted` is a place the
+ * search after a fix ruled out or could not decide: kept, never listed as open; `noted` -> `open`
+ * (the person takes it up) | `gone`.
  */
-export type SecurityStatus = 'open' | 'fixing' | 'accepted' | 'fixed' | 'verified' | 'gone';
+export type SecurityStatus = 'open' | 'fixing' | 'accepted' | 'fixed' | 'verified' | 'gone' | 'noted';
 
 /** `user`, `model`, `agent` (a model's command), `recheck` (the host saw the code) or `host`. */
 export type SecurityBy = 'user' | 'model' | 'agent' | 'recheck' | 'host';
@@ -83,7 +92,7 @@ export type SecurityBy = 'user' | 'model' | 'agent' | 'recheck' | 'host';
 export interface SecurityFinding {
   id: string;
   class: string;
-  verdict: SecurityVerdict | string;
+  verdict: SecurityVerdict | VariantVerdict | string;
   title: string;
   principal: string;
   control: string;
@@ -111,7 +120,7 @@ export interface SecurityFinding {
   /** Computed by the writer, with the store's age term: higher first. */
   priority: number;
   priority_reason: string;
-  /** Who found it: `audit` or `watch` (the daily dependency watch). */
+  /** Who found it: `audit`, `watch`, `sweep`, or `variant` (the search after a fix). */
   source?: string;
   /** The strong host signal behind it, and the severity the host set (a floor). */
   signal?: string | null;
@@ -156,6 +165,10 @@ export interface SecurityFinding {
   investigation_session?: string | null;
   /** The same problem across projects. */
   fleet_key?: string | null;
+  /** For a `variant`: the fixed finding this place was compared with. */
+  variant_of?: string | null;
+  /** On a fixed finding: when its other places with the same mistake were searched. */
+  variants_searched_ms?: number | null;
 }
 
 /** What the filter decided: shown in colour (`alert`, `investigating`, not judged yet) or kept grey (`quiet`, `muted`). */
@@ -171,6 +184,9 @@ export interface SecurityStatusChange {
   commit?: string | null;
   /** Set for a judgment of the filter. */
   triage?: string | null;
+  /** On the move to `fixed`: the first and last step of the fixing session's change in the step log. */
+  first_step?: number | null;
+  last_step?: number | null;
 }
 
 /** `memory.security.findings` parameters. */
@@ -286,6 +302,8 @@ export interface SentinelStatus {
   feeds: FeedState[];
   judging: number;
   investigations: number;
+  /** Fixed findings whose other places with the same mistake are being searched or wait for it. */
+  variant_searches?: number;
   machine: string[];
 }
 

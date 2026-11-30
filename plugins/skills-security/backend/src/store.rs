@@ -77,6 +77,19 @@ pub async fn recheck(ctx: &Ctx, project_id: &str, ids: &[String]) -> Result<(), 
     Ok(())
 }
 
+/// The search for the same mistake elsewhere ran for a fixed finding: the store keeps when (a
+/// finding is searched once), `note` in its history, and on its move to `fixed` the first and last
+/// step of the fixing session's change. Not a lifecycle move: the status stays.
+pub async fn searched(ctx: &Ctx, project_id: &str, finding: &SecurityFinding, note: &str, steps: Option<(u64, u64)>) -> Result<(), RpcError> {
+    let mut params = json!({"project_id": project_id, "id": finding.id, "status": finding.status, "by": "host", "note": note, "variants_searched": true});
+    if let Some((first, last)) = steps {
+        params["first_step"] = json!(first);
+        params["last_step"] = json!(last);
+    }
+    ctx.call(methods::SECURITY_FINDING_UPDATE, params).await?;
+    Ok(())
+}
+
 // ---- the sentinel's records in the app's graph ------------------------------------------------------
 
 pub async fn machine(ctx: &Ctx) -> Result<GraphRef, RpcError> {

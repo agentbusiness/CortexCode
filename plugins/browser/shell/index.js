@@ -16,8 +16,11 @@ const PROVIDES = [
   'browser.screenshot', 'browser.view', 'browser.console', 'browser.network', 'browser.eval', 'browser.click',
   'browser.type', 'browser.press', 'browser.metrics', 'browser.cdp', 'browser.select',
   'browser.back', 'browser.forward', 'browser.reload',
+  'browser.capture', 'browser.measure', 'browser.pick',
 ];
 // What a command in the model's shells may call (`cx browser ...`): all but the raw `browser.cdp`.
+// `browser.capture`, `browser.measure` and `browser.pick` are among them; like every method that
+// names a tab, they reach only the tabs of the command's own session.
 const COMMANDS = PROVIDES.filter((method) => method !== 'browser.cdp');
 
 /**

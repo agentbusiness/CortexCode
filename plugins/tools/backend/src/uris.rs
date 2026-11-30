@@ -11,7 +11,7 @@ use cc_protocol::contracts::memory::{
     SymbolRef, Task, TaskListResult, KnowledgeItem, KnowledgeLinkedResult, KnowledgeListResult};
 use cc_protocol::hashline;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -189,6 +189,96 @@ async fn resolve_sid(host: &dyn Host, scope: &Scope<'_>, given: &str) -> Result<
     }
 }
 
+/// The symbol `sid` names, as the graph has it (where it is defined, what kind it is).
+async fn symbol_of(host: &dyn Host, scope: &Scope<'_>, sid: &str) -> Option<SymbolRef> {
+    let request = merge(scope_params(scope), json!({ "name": sid }));
+    let found: SymbolMatches = serde_json::from_value(host.call("memory.symbol", request).await.ok()?).ok()?;
+    let mut matches = found.matches;
+    match matches.iter().position(|detail| detail.symbol.sid == sid) {
+        Some(index) => Some(matches.swap_remove(index).symbol),
+        None if matches.len() == 1 => matches.pop().map(|detail| detail.symbol),
+        None => None,
+    }
+}
+
+/// Where a definition's own name stands in its file, as the language server counts (line and
+/// column from 1, the column in characters): the first whole-word occurrence of the name from the
+/// definition's first line on (attributes and comments may come before it).
+fn name_position(scope: &Scope, symbol: &SymbolRef) -> Option<(u32, u32)> {
+    let path = abs(scope, &symbol.path);
+    if symbol.name.is_empty() || crate::sandbox::host_control_read_denied(&path) {
+        return None;
+    }
+    let text = crate::util::read_host_text(path).ok()?;
+    let first = (symbol.start_line as usize).checked_sub(1)?;
+    let span = (symbol.end_line.saturating_sub(symbol.start_line) as usize + 1).min(NAME_WITHIN_LINES);
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    for (offset, line) in text.lines().skip(first).take(span).enumerate() {
+        for (at, _) in line.match_indices(symbol.name.as_str()) {
+            let before = line[..at].chars().next_back().is_some_and(word);
+            let after = line[at + symbol.name.len()..].chars().next().is_some_and(word);
+            if !before && !after {
+                return Some((symbol.start_line + offset as u32, line[..at].chars().count() as u32 + 1));
+            }
+        }
+    }
+    None
+}
+
+/// How far below a definition's first line its name is looked for (attributes, doc comments).
+const NAME_WITHIN_LINES: usize = 40;
+
+/// The uses of `symbol` the language server knows and the graph did not list (`listed`: path
+/// and line of each graph call site), without the definition itself, each once, in file order,
+/// as lines of the same shape as the graph's (`path:line  in <function>: <line>`). None when no
+/// language server could be asked (no plugin for the file, no answer, or the name not found
+/// where the graph says it is defined).
+async fn server_uses(host: &dyn Host, scope: &Scope<'_>, symbol: &SymbolRef, listed: &HashSet<(String, u32)>) -> Option<Vec<String>> {
+    let (line, column) = name_position(scope, symbol)?;
+    let defined_in = rel(scope, &symbol.path);
+    let found = crate::langs::references(host, scope.workspace, &defined_in, line, column).await?;
+    let mut seen: HashSet<(String, u32)> = HashSet::new();
+    let mut uses: Vec<(String, u32, String)> = Vec::new();
+    for location in found {
+        let path = rel(scope, &location.path);
+        let at = (path.clone(), location.line);
+        if (path == defined_in && location.line == line) || listed.contains(&at) || !seen.insert(at) {
+            continue;
+        }
+        let code = match location.line_text.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
+            Some(code) => code.to_owned(),
+            None => source_line(scope, &path, location.line).map(|line| line.trim().to_owned()).unwrap_or_default(),
+        };
+        uses.push((path, location.line, code));
+    }
+    uses.sort();
+    // Which function each use is in: the innermost definition of its file that holds the line
+    // (one outline per file). A use outside every definition (an import) is at the file's top.
+    let mut outlines: HashMap<String, Vec<SymbolRef>> = HashMap::new();
+    let mut lines = Vec::with_capacity(uses.len());
+    for (path, line, code) in uses {
+        if !outlines.contains_key(&path) {
+            let request = merge(scope_params(scope), json!({ "path": path }));
+            let symbols = match host.call("memory.outline", request).await {
+                Ok(value) => serde_json::from_value::<OutlineResult>(value).map(|outline| outline.symbols).unwrap_or_default(),
+                Err(_) => Vec::new(),
+            };
+            outlines.insert(path.clone(), symbols);
+        }
+        let inside = outlines
+            .get(&path)
+            .into_iter()
+            .flatten()
+            .filter(|inner| inner.start_line <= line && line <= inner.end_line)
+            .min_by_key(|inner| inner.end_line.saturating_sub(inner.start_line));
+        lines.push(match inside {
+            Some(inner) => format!("{path}:{line}  in {}: {code}", inner.qname),
+            None => format!("{path}:{line}  at the top of the file: {code}"),
+        });
+    }
+    Some(lines)
+}
+
 /// The most results one search returns: more do not help a small model; it searches again with
 /// other words instead.
 const SEARCH_MAX: u64 = 10;
@@ -315,13 +405,45 @@ async fn graph(host: &dyn Host, scope: &Scope<'_>, path: &str, params: &HashMap<
             // One line per call site: where it is, which function uses it (or which one it uses),
             // and the calling line itself.
             let mut out = String::new();
+            let mut listed: HashSet<(String, u32)> = HashSet::new();
             for site in &result.sites {
                 let (word, other) = if verb == "callers" { ("in", &site.caller) } else { ("calls", &site.callee) };
                 let code = source_line(scope, &site.path, site.line).map(|line| line.trim().to_owned()).unwrap_or_default();
-                let _ = writeln!(out, "{}:{}  {word} {}: {}", rel(scope, &site.path), site.line, other.qname, code);
+                let path = rel(scope, &site.path);
+                let _ = writeln!(out, "{path}:{}  {word} {}: {}", site.line, other.qname, code);
+                listed.insert((path, site.line));
             }
-            if result.sites.is_empty() {
-                out.push_str(if verb == "callers" { "Nothing in this repository uses it.\n" } else { "It uses nothing found in this repository.\n" });
+            if verb == "callees" {
+                if result.sites.is_empty() {
+                    out.push_str("It uses nothing found in this repository.\n");
+                }
+                return Ok(out);
+            }
+            // The graph links calls by structure, so it can miss one or be unsure of one. Where it
+            // is unsure (a site several same-named definitions could own), or lists nothing for a
+            // function or method, the language server is asked and what the graph missed joins the
+            // list: the model reads one fuller list, with nothing to weigh.
+            let unsure = result.sites.iter().any(|site| site.confidence == "ambiguous");
+            let mut server_asked = false;
+            if (unsure || result.sites.is_empty())
+                && let Some(symbol) = symbol_of(host, scope, &sid).await
+                && (unsure || matches!(symbol.kind.as_str(), "function" | "method"))
+                && let Some(uses) = server_uses(host, scope, &symbol, &listed).await
+            {
+                server_asked = true;
+                for line in &uses {
+                    let _ = writeln!(out, "{line}");
+                }
+            }
+            if out.is_empty() {
+                // "Nothing uses it" is true only when the language server looked too; the graph
+                // alone says what it searched, and the step that searches the rest.
+                if server_asked {
+                    out.push_str("Nothing in this repository uses it.\n");
+                } else {
+                    let name = given.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).find(|part| !part.is_empty()).unwrap_or(&given);
+                    let _ = writeln!(out, "No call found in the code graph.\nSearch the text for the name: run `grep -rn '{name}' .`");
+                }
             }
             Ok(out)
         }

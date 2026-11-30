@@ -249,3 +249,32 @@
 }
 #cc .cx-answer .cx-codeblock-code{flex:1;min-width:0;padding:10px 14px;color:var(--ink);}
 #cc .cx-answer .cx-codeblock code{font:inherit;color:inherit;border:0;}
+
+/* An entry a plugin draws (`chat.entry.<kind>@1`: a mockup, an interface a tool sent): the feed's width, no box of its own. */
+#cc .cx-chat .cx-entry{min-width:0;max-width:100%;}
+#cc .cx-chat .cx-entry>.cx-slot{display:block;min-width:0;}
+#cc .cx-chat .cx-entry .notice{margin-bottom:0;}
+
+/* After a restart: what became of each open call, one line each, then the next steps. */
+#cc .cx-chat .cx-resumed-list li>.ap{flex:none;min-width:5.5em;}
+#cc .cx-chat .cx-resumed-what{flex:1 1 12em;min-width:0;font-size:14px;line-height:1.45;color:var(--ink-2);}
+#cc .cx-chat .cx-resumed-what code{font-family:var(--font-mono);font-size:12px;color:var(--ink);}
+#cc .cx-chat .cx-resumed .acts .detent{max-width:100%;min-width:0;}
+#cc .cx-chat .cx-resumed-step{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* What the person changed in a mockup by hand, one quiet line each. */
+#cc .cx-chat .cx-hand-edits .cx-note{margin:4px 0;}
+
+/* A point's screen check ("matches screen: …") and the comments waiting on the plan. */
+#cc .cx-chat .cx-plan-checks{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:4px 0 0;font-size:13.5px;color:var(--ink-2);}
+#cc .cx-chat .cx-task-meta .cx-screen-check+.cx-screen-check::before,#cc .cx-chat .cx-task-meta .cx-screen-check+code::before{content:", ";font-family:var(--font-reading);color:var(--ink-3);}
+#cc .cx-chat .cx-screen-check:disabled{cursor:default;text-decoration:none;}
+#cc .cx-chat .cx-plan-comments{list-style:none;margin:8px 0 0;padding:0 0 0 12px;border-left:1px solid var(--rubric-lift);grid-column:2;min-width:0;}
+#cc .cx-chat .cx-plan-comments li{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:4px 0;min-width:0;}
+#cc .cx-chat .cx-plan-comments li+li{border-top:1px solid var(--rule);}
+#cc .cx-chat .cx-plan-comment-text{flex:1 1 12em;min-width:0;font-size:14px;line-height:1.45;color:var(--ink);white-space:pre-wrap;}
+#cc .cx-chat .cx-plan-comment-add{display:inline-block;margin-top:4px;font-family:var(--font-apparatus);font-size:9.5px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;text-decoration:none;color:var(--ink-3);}
+#cc .cx-chat .cx-plan-comment-add:hover{color:var(--rubric);}
+#cc .cx-chat .cx-plan-comment-new{margin-top:8px;min-width:0;}
+#cc .cx-chat .cx-plan-comment-new .write{display:block;box-sizing:border-box;font-size:14.5px;min-height:0;}
+#cc .cx-chat .cx-plan-comment-new .acts{margin-top:8px;justify-content:flex-end;}

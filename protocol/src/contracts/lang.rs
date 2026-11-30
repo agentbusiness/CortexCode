@@ -45,6 +45,8 @@ pub const CONTRACT: &str = "lang@1";
 
 /// Which declared verifiers apply to a project, and the check commands they offer.
 pub mod verifiers;
+/// Which declared servers apply to a project: how it is served for a look.
+pub mod servers;
 
 // ----- describe -----
 
@@ -77,6 +79,11 @@ pub struct Description {
     /// that runs it can record one.
     #[serde(default)]
     pub runs: Vec<Runner>,
+    /// How a project in this language is served for a look ([`Server`]): the consumer picks the
+    /// first that applies to the project ([`servers::applicable`]), starts it for a check of the
+    /// built page and stops it after.
+    #[serde(default)]
+    pub servers: Vec<Server>,
 }
 
 /// A command that builds or runs code in this language, as its first words (`["cargo", "run"]`).
@@ -183,6 +190,34 @@ pub struct Verifier {
     /// None: no such need.
     #[serde(default)]
     pub files: Vec<String>,
+}
+
+/// How to serve a project for a look: a command that stays up and the address it answers on.
+/// Declared like a [`Verifier`]; the plugin starts nothing itself.
+///
+/// A command that runs a package script (`npm run dev`, `pnpm dev`, `yarn start`) applies only to
+/// a project whose `package.json` has that script, and a port the script names (`--port 4000`)
+/// replaces the port of `url` ([`servers::applicable`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Server {
+    /// What it is, in a word or two (`vite`, `static files`).
+    pub name: String,
+    /// The command's words, run at the project root.
+    pub command: Vec<String>,
+    /// The address it answers on by default (`http://localhost:5173/`).
+    pub url: String,
+    /// Marker files: the server applies to a project with one of them at its root (none: it
+    /// applies to any project).
+    #[serde(default)]
+    pub when: Vec<String>,
+    /// Programs the command needs on PATH (`npm`, `python3`); the consumer leaves the server out
+    /// when one is missing.
+    #[serde(default)]
+    pub requires: Vec<String>,
+    /// Text in the command's output that says the address answers (`Local:`); absent: the
+    /// consumer asks the address until it answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

@@ -1,0 +1,6 @@
+/* chat.entry.mockup@1 — the Mockup entry: the theme's notice, nothing of its own but its footing. */
+#cc .cx-mockup{margin:0;}
+#cc .cx-mockup>:not(.kindmark){grid-column:2;min-width:0;}
+#cc .cx-mockup .lbl{overflow-wrap:anywhere;line-height:1.5;}
+#cc .cx-mockup .cx-mockup-gone{margin-top:6px;font-size:13.5px;font-style:italic;color:var(--ink-3);}
+#cc .cx-mockup .acts .detent{white-space:nowrap;}

@@ -315,6 +315,10 @@ export interface BrowserTab {
   url: string;
   title: string;
   loading: boolean;
+  /** The conversation the tab belongs to, when it has one. */
+  session_id?: string | null;
+  /** True while the element picker is on in this tab (`browser.pick`). */
+  picking?: boolean;
 }
 
 export interface BrowserTabsEvent {

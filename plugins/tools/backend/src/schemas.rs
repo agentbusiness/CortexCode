@@ -178,6 +178,76 @@ pub fn run_spec() -> ToolSpec {
     }
 }
 
+/// `mockup`: one screen of a mockup, written whole as HTML (and CSS). Run by [`crate::design`].
+pub fn mockup_spec() -> ToolSpec {
+    ToolSpec {
+        name: "mockup".to_owned(),
+        description: "Write or change one screen of a mockup. For project files use edit.".to_owned(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "intent": intent(),
+                "name": {"type": "string", "description": "The screen's name as the person would say it, e.g. \"Export\"."},
+                "html": {"type": "string", "description": "The screen's whole HTML: the markup inside the body, with real texts. Use the project's style and part names the stage message lists; no scripts, no outside files."},
+                "css": {"type": "string", "description": "The screen's own CSS, when it needs more than the project's styles."},
+                "mockup_id": {"type": "string", "description": "The mockup to add the screen to or change it in (from an earlier result). Leave out to start a new mockup."},
+                "screen": {"type": "string", "description": "The screen to change (from an earlier result). Leave out to add a new screen."},
+                "title": {"type": "string", "description": "A new mockup's title, e.g. \"Export dialog\"."}
+            },
+            "required": ["intent", "name", "html"]
+        }),
+    }
+}
+
+/// `look`: a page, a part of it or a mockup screen as a picture. Run by [`crate::design`].
+pub fn look_spec() -> ToolSpec {
+    ToolSpec {
+        name: "look".to_owned(),
+        description: "See a page, one part of it, or a mockup screen as a picture. For text use read.".to_owned(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "intent": intent(),
+                "target": {"type": "string", "description": "What to see: tab:<id> (a page you opened with `cx browser open <url>`, as it is in view), tab:<id> <selector or ref=N> (one part of it), or screen:<mockup_id>/<screen_id> (a mockup screen as it is now)."}
+            },
+            "required": ["intent", "target"]
+        }),
+    }
+}
+
+/// `form`: a small form the person fills in; its answers are the result. Run by [`crate::design`]
+/// (the check and repair of the fields) and shown by the chat flow.
+pub fn form_spec() -> ToolSpec {
+    ToolSpec {
+        name: "form".to_owned(),
+        description: "Ask the person with a small form. For one free answer just ask.".to_owned(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "intent": intent(),
+                "title": {"type": "string", "description": "What the form asks, in a few words, e.g. \"How should the export look?\"."},
+                "fields": {
+                    "type": "array",
+                    "description": "The questions, in order. E.g. {\"name\":\"format\",\"label\":\"File format\",\"kind\":\"choice\",\"options\":[\"CSV\",\"JSON\"]}.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "The answer's name in the result, e.g. format."},
+                            "label": {"type": "string", "description": "The question as the person reads it."},
+                            "kind": {"type": "string", "enum": ["text", "choice", "multi", "toggle"], "description": "text: a free line; choice: one of `options`; multi: any of `options`; toggle: yes or no."},
+                            "options": {"type": "array", "items": {"type": "string"}, "description": "What can be chosen (choice, multi)."},
+                            "default": {"description": "The answer filled in at first: a text, an option, a list of options, or true/false."}
+                        },
+                        "required": ["name", "label", "kind"]
+                    }
+                },
+                "submit": {"type": "string", "description": "The button's word (default Send)."}
+            },
+            "required": ["intent", "title", "fields"]
+        }),
+    }
+}
+
 /// What spans the tools: which tool for what, and how each result reads; each tool's own
 /// mechanics are in its description (said once, there).
 pub fn guide(format: EditFormat, offline: bool) -> String {
@@ -216,6 +286,9 @@ pub fn guide(format: EditFormat, offline: bool) -> String {
 5. An install, another write outside the workspace, or a program the sandbox cannot start (\"Operation not permitted\"): run the command that does it with `permission` saying why. An install changes the user's machine, so in ask mode the user is asked first; use it only when the task needs it. Never change the user's shell setup or tool settings (dotfiles, global config) to get a command through.\n\
 6. {network}\n\
 7. Git: a commit or push request is permission for its normal steps, including staging. Use run without `permission`; do not ask again. Only commit or push when requested. Destructive actions (discard edits, delete refs, rewrite history, force push) get a separate confirmation before running.\n\
+8. mockup: to draw a screen of an interface before it is built: one call writes one screen whole. Project files are changed with edit.\n\
+9. look: to see how something looks: a page you opened (`cx browser open <url>` prints its tab id), one part of it, or a mockup screen. For what a page says, read its text.\n\
+10. form: to ask the person several things at once, or to let them pick from options. One free question is asked in your reply.\n\
 Give every call a short `intent` first.\n\
 \n\
 Working with files:\n\
@@ -235,6 +308,9 @@ How results read:\n\
 - A code result: one line, `path:line  signature — what it does`.\n\
 - A call result: `path:line  in <function>: <calling line>` (used-by) or `path:line  calls <function>: <calling line>` (uses).\n\
 - A value trace: source locations and statements, then the possible input origins and what was not followed.\n\
+- mockup: one line naming the saved screen (screen:<mockup_id>/<screen_id>) and its version, then the next step.\n\
+- look: one line saying what the picture shows; the picture itself comes with the result.\n\
+- form: the person's answers, one `name: value` line each; `(no answer)` for a field left empty.\n\
 - `…(masked <kind>)`: a secret value hidden from you (a key, a token, a password). Leave the line that holds it as it is.\n\
 - A failure says what went wrong; its last sentence is the next step.\n\
 \n\
@@ -245,6 +321,24 @@ Find code:\n\
 \n\
 `cx` (on PATH, through run) reaches background agents, their tasks, the board, the code graph, the browser and CortexCode's own plugins; `cx tools` lists its commands, and `cx research deep <topic>` runs a cited research job. To change how CortexCode itself works, edit its skills, prompts and texts in `$CORTEX_HOME/live/plugins/<id>/` (`data/` or `backend/data/`): an edit is live at once.\n"
     )
+}
+
+/// The guide's line about tools of outside MCP servers. It is in the guide only while such tools
+/// are in the list: a guide names no tool the model does not have.
+pub const OUTSIDE_TOOLS: &str = "11. <server>__<tool>: a tool of a server the person added. Use it when the request is about that service; its result is the server's own answer.";
+
+/// Where the numbered "which tool" list ends, in [`guide`].
+const AFTER_WHICH_TOOL: &str = "Give every call a short `intent` first.\n";
+
+/// Add [`OUTSIDE_TOOLS`] to `guide` as the last line of its "which tool" list.
+pub fn with_outside_tools(guide: &mut String) {
+    if guide.contains(OUTSIDE_TOOLS) {
+        return;
+    }
+    match guide.find(AFTER_WHICH_TOOL) {
+        Some(at) => guide.insert_str(at, &format!("{OUTSIDE_TOOLS}\n")),
+        None => guide.push_str(&format!("{OUTSIDE_TOOLS}\n")),
+    }
 }
 
 /// `run` for a lead session: it looks and checks; agents change the files.
@@ -291,8 +385,8 @@ pub fn lead_schemas(offline: bool) -> SchemasResult {
 /// The tool specs and guide for a workspace (`offline`: it holds the offline marker).
 pub fn schemas(format: EditFormat, offline: bool) -> SchemasResult {
     SchemasResult {
-        tools: vec![read_spec(offline), edit_spec(format), run_spec(), terminal_spec()],
-        versions: json!({"read": "read@1", "edit": format!("edit-{}@1", format.name()), "run": "run@1", "terminal": "terminal@1"}),
+        tools: vec![read_spec(offline), edit_spec(format), run_spec(), terminal_spec(), mockup_spec(), look_spec(), form_spec()],
+        versions: json!({"read": "read@1", "edit": format!("edit-{}@1", format.name()), "run": "run@1", "terminal": "terminal@1", "mockup": "mockup@1", "look": "look@1", "form": "form@1"}),
         guide: guide(format, offline),
     }
 }

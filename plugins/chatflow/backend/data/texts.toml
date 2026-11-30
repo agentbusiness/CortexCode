@@ -130,7 +130,21 @@ contract_failure_outside = "These fail only outside the files this task changed 
 check_passed = "\nCommand `{command}` passed."
 check_failed = "\nCommand `{command}` failed with status {exit}:\n{output}\n"
 check_failing_tests = "Failing tests:\n{tests}\n"
+# A screen check (the built page against an approved mockup screen). The host compares and names
+# the differences; the model gets one, whose last sentence is the edit to make.
+check_screen_passed = "\nThe built page matches the approved screen `{screen}`."
+check_screen_failed = "\nThe built page does not match the approved screen `{screen}` yet:\n{output}\n"
+contract_failure_screen = "The host compared the built page with the approved screen `{screen}`. One thing differs:\n{difference}"
 interrupted = "This call was interrupted when the chat flow restarted; its effect is unknown. Check the current state before repeating it."
+# After a restart the host looks up what each open call left under its id (`tools.call.effects`)
+# and says that, instead of one "unknown" for all: the model redid saved edits and trusted lost
+# commands. Each ends with the step to take.
+interrupted_saved = "This edit was saved before the app restarted: {files}. Its lines have changed, so read the part you work on next before you edit it again."
+interrupted_running = "The app restarted, and the command still runs as background job {job}. Read {read} for its output so far."
+interrupted_ended = "The app restarted while this ran. The command ended with exit code {exit}. Read {read} for its output."
+interrupted_lost = "The app restarted while this ran, and the command stopped with it before it ended. Read {read} for the output it left, then run it again if its result is still needed."
+interrupted_cut = "The app restarted while this command ran, and its output is lost. Before that it changed: {files}. Read what changed there, then run the command again if its result is still needed."
+interrupted_read = "This read was cut off when the app restarted. Send it again."
 skipped_steer = "Skipped: the user sent a message before this call ran; read it first."
 skipped_stopped = "Skipped: the run was stopped before this call ran."
 cancelled_running = "Cancelled by the user while running."
@@ -480,3 +494,42 @@ frontier_plan_goal = "{work}\n\nThe user's own words:\n{message}"
 frontier_plan_failed = "The planning agent could not write the plan ({error}); the local planner writes it."
 # The app's work paused (the header's Pause): a conversation stopped at a step's start.
 paused_note = "Paused here, after the last finished step. Resume in the header goes on from this point."
+# ---- pictures a tool answered with (`look`) -----------------------------------------------------
+# A model that takes no pictures gets the file; one that does gets the picture with the result.
+tool_picture_unseen = "The picture is saved as `{path}` ({size}{dims}). You cannot see pictures: check the page as text instead."
+# An old picture at a settle or a compaction: one line in its place.
+picture_stub = "(A picture from an earlier step, no longer shown; its file is `{path}`. Look again to see how it is now.)"
+# ---- forms (`form`: a `ui` entry the person answers) -------------------------------------------
+form_unattended = "No form was shown: nobody is there to fill it in. Decide it yourself from the task, and say what you chose in your reply."
+form_cancelled = "The person closed the form without answering. Go on with what you know, or ask in your reply."
+form_no_answer = "(no answer)"
+form_yes = "yes"
+form_no = "no"
+# ---- an embedded interface (`ui` entry) asked for a tool call (`chatflow.ui.call`) --------------
+# Transcript lines only, never messages for the model.
+ui_call = "The interface \"{title}\" called {tool}."
+ui_call_denied = "Not run: the person did not allow this call ({classes})."
+# ---- mockups (route MOCKUP: the host starts the mockup, DRAW draws its screens) -----------------
+mockup_plan = "Mockup \"{title}\" is started: mockup_id {mockup_id}.{styles}\nScreens to draw, one `mockup` call each:\n{screens}{options}"
+mockup_plan_existing = "Mockup \"{title}\" (mockup_id {mockup_id}) has these screens:\n{existing}{styles}\nWhat to draw or change now, one `mockup` call each:\n{screens}{options}"
+mockup_screen_line = "{n}. {name}: {shows}"
+mockup_existing_line = "- {name}: screen {screen_id} (look screen:{mockup_id}/{screen_id})"
+mockup_options_ahead = "\nThe user asked for options ({names}): draw the screen once; the host then copies it for each option."
+mockup_styles = "\nThe project's style names, by kind (use them, never a new value):\n{tokens}"
+mockup_style_kind = "- {kind}: {names}"
+mockup_parts = "\nThe project's own parts (reuse one where it fits): {names}"
+mockup_options = "The screen is copied once for each option. \"{first}\" keeps it as drawn. Draw every other option over its own copy, one `mockup` call each with mockup_id {mockup_id}:\n{options}\nNext: the call for \"{next}\"."
+mockup_option_line = "- \"{name}\": screen {screen_id}"
+mockup_options_failed = "The screen could not be copied for the options ({error}). Draw each option as a screen of its own instead, named after it: {names}."
+mockup_unavailable = "No mockup was started: {why}. Tell the user so, and say in words what the screen would show."
+mockup_no_design = "mockups are not available here (no design plugin is running)"
+draw_live = "The mockup is {mockup_id}: every `mockup` call takes this mockup_id.{left}"
+draw_left = "\nStill to draw: {names}."
+# The conversation's mockup entry: one plain sentence.
+mockup_summary_one = "Drew the screen {names}."
+mockup_summary_many = "Drew {count} screens: {names}."
+mockup_summary_changed = "Changed {names}."
+mockup_summary_approved = "Approved as version {version}."
+# An approved mockup's screens as checks a plan task may pick (the host compares the built page).
+plan_screen_checks = "The approved mockup's screens (a task that builds one of them takes its check in `checks`; the host then compares the built page with it):\n{list}"
+plan_screen_check = "- `{check}`: the screen \"{name}\" of \"{title}\""

@@ -2,7 +2,7 @@ import { useContext, useState } from 'react';
 import { Caret, duration, kinds, useNow, type Json, type JournalEntry } from '@cortex/sdk';
 import { StepRow, editCounts, toolLabel } from './StepRow';
 import { RevealContext, holds } from './TurnView';
-import { isFailure, latestLine, quietExit, str, type Block, type Step, type Turn } from './transcript';
+import { interruption, isFailure, latestLine, quietExit, str, type Block, type Step, type Turn } from './transcript';
 
 /**
  * The scaffolding of a turn's work — its steps, its reasoning, the notes the host wrote for the
@@ -66,6 +66,9 @@ export function stepText(step: Step): string {
   const tool = str(step.call.data.tool) || str(step.result?.data.tool) || 'tool';
   const words = [toolLabel(tool).toLowerCase(), target(step)].filter(Boolean).join(' ');
   if (!step.result) return `${words} …`;
+  // Cut off by a restart or by the person: what became of it, in a word.
+  const cut = interruption(step.result.data);
+  if (cut) return `${words} · ${cut.label}`;
   if (isFailure(step.result.data)) return `${words} ✗`;
   const exit = quietExit(step.result.data);
   if (exit !== null) return `${words} · exit ${exit}`;
@@ -244,6 +247,7 @@ export function Activity({ turn, items, live, progress, onOpenFile, closing = tr
   }
   if (nothing || (!what && !end)) return null;
   const usage = live || !closing ? '' : usageText(turn.usage);
+  const times = live || !closing ? [] : timingParts(timing(turn));
   return (
     <div className="cx-activity" data-open={open ? 'true' : 'false'} data-running={live ? 'true' : 'false'} data-steps={known.steps} data-failed={known.failed}>
       <button type="button" className="cx-activity-line" aria-expanded={open} onClick={() => setOpen(!open)} title={!open && what ? what : undefined}>
@@ -254,7 +258,7 @@ export function Activity({ turn, items, live, progress, onOpenFile, closing = tr
       </button>
       {live && liveLines.length > 0 && <div className="cx-activity-live">{liveLines.map((line, index) => <span key={index}>{line}</span>)}</div>}
       {tail && !open && <pre className="cx-activity-tail run-output" data-call={running!.callId}>{tail}</pre>}
-      {open && (items.length > 0 || usage) && (
+      {open && (items.length > 0 || usage || times.length > 0) && (
         <ol className="cx-activity-list sources-list" aria-label="What was done">
           {items.map((item) => (
             <li key={item.key} data-item={item.kind}>
@@ -262,6 +266,13 @@ export function Activity({ turn, items, live, progress, onOpenFile, closing = tr
             </li>
           ))}
           {usage && <li className="cx-activity-usage" data-item="usage">{usage}</li>}
+          {times.length > 0 && (
+            <li className="cx-activity-usage" data-item="timing">
+              {times.map((part, index) => (
+                <span key={part.key} data-part={part.key}>{index > 0 ? ' · ' : ''}<span className={part.cls}>{part.text}</span></span>
+              ))}
+            </li>
+          )}
         </ol>
       )}
     </div>
@@ -296,10 +307,52 @@ function usageText(usage: JournalEntry[]): string {
   const prompt = sum('prompt_tokens');
   const cached = sum('cached_tokens');
   const completion = sum('completion_tokens');
+  const reasoning = sum('reasoning_tokens');
   const prefill = sum('prefill_ms');
   const decode = sum('decode_ms');
   // A count of zero is a claim: when nothing was measured, nothing is printed.
   if (prompt + completion + prefill + decode === 0) return '';
   const rate = decode > 0 ? ` · ${(completion / (decode / 1000)).toFixed(1)} tok/s` : '';
-  return `${usage.length} model call${usage.length === 1 ? '' : 's'} · read ${prompt.toLocaleString('en-US')} tokens (${cached.toLocaleString('en-US')} cached) in ${duration(prefill)} · wrote ${completion.toLocaleString('en-US')} in ${duration(decode)}${rate}`;
+  // Of what it wrote, the part that was thinking, when the engine counts it.
+  const thought = reasoning > 0 ? ` (${reasoning.toLocaleString('en-US')} thinking)` : '';
+  return `${usage.length} model call${usage.length === 1 ? '' : 's'} · read ${prompt.toLocaleString('en-US')} tokens (${cached.toLocaleString('en-US')} cached) in ${duration(prefill)} · wrote ${completion.toLocaleString('en-US')}${thought} in ${duration(decode)}${rate}`;
+}
+
+/** Where a finished turn's time went, and how its drafted tokens fared. */
+export interface Timing {
+  /** Waiting for the model: for a model slot (`claim_ms`) and in the model's own queue (`queue_ms`). */
+  waitMs: number;
+  /** The model at work: reading the prompt (`prefill_ms`) and writing (`decode_ms`). */
+  modelMs: number;
+  /** Commands and tools: every step's `duration_ms`. */
+  toolsMs: number;
+  /** Drafted tokens kept, 0 to 1; null when the model drafted none. */
+  draftsKept: number | null;
+}
+
+export function timing(turn: Turn): Timing {
+  const sum = (field: string) => turn.usage.reduce((total, entry) => total + (typeof entry.data[field] === 'number' ? (entry.data[field] as number) : 0), 0);
+  const steps = turn.blocks.flatMap((block) => (block.kind === 'steps' ? block.steps : []));
+  const toolsMs = steps.reduce((total, step) => total + (typeof step.result?.data.duration_ms === 'number' ? step.result.data.duration_ms : 0), 0);
+  const drafted = sum('draft_total');
+  return {
+    waitMs: Math.round(sum('claim_ms') + sum('queue_ms')),
+    modelMs: Math.round(sum('prefill_ms') + sum('decode_ms')),
+    toolsMs: Math.round(toolsMs),
+    draftsKept: drafted > 0 ? Math.min(1, sum('draft_accepted') / drafted) : null,
+  };
+}
+
+/**
+ * The timing as the per-turn line says it, each part in the theme's apparatus class:
+ * `Waiting for the model 12s · Model 1m 9s · Commands and tools 1m 51s · Drafts kept 62%`.
+ * A part nothing was measured for is left out: a zero would be a claim.
+ */
+export function timingParts(t: Timing): { key: string; cls: string; text: string }[] {
+  const parts: { key: string; cls: string; text: string }[] = [];
+  if (t.waitMs > 0) parts.push({ key: 'wait', cls: 'ap faint', text: `Waiting for the model ${duration(t.waitMs)}` });
+  if (t.modelMs > 0) parts.push({ key: 'model', cls: 'ap origin', text: `Model ${duration(t.modelMs)}` });
+  if (t.toolsMs > 0) parts.push({ key: 'tools', cls: 'ap live', text: `Commands and tools ${duration(t.toolsMs)}` });
+  if (t.draftsKept !== null) parts.push({ key: 'drafts', cls: 'ap', text: `Drafts kept ${Math.round(t.draftsKept * 100)}%` });
+  return parts;
 }

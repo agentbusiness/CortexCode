@@ -36,7 +36,8 @@
         "STATUS",
         "MANAGE",
         "PLAN",
-        "IMPLEMENT"
+        "IMPLEMENT",
+        "MOCKUP"
       ]
     },
     "skills": {
@@ -53,7 +54,8 @@
           "LOOKUP",
           "DO",
           "DELEGATE",
-          "PLAN"
+          "PLAN",
+          "MOCKUP"
         ]
       }
     },

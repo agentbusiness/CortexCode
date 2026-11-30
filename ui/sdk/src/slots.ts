@@ -23,6 +23,11 @@ export const HOST_SLOTS = {
   sidebarActions: 'sidebar.actions@1',
   /** The conversation's composer. Props: none (reads the selection). */
   chatComposer: 'chat.composer@1',
+  /** A journal entry of a kind the conversation does not draw itself: `chat.entry.<kind>@1`
+   * (`chat.entry.mockup@1`: the design plugin, `chat.entry.ui@1`: the agent-ui plugin). The
+   * conversation asks the slot only when a plugin fills it; a kind nobody draws shows nothing.
+   * Props: `{ entry: JournalEntry; sessionId: string }`. */
+  chatEntry: (kind: string) => `chat.entry.${kind}@1`,
   /** Right-pane views: every `pane.<name>@1` plugin is a view, ordered code, terminal, markdown, board, browser, then by name. Props: `{ active: boolean }`. */
   pane: (name: string) => `pane.${name}@1`,
   /** The code view's parts. Props: none (they share `code.*` state). */
@@ -81,4 +86,10 @@ export interface SharedState {
   'card.open': boolean;
   /** The settings window is open, and on which panel. */
   'settings.open': string | null;
+  /** The mockup the Design view shows (its id; null: the project's newest). */
+  'design.mockup': string | null;
+  /** The Design view's mode. */
+  'design.mode': 'look' | 'comment' | 'edit';
+  /** A built page to compare with an approved screen in the Design view (null: the board). */
+  'design.compare': { mockup_id: string; screen_id: string; url: string } | null;
 }

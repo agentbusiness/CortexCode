@@ -93,6 +93,92 @@ pub mod verbs {
     /// Accepted: the new tasks take the place of the tasks still to do. Refused: the run goes on
     /// with the tasks it had (after a task that ended badly: it ends with that task failed).
     pub const REPLAN_ANSWER: &str = "replan.answer";
+    /// `chatflow.ui.answer`: the person's answer to an interface shown in the conversation (a
+    /// `ui` entry: a form the model asked with, or an interface a tool or an agent sent):
+    /// [`super::UiAnswerParams`] -> `{}`. `submit` records `value` as the entry's `answer` and
+    /// sets its state `answered`; `cancel` sets it `closed`. The run that waits for it goes on.
+    pub const UI_ANSWER: &str = "ui.answer";
+    /// `chatflow.ui.call`: a tool call an embedded interface asks for: [`super::UiCallParams`] ->
+    /// [`super::UiCallResult`]. It runs as the session's own tool calls do (the same workspace,
+    /// sandbox and step log) and goes through the same Allow and Deny: in ask mode, and for every
+    /// call the tools mark as always asked, an `approval` entry waits for `chatflow.approve`
+    /// before it runs. The method answers when the call is done or refused.
+    pub const UI_CALL: &str = "ui.call";
+}
+
+/// `chatflow.ui.answer`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct UiAnswerParams {
+    pub session_id: String,
+    /// The `ui_id` of the `ui` entry.
+    pub ui_id: String,
+    /// submit | cancel ([`ui_actions`]).
+    pub action: String,
+    /// What was filled in (`submit`): for a form an object `{<field name>: value}`, a toggle as a
+    /// boolean, a `multi` field as a list of its chosen options.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
+}
+
+/// `chatflow.ui.call`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct UiCallParams {
+    pub session_id: String,
+    /// The `ui_id` of the `ui` entry whose interface asks.
+    pub ui_id: String,
+    /// A model tool's name (`read`, `run`, ...).
+    pub tool: String,
+    /// The tool's arguments, an object.
+    #[serde(default)]
+    pub arguments: Value,
+}
+
+/// What `chatflow.ui.call` answers.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct UiCallResult {
+    /// `{ok, output, display?, attachments?, denied?}`: the tool's result as a model would read
+    /// it (`output`), its structured data, the pictures it answered with, and `denied: true` when
+    /// the person did not allow the call (it was not run).
+    pub result: Value,
+}
+
+/// Actions of [`UiAnswerParams`].
+pub mod ui_actions {
+    pub const SUBMIT: &str = "submit";
+    pub const CANCEL: &str = "cancel";
+}
+
+/// Formats of a `ui` entry ([`kinds::UI`]).
+pub mod ui_formats {
+    /// `payload: {messages: [A2UI message]}`.
+    pub const A2UI: &str = "a2ui";
+    /// `payload: {server, resource_uri, html, csp?, permissions?, tool_name, tool_input, tool_result}`.
+    pub const MCP_APP: &str = "mcp-app";
+    /// `payload: {fields: [{name, label, kind, options?, default?}], submit}`.
+    pub const FORM: &str = "form";
+}
+
+/// States of a `ui` entry.
+pub mod ui_states {
+    /// Shown, waiting for the person.
+    pub const OPEN: &str = "open";
+    /// Submitted: `answer` holds what was filled in.
+    pub const ANSWERED: &str = "answered";
+    /// Cancelled by the person, or left behind by a run that ended.
+    pub const CLOSED: &str = "closed";
+}
+
+/// Kinds of a form's field (`ui` entries of format `form`).
+pub mod form_fields {
+    /// One line of free text.
+    pub const TEXT: &str = "text";
+    /// One of `options`.
+    pub const CHOICE: &str = "choice";
+    /// Any number of `options`.
+    pub const MULTI: &str = "multi";
+    /// Yes or no.
+    pub const TOGGLE: &str = "toggle";
+    pub const ALL: &[&str] = &[TEXT, CHOICE, MULTI, TOGGLE];
 }
 
 /// One task of a plan handed in whole ([`PlanPut`]). `depends_on` holds numbers of earlier tasks
@@ -233,6 +319,10 @@ pub mod attachment_kinds {
 /// The model gets files and folders as paths it reads with its tools. An image goes to it as a
 /// file (path, size, dimensions) unless `model.info` advertises image input
 /// ([`super::model::ModelInfo::accepts_images`]); then also as an image content part.
+///
+/// A tool that answers with a picture (`look`) carries the same type: the `tool_result` entry
+/// gains `attachments: [Attachment]` (kind `image`, the file the browser saved), and a model that
+/// takes images gets them as image parts of the tool message; another model gets the file's path.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Attachment {
     /// image | file | folder ([`attachment_kinds`]).
@@ -396,6 +486,25 @@ pub mod kinds {
     /// A comment on an open plan: `{plan_id, version, task?: n, task_title?, text, state:
     /// open|sent|removed, run_id?}`; sent with `chatflow.plan.revise`.
     pub const PLAN_COMMENT: &str = "plan_comment";
+    /// A mockup the turn wrote or changed, one entry per turn and mockup: `{mockup_id, title,
+    /// screens: [{id, name}], version, status: draft|approved, summary, run_id?}`. `screens` are
+    /// the screens the turn saved; `summary` is one plain sentence. An approval writes one more
+    /// (status `approved`, the approved version).
+    pub const MOCKUP: &str = "mockup";
+    /// An interface shown in the conversation: `{ui_id, format: a2ui|mcp-app|form
+    /// ([`super::ui_formats`]), title, from, payload, state: open|answered|closed
+    /// ([`super::ui_states`]), answer?, call_id?, run_id?}`. `from` names who sent it (`model`, a
+    /// tool, an agent). Answered with `chatflow.ui.answer`; a form the model asked with (`call_id`)
+    /// gives its answer back as that tool call's result.
+    pub const UI: &str = "ui";
+    /// What a run found when it took up after a restart: `{saved: [{call_id, tool, subject}],
+    /// waiting: [{kind: approval|job, subject}], unknown: [{call_id, tool, subject}], run_id}`.
+    /// Written once per resume, when a tool call had no result. `saved`: one item per file an
+    /// interrupted edit had saved (`subject` the file), and one per command that ended meanwhile
+    /// (`subject` its line); `waiting`: approvals not answered and jobs still running; `unknown`:
+    /// calls whose result is lost. The calls' own results carry `interrupted_call: true` and
+    /// `interrupted_state: saved|running|ended|unknown|cancelled` (`exit_code` when it ended).
+    pub const RESUMED: &str = "resumed";
 }
 
 /// Statuses of a spec requirement.
@@ -551,8 +660,11 @@ pub mod topics {
     /// `{ok: false, error, version}` when one was rejected (`version` stays the active one).
     pub const DATA: &str = "chatflow.data";
     /// One finished model call: `{ts_ms, session_id, run_id, stage, priority, prompt_tokens,
-    /// cached_tokens, completion_tokens, prefill_ms, decode_ms, queue_ms, wall_ms, finish_reason}`.
-    /// The agents plugin's concurrency controller reads these live.
+    /// cached_tokens, completion_tokens, prefill_ms, decode_ms, queue_ms, claim_ms,
+    /// reasoning_tokens, draft_accepted, draft_total, wall_ms, finish_reason}`. `claim_ms` is the
+    /// wait for a model slot before the call was sent (`queue_ms` is the model's own queue);
+    /// `draft_accepted` of `draft_total` drafted tokens were kept. The journal's `usage` entry
+    /// carries the same fields. The agents plugin's concurrency controller reads these live.
     pub const USAGE: &str = "chatflow.usage";
     /// An agent's KV was hibernated while it waited on a long tool call: `{session_id, cache_key}`.
     pub const HIBERNATED: &str = "chatflow.hibernated";

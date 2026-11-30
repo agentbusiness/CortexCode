@@ -4,7 +4,8 @@
 use crate::host::Host;
 use cc_protocol::RpcError;
 use cc_protocol::contracts::agents::{CheckResult, VerifyReport};
-use cc_protocol::contracts::memory::{Contract, ContractCheck};
+use crate::screencheck::Who;
+use cc_protocol::contracts::memory::{Contract, ContractCheck, check_kinds};
 use cc_protocol::contracts::now_ms;
 use cc_protocol::contracts::tools::{ArtifactResult, RunResult, methods as tools_methods};
 use regex::Regex;
@@ -130,14 +131,31 @@ pub async fn run_check(
     check: &ContractCheck,
     cancel: &CancellationToken,
 ) -> Result<Ran, RpcError> {
+    run_check_for(host, workspace, check, Who::default(), cancel).await
+}
+
+/// [`run_check`] for a task's session (`who`): a screen check opens the built page where that
+/// session's browser has it and keeps the task's differences from run to run.
+pub async fn run_check_for(
+    host: &Host,
+    workspace: &str,
+    check: &ContractCheck,
+    who: Who<'_>,
+    cancel: &CancellationToken,
+) -> Result<Ran, RpcError> {
     let started = Instant::now();
     match check.kind.as_str() {
+        // The built page against the approved mockup screen: the host compares, per part.
+        check_kinds::SCREEN => {
+            let result = crate::screencheck::run(host, workspace, check, who, cancel).await?;
+            Ok(Ran { full_output: result.output_tail.clone(), result })
+        }
         "command" => {
             // A check proves the work where it is: run in the root, never somewhere it moved to.
             if let Some(why) = refusal(&check.spec, workspace) {
                 let output = format!("[the host did not run this check: {why}]");
                 return Ok(Ran {
-                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: None, output_tail: output.clone(), duration_ms: 0, indeterminate: false, failed_tests: None },
+                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: None, output_tail: output.clone(), duration_ms: 0, indeterminate: false, failed_tests: None, one: None, differences: Vec::new(), pictures: Vec::new() },
                     full_output: output,
                 });
             }
@@ -156,7 +174,7 @@ pub async fn run_check(
             if !ok && missing_tool(&command, run.exit_code, &run.output) {
                 let output = format!("[this check cannot run here: {}; the work is not judged by it]", missing_tool_cause(&command, &run.output));
                 return Ok(Ran {
-                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: run.exit_code, output_tail: output.clone(), duration_ms: started.elapsed().as_millis() as u64, indeterminate: true, failed_tests: None },
+                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: run.exit_code, output_tail: output.clone(), duration_ms: started.elapsed().as_millis() as u64, indeterminate: true, failed_tests: None, one: None, differences: Vec::new(), pictures: Vec::new() },
                     full_output: output,
                 });
             }
@@ -167,7 +185,7 @@ pub async fn run_check(
             if !ok && let Some(line) = sandbox_refused(&run.output) {
                 let output = format!("[this check cannot run here: the sandbox stopped it ({line}); the work is not judged by it]");
                 return Ok(Ran {
-                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: run.exit_code, output_tail: output.clone(), duration_ms: started.elapsed().as_millis() as u64, indeterminate: true, failed_tests: None },
+                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: run.exit_code, output_tail: output.clone(), duration_ms: started.elapsed().as_millis() as u64, indeterminate: true, failed_tests: None, one: None, differences: Vec::new(), pictures: Vec::new() },
                     full_output: output,
                 });
             }
@@ -181,7 +199,7 @@ pub async fn run_check(
                     presented(host, &run.output).await
                 );
                 return Ok(Ran {
-                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: run.exit_code, output_tail: output.clone(), duration_ms: started.elapsed().as_millis() as u64, indeterminate: true, failed_tests: None },
+                    result: CheckResult { name: check.name.clone(), ok: false, exit_code: run.exit_code, output_tail: output.clone(), duration_ms: started.elapsed().as_millis() as u64, indeterminate: true, failed_tests: None, one: None, differences: Vec::new(), pictures: Vec::new() },
                     full_output: output,
                 });
             }
@@ -205,6 +223,9 @@ pub async fn run_check(
                     duration_ms: started.elapsed().as_millis() as u64,
                     indeterminate: false,
                     failed_tests: if ok { None } else { failed_tests(&run) },
+                    one: None,
+                    differences: Vec::new(),
+                    pictures: Vec::new(),
                 },
                 full_output: output,
             })
@@ -214,7 +235,7 @@ pub async fn run_check(
         kind => {
             let output = format!("[indeterminate: a {kind} check is not machine-verifiable: {}]", check.spec);
             Ok(Ran {
-                result: CheckResult { name: check.name.clone(), ok: false, exit_code: None, output_tail: output.clone(), duration_ms: 0, indeterminate: true, failed_tests: None },
+                result: CheckResult { name: check.name.clone(), ok: false, exit_code: None, output_tail: output.clone(), duration_ms: 0, indeterminate: true, failed_tests: None, one: None, differences: Vec::new(), pictures: Vec::new() },
                 full_output: output,
             })
         }
@@ -257,18 +278,22 @@ fn missing_tool_cause(command: &str, output: &str) -> String {
     }
 }
 
-/// Run every check of a contract (sequentially: checks may share build artifacts).
+/// Run every check of a contract (sequentially: checks may share build artifacts). `session_id`
+/// is the session that does the task's work (empty when none): a screen check looks for the built
+/// page among its browser tabs.
 pub async fn verify(
     host: &Host,
     task_id: &str,
+    session_id: &str,
     workspace: &str,
     contract: &Contract,
     cancel: &CancellationToken,
 ) -> Result<(VerifyReport, Vec<String>), RpcError> {
+    let who = Who { task_id, session_id };
     let mut checks = Vec::new();
     let mut outputs = Vec::new();
     for check in &contract.checks {
-        let ran = run_check(host, workspace, check, cancel).await?;
+        let ran = run_check_for(host, workspace, check, who, cancel).await?;
         outputs.push(ran.full_output);
         checks.push(ran.result);
     }
@@ -284,7 +309,13 @@ pub fn describe_failures(report: &VerifyReport, outputs: &[String]) -> String {
         if check.ok {
             continue;
         }
-        let spec = report.contract.checks.iter().find(|spec| spec.name == check.name).map(|spec| spec.spec.as_str()).unwrap_or("");
+        let spec = report.contract.checks.iter().find(|spec| spec.name == check.name);
+        // A screen check is no command: its differences are the whole of it.
+        if spec.is_some_and(|spec| spec.kind == check_kinds::SCREEN) {
+            text.push_str(&format!("\n{}\n", output.trim_end()));
+            continue;
+        }
+        let spec = spec.map(|spec| spec.spec.as_str()).unwrap_or("");
         let exit = check.exit_code.map(|code| code.to_string()).unwrap_or_else(|| "none".into());
         text.push_str(&format!("\n$ {spec}\n(exit {exit})\n{}\n", output.trim_end()));
     }

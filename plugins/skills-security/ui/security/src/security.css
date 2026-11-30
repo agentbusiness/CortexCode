@@ -74,3 +74,11 @@
 #cc .cx-security-ask input{flex:1;min-width:0;}
 #cc .cx-security-affected{display:flex;flex-direction:column;gap:4px;}
 #cc .cx-security-group{padding:6px 0;}
+
+/* the same mistake elsewhere: the places compared with a fixed finding, found first; one rule on the left, as an open finding */
+#cc .cx-security-same{border-left:1px solid var(--rubric);margin:10px 0 14px 16px;padding:2px 0 4px 12px;display:flex;flex-direction:column;gap:6px;max-width:72ch;}
+#cc .cx-security-open .cx-security-same{margin-left:0;}
+#cc .cx-security-same .cx-security-history li{align-items:center;}
+#cc .cx-security-same .cx-security-history[data-verdict="ruled_out"] .cx-file-link,
+#cc .cx-security-same .cx-security-history[data-verdict="unknown"] .cx-file-link{color:var(--ink-2);}
+#cc .cx-security-same .inline-error{margin-left:0;}

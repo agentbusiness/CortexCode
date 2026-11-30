@@ -22,6 +22,7 @@ pub mod llm;
 pub mod plan;
 pub mod scheduler;
 pub mod schemas;
+pub mod screencheck;
 
 /// Start a plugin process: logging to stderr (the frame captures it), then serve until shutdown.
 pub fn serve<P: cc_protocol::Plugin>(hello: cc_protocol::contracts::lifecycle::Hello, plugin: P) -> std::process::ExitCode {

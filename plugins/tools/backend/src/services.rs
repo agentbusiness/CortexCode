@@ -15,7 +15,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The tools CortexCode has itself; a service of the same name is left out.
-const BUILT_IN: &[&str] = &["read", "edit", "run", "terminal"];
+const BUILT_IN: &[&str] = &["read", "edit", "run", "terminal", "mockup", "look", "form"];
 /// How long the list of services is reused.
 const FRESH: Duration = Duration::from_secs(30);
 
@@ -75,6 +75,7 @@ pub async fn execute(core: &crate::core::Core, host: &dyn Host, context: &ExecCo
         needs_approval: false,
         duration_ms: started.elapsed().as_millis() as u64,
         error_kind: Some(kind.into()),
+        attachments: Vec::new(),
     };
     let Some(method) = svc::method_of(share, action) else {
         let actions: Vec<String> = share.methods.iter().map(|m| svc::action_of(&share.service, &m.method)).collect();
@@ -108,6 +109,7 @@ pub async fn execute(core: &crate::core::Core, host: &dyn Host, context: &ExecCo
                 needs_approval: refused,
                 duration_ms: started.elapsed().as_millis() as u64,
                 error_kind: refused.then(|| "needs_approval".to_owned()),
+                attachments: Vec::new(),
             }
         }
         Err(error) => fail("service_error", format!("{method}: {}", error.message)),

@@ -85,7 +85,7 @@ Every prompt, stage message, tool result, skill and flow decision is written wit
   copy or a cache.
 - The one exception is the chat flow history: session journals (`<home>/journal/<id>.jsonl`).
 - Bytes are not records and never go into the graph: model weights, packages and their install
-  folders, content blobs, artifacts, attachments, git objects, workspace clones, logs (prompt
+  folders, content blobs, artifacts, mockup screens (`<home>/designs/`), attachments, git objects, workspace clones, logs (prompt
   dumps under `CORTEX_DUMP_PROMPTS` included), a shell's sourced state (`cwd`, `env`, functions,
   aliases: script text, and `env` may hold secrets), the agent browser's Chromium profile. They
   stay files; the graph holds their metadata and links (an `Artifact` node names its file).

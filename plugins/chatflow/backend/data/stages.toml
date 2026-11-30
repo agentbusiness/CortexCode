@@ -10,7 +10,7 @@ label = "chatflow-data 1"
 
 # Stage rules in each role's byte-stable system prompt, in order: only what that role's calls need.
 # A stage outside its role's list carries its rules in its own trailing stage message: the one-shot
-# grammar stages (ROUTE, DECIDE, CHECKS, PLAN, PLAN_EDIT, REVIEW, ACCEPT) run once per occurrence, so
+# grammar stages (ROUTE, DECIDE, CHECKS, PLAN, PLAN_EDIT, REVIEW, ACCEPT, MOCKUP) run once per occurrence, so
 # their rules cost about 100-300 uncached prefill tokens there instead of context on every call.
 [protocol]
 # Chat sessions: the stages whose calls repeat within a turn (the work loop's steps, a question's
@@ -280,6 +280,22 @@ sampling = "auto"
 # Questions (the router's LOOKUP and ANSWER): the model explores with its tools and answers.
 [stage.ASK]
 rules = "ask"
+effort = "decided"
+sampling = "auto"
+
+# A request to see an interface before it is built (route MOCKUP): which mockup, its title, the
+# screens to draw and, when the user asked for several ways, the options. The host then starts the
+# mockup (the design plugin) and lists the project's style and part names; DRAW draws it.
+[stage.MOCKUP]
+rules = "mockup"
+schema = "schemas/mockup.json"
+effort = "none"
+sampling = "decision"
+
+# The mockup's screens: one `mockup` call each, looked at with `look`. The host writes the
+# conversation's mockup entry from the calls that saved a screen.
+[stage.DRAW]
+rules = "draw"
 effort = "decided"
 sampling = "auto"
 

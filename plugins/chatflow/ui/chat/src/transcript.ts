@@ -38,9 +38,12 @@ export function str(value: Json | undefined): string {
  * differ). A command fails when its tests failed, it was not found (exit 127), the sandbox stopped
  * it, it timed out or a signal ended it (no exit code, or above 128). Any other result that is not
  * ok (a refused or failed call) is a failure. Only the label changes; the model's output does not.
+ * A call the app's restart or the person cut off (`interrupted_call`) is its own state, never a
+ * failure: see `interruption`.
  */
 export function isFailure(data: Record<string, Json>): boolean {
   if (data.ok !== false) return false;
+  if (data.interrupted_call === true) return false;
   const display = data.display;
   if (!display || typeof display !== 'object' || Array.isArray(display) || !('exit_code' in display)) return true;
   const kind = str(data.error_kind);
@@ -52,6 +55,35 @@ export function isFailure(data: Record<string, Json>): boolean {
   if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox) && sandbox.eperm === true) return true;
   if (tests && typeof tests === 'object' && !Array.isArray(tests) && typeof tests.failed === 'number' && tests.failed > 0) return true;
   return typeof exit !== 'number' || exit === 127 || exit > 128;
+}
+
+/**
+ * What became of a call that was cut off before its result came (`interrupted_call`): `saved` (its
+ * change is in the step log), `running` (the job it started still runs), `ended` (the job ended;
+ * `exit` is its code), `cancelled` (the person stopped it) or `lost` (nothing is known of it).
+ * `label` is the row's word for it. Null for every other result.
+ */
+export interface Interruption {
+  state: 'saved' | 'running' | 'ended' | 'cancelled' | 'lost';
+  exit: number | null;
+  label: string;
+}
+
+export function interruption(data: Record<string, Json> | undefined): Interruption | null {
+  if (!data || data.interrupted_call !== true) return null;
+  const exit = typeof data.exit_code === 'number' ? data.exit_code : null;
+  switch (str(data.interrupted_state)) {
+    case 'saved':
+      return { state: 'saved', exit: null, label: 'saved' };
+    case 'running':
+      return { state: 'running', exit: null, label: 'still running' };
+    case 'ended':
+      return { state: 'ended', exit, label: exit === null ? 'ended' : `ended (exit ${exit})` };
+    case 'cancelled':
+      return { state: 'cancelled', exit: null, label: 'stopped' };
+    default:
+      return { state: 'lost', exit: null, label: 'result lost' };
+  }
 }
 
 /** The exit code of a command that ended without failing (`exit 1` for `grep` with no match), else null. */

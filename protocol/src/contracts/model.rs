@@ -195,7 +195,9 @@ pub struct ChatMessage {
     pub name: Option<String>,
     /// The message as content parts (text and images), sent only to a model whose `model.info`
     /// advertises image input ([`ModelInfo::accepts_images`]). When present it takes precedence
-    /// over `content`, which stays the plain text, so text-only consumers keep working.
+    /// over `content`, which stays the plain text, so text-only consumers keep working. A `user`
+    /// message carries the pictures the person attached; a `tool` message the pictures its tool
+    /// answered with (a look at a page), images first, then the result's text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<ContentPart>,
     /// This last assistant message was cut off: the model goes on writing it in place, instead of

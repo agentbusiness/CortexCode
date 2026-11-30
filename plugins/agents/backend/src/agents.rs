@@ -1359,7 +1359,7 @@ impl Agents {
         // The agent's work is in the project's tree as it happens; done means the task's frozen
         // contract passes there now.
         frozen_intact(task)?;
-        let (report, outputs) = contract::verify(host, &task.id, &project.root, &task.contract, &CancellationToken::new()).await?;
+        let (report, outputs) = contract::verify(host, &task.id, &session_id, &project.root, &task.contract, &CancellationToken::new()).await?;
         record_verification(host, task, &report, &[&session_id]).await;
         let verdict = contract::Verdict::of(&report);
         let parent = host.session_get(&session_id).await.ok().and_then(|session| session.parent);
@@ -1584,16 +1584,20 @@ impl Agents {
             Some(cancel) => Host::with_cancel(host.ctx().clone(), cancel),
             None => host,
         };
+        // The agent that works the task: its workspace is where the checks run, and its session's
+        // browser tabs are where a screen check finds the built page.
+        let worker = match &task.assignee {
+            Some(name) => agent(&host, &project.id, name).await.ok(),
+            None => None,
+        };
         let workspace = match params.workspace.clone() {
             Some(workspace) => workspace,
-            None => match &task.assignee {
-                Some(name) => agent(&host, &project.id, name).await.ok().and_then(|agent| agent.workspace).unwrap_or_else(|| project.root.clone()),
-                None => project.root.clone(),
-            },
+            None => worker.as_ref().and_then(|agent| agent.workspace.clone()).unwrap_or_else(|| project.root.clone()),
         };
+        let working_session = worker.as_ref().and_then(|agent| agent.session_id.clone()).or_else(|| task.session_id.clone()).unwrap_or_default();
         frozen_intact(&task)?;
         update_task(&host, json!({"id": task.id, "status": "verifying"})).await?;
-        let (report, _) = contract::verify(&host, &task.id, &workspace, &task.contract, &CancellationToken::new()).await?;
+        let (report, _) = contract::verify(&host, &task.id, &working_session, &workspace, &task.contract, &CancellationToken::new()).await?;
         let sessions: Vec<&str> = task.session_id.iter().map(String::as_str).collect();
         record_verification(&host, &task, &report, &sessions).await;
         // Verified in the project root: done. Verified in an agent's workspace: waiting for the

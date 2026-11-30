@@ -13,14 +13,25 @@
 //! - **Notifications.** An alert that is urgent (malicious, a campaign indicator, a live credential,
 //!   exploited, critical) is told at once; the other alerts wait for one daily digest. Nothing
 //!   quiet or muted is ever told.
+//! - **The same mistake elsewhere** (siblings). A finding fixed in a session queues one search,
+//!   beside the investigations and never with one: the sentinel runs one session at a time. The
+//!   host gathers the session's real change (`tools.timeline`, `tools.timeline.diff`) and the
+//!   places to compare (`siblings.rs`), with no model step; then one session per fixed finding
+//!   judges one place per turn from `data/triage/siblings.md` and answers with a command
+//!   (`skills-security.variant.verdict`). Each place is recorded as a variant of the fixed finding;
+//!   a place whose turn ends without a verdict is recorded as not decidable. A variant never
+//!   starts a search, and a finding is searched once.
 
+use crate::siblings::{self, Job};
 use crate::store::{self, Saved};
 use crate::triage::{self, Cards, Judgment};
+use cc_protocol::contracts::frame::{Session, SessionDeleted, SessionStatus, topics as frame_topics};
 use cc_protocol::contracts::memory::{SecurityFinding, SecurityTriage, topics as memory_topics};
 use cc_protocol::contracts::notify::{Notification, kinds, methods as notify_methods};
 use cc_protocol::contracts::security::{
     AffectedHit, AffectedParams, AffectedResult, FeedState, Fleet, FleetGroup, FleetProject, InvestigateParams, InvestigateResult, JudgeParams, JudgeResult, JudgeVerdict, MuteAddParams,
-    MuteListResult, MuteRemoveParams, MuteRule, SentinelStatus, SweepParams, SweepProgress, SweepRecord, SweepStarted, TriageParams, TriageResult, methods, topics,
+    MuteListResult, MuteRemoveParams, MuteRule, SentinelStatus, SweepParams, SweepProgress, SweepRecord, SweepStarted, TriageParams, TriageResult, VariantVerdictParams, VariantVerdictResult, methods, topics,
+    variant,
 };
 use cc_protocol::contracts::now_ms;
 use cc_protocol::{Ctx, PluginEnv, RpcError, codes, parse_params, to_value};
@@ -42,6 +53,8 @@ const OLD_WATCH_TITLE: &str = "Security: dependency watch";
 #[derive(Debug, Clone)]
 struct Settings {
     investigate: bool,
+    /// After a fix, the other places with the same mistake are searched by a session.
+    variants: bool,
     validate: bool,
     delta_ms: u64,
     full_ms: u64,
@@ -51,7 +64,7 @@ struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { investigate: true, validate: false, delta_ms: 15 * MINUTE_MS, full_ms: DAY_MS, notify: "alerts".into() }
+        Self { investigate: true, variants: true, validate: false, delta_ms: 15 * MINUTE_MS, full_ms: DAY_MS, notify: "alerts".into() }
     }
 }
 
@@ -67,6 +80,19 @@ struct Active {
     finding_id: String,
 }
 
+/// What became of a fixed finding taken from the search queue.
+enum Start {
+    /// Its session runs.
+    Started,
+    /// Nothing to search, or nothing left to do for it.
+    Skipped,
+    /// Something it needs is away or still at work: it goes back into the queue.
+    Later,
+}
+
+/// The command a judging session records its verdict with, for the next step of a refusal.
+const SIBLING_COMMAND: &str = "python3 \"$CORTEX_HOME/live/plugins/skills-security/data/scripts/secaudit.py\" sibling";
+
 #[derive(Default)]
 struct State {
     saved: Saved,
@@ -81,6 +107,14 @@ struct State {
     judging: u32,
     queue: VecDeque<(String, String)>,
     active: Option<Active>,
+    /// Fixed findings (project, id) whose other places with the same mistake wait to be searched.
+    siblings_queue: VecDeque<(String, String)>,
+    /// The search running: its session judges one place per turn.
+    siblings: Option<Job>,
+    /// A judging session (its id) whose next turn could not start, and why.
+    siblings_failed: Option<(String, String)>,
+    /// The fixes of the last day not searched yet were queued after this start.
+    siblings_recovered: bool,
     machine: Vec<String>,
 }
 
@@ -92,6 +126,8 @@ pub struct Sentinel {
     started: AtomicBool,
     stopped: AtomicBool,
     judging: AtomicBool,
+    /// The end of a judging turn is being handled (one at a time).
+    stepping: AtomicBool,
 }
 
 fn lock(state: &Mutex<State>) -> std::sync::MutexGuard<'_, State> {
@@ -108,6 +144,7 @@ impl Sentinel {
             started: AtomicBool::new(false),
             stopped: AtomicBool::new(false),
             judging: AtomicBool::new(false),
+            stepping: AtomicBool::new(false),
         })
     }
 
@@ -158,9 +195,32 @@ impl Sentinel {
     }
 
     pub async fn event(self: &Arc<Self>, topic: &str, data: Value) {
+        // A session's own moves wake the loop only when a search waits for them.
+        if topic == frame_topics::SESSION_CHANGED {
+            if let Ok(session) = serde_json::from_value::<Session>(data) {
+                self.session_moved(&session.id, session.status, session.updated_ms).await;
+            }
+            return;
+        }
+        if topic == frame_topics::SESSION_DELETED {
+            if let Ok(gone) = serde_json::from_value::<SessionDeleted>(data) {
+                self.session_moved(&gone.session_id, SessionStatus::Cancelled, now_ms()).await;
+            }
+            return;
+        }
         if topic == memory_topics::SECURITY_CHANGED {
             if let Some(project) = data.get("project_id").and_then(Value::as_str) {
-                lock(&self.state).dirty.insert(project.to_owned());
+                let mut state = lock(&self.state);
+                state.dirty.insert(project.to_owned());
+                // A finding was fixed: its other places are searched (the loop checks that it was
+                // fixed in a session, is not a variant itself and was not searched before).
+                let fixed = data.get("status").and_then(Value::as_str) == Some("fixed");
+                if let (true, true, Some(id)) = (fixed, state.settings.variants, data.get("id").and_then(Value::as_str)) {
+                    let entry = (project.to_owned(), id.to_owned());
+                    if !state.siblings_queue.contains(&entry) {
+                        state.siblings_queue.push_back(entry);
+                    }
+                }
             }
         }
         self.wake.notify_one();
@@ -182,6 +242,7 @@ impl Sentinel {
             }
             self.judge_dirty().await;
             self.advance_investigations().await;
+            self.advance_siblings().await;
             self.digest().await;
             let wait = self.until_next(now_ms());
             tokio::select! {
@@ -210,6 +271,9 @@ impl Sentinel {
         let mut settings = Settings::default();
         if let Some(value) = section.get("investigate").and_then(Value::as_bool) {
             settings.investigate = value;
+        }
+        if let Some(value) = section.get("variants").and_then(Value::as_bool) {
+            settings.variants = value;
         }
         if let Some(value) = section.get("validate_secrets").and_then(Value::as_bool) {
             settings.validate = value;
@@ -708,7 +772,12 @@ impl Sentinel {
                 _ => lock(&self.state).active = None,
             }
         }
-        if !lock(&self.state).settings.investigate {
+        // One session of the sentinel at a time: an investigation starts after a running search.
+        let held = {
+            let state = lock(&self.state);
+            !state.settings.investigate || state.siblings.is_some()
+        };
+        if held {
             return;
         }
         if lock(&self.state).queue.is_empty() {
@@ -785,6 +854,360 @@ impl Sentinel {
         Ok(())
     }
 
+    // ---- the same mistake elsewhere ---------------------------------------------------------------
+
+    fn siblings_template(&self) -> Result<String, RpcError> {
+        self.triage_dir().ok().and_then(|dir| Cards { dir: &dir }.siblings()).ok_or_else(|| RpcError::internal("the brief of the search for the same mistake (data/triage/siblings.md) is missing"))
+    }
+
+    /// Move the search on: close a session that could not go on, read where a running one stands
+    /// (an event may have been missed), else start the next fixed finding's search when no
+    /// investigation runs.
+    async fn advance_siblings(self: &Arc<Self>) {
+        let Ok(ctx) = self.ctx().cloned() else { return };
+        let failed = lock(&self.state).siblings_failed.take();
+        if let Some((session_id, reason)) = failed {
+            // Another step's end is being handled right now: this one is taken up on the next pass.
+            if !self.step_ended(&session_id, now_ms(), Some(reason.as_str())).await {
+                lock(&self.state).siblings_failed = Some((session_id, reason));
+            }
+        }
+        let running = lock(&self.state).siblings.as_ref().map(|job| job.session_id.clone());
+        if let Some(session_id) = running {
+            match store::get::<Session>(&ctx, "frame.session.get", json!({"id": session_id})).await {
+                Ok(session) => self.session_moved(&session.id, session.status, session.updated_ms).await,
+                Err(error) if siblings::transient(&error) => {}
+                Err(_) => {
+                    self.step_ended(&session_id, now_ms(), Some("the judging session is gone, so this place was not judged")).await;
+                }
+            }
+            return;
+        }
+        let (enabled, investigating, recovered) = {
+            let mut state = lock(&self.state);
+            (state.settings.variants, state.active.is_some(), std::mem::replace(&mut state.siblings_recovered, true))
+        };
+        if !enabled {
+            // Switched off: nothing waits, and a later switch-on starts with the fixes made then.
+            lock(&self.state).siblings_queue.clear();
+            return;
+        }
+        if !recovered {
+            self.recover_siblings(&ctx).await;
+        }
+        if investigating {
+            return;
+        }
+        let waiting = lock(&self.state).siblings_queue.len();
+        for _ in 0..waiting {
+            let Some((project_id, id)) = lock(&self.state).siblings_queue.pop_front() else { return };
+            match self.start_siblings(&ctx, &project_id, &id).await {
+                Start::Started => return,
+                Start::Skipped => {}
+                Start::Later => lock(&self.state).siblings_queue.push_back((project_id, id)),
+            }
+        }
+    }
+
+    /// After a restart: the fixes of the last day whose other places were not searched yet.
+    async fn recover_siblings(&self, ctx: &Ctx) {
+        let Ok(projects) = store::projects(ctx).await else {
+            lock(&self.state).siblings_recovered = false;
+            return;
+        };
+        let now = now_ms();
+        for project in projects {
+            let Ok(fixed) = store::findings(ctx, &project.project_id, &["fixed"], None).await else { continue };
+            let mut state = lock(&self.state);
+            for finding in fixed.into_iter().filter(|f| siblings::searchable(f) && now.saturating_sub(f.status_ms) < DAY_MS) {
+                let entry = (project.project_id.clone(), finding.id);
+                if !state.siblings_queue.contains(&entry) {
+                    state.siblings_queue.push_back(entry);
+                }
+            }
+        }
+    }
+
+    /// What cannot be searched is said once on the fixed finding, so it is not tried again.
+    async fn not_searched(&self, ctx: &Ctx, project_id: &str, fixed: &SecurityFinding, why: &str) {
+        let note = format!("not searched for the same mistake elsewhere: {why}");
+        if let Err(error) = store::searched(ctx, project_id, fixed, &note, None).await {
+            tracing::debug!(error = %error.message, id = %fixed.id, "security sentinel: a fixed finding was not marked");
+        }
+    }
+
+    /// Gather a fixed finding's change and the places to compare, with no model step, and open the
+    /// session that judges them.
+    async fn start_siblings(self: &Arc<Self>, ctx: &Ctx, project_id: &str, id: &str) -> Start {
+        let fixed = match store::finding(ctx, project_id, id).await {
+            Ok(finding) => finding,
+            Err(error) if siblings::transient(&error) => return Start::Later,
+            Err(_) => return Start::Skipped,
+        };
+        if !siblings::searchable(&fixed) {
+            return Start::Skipped;
+        }
+        let Ok(template) = self.siblings_template() else {
+            tracing::warn!("security sentinel: data/triage/siblings.md is missing, so the same mistake is not searched elsewhere");
+            return Start::Skipped;
+        };
+        let fixer = fixed.session_id.clone().unwrap_or_default();
+        let session = match store::get::<Session>(ctx, "frame.session.get", json!({"id": fixer})).await {
+            Ok(session) => session,
+            Err(error) if siblings::transient(&error) => return Start::Later,
+            Err(_) => {
+                self.not_searched(ctx, project_id, &fixed, "the fixing session is gone, and the steps of its change with it").await;
+                return Start::Skipped;
+            }
+        };
+        // The fixing session still works: its change is whole once its turn has ended.
+        if session.status == SessionStatus::Running {
+            return Start::Later;
+        }
+        let root = match store::projects(ctx).await {
+            Ok(projects) => projects.into_iter().find(|project| project.project_id == project_id).map(|project| PathBuf::from(project.root)),
+            Err(error) if siblings::transient(&error) => return Start::Later,
+            Err(_) => None,
+        };
+        let Some(root) = root else { return Start::Skipped };
+        let change = match siblings::change_of(ctx, &session.workspace, &fixer, fixed.sink_path.as_deref().unwrap_or_default()).await {
+            Ok(Some(change)) => change,
+            Ok(None) => {
+                self.not_searched(ctx, project_id, &fixed, "the fixing session's change is not in the step log").await;
+                return Start::Skipped;
+            }
+            Err(error) if siblings::transient(&error) => return Start::Later,
+            Err(error) => {
+                self.not_searched(ctx, project_id, &fixed, &format!("the step log could not be read ({})", error.message)).await;
+                return Start::Skipped;
+            }
+        };
+        let known = match store::findings(ctx, project_id, &siblings::EVERY_STATUS, None).await {
+            Ok(known) => known,
+            Err(error) if siblings::transient(&error) => return Start::Later,
+            Err(_) => return Start::Skipped,
+        };
+        // Only "away for now" fails the gathering; a search that finds nothing is an empty list.
+        let Ok(candidates) = siblings::candidates(ctx, project_id, &fixed, &known).await else { return Start::Later };
+        if candidates.is_empty() {
+            let steps = Some((change.first_step, change.last_step));
+            if let Err(error) = store::searched(ctx, project_id, &fixed, "searched for the same mistake elsewhere: no other place resembles the fixed one", steps).await {
+                tracing::debug!(error = %error.message, id = %fixed.id, "security sentinel: a fixed finding was not marked");
+            }
+            return Start::Skipped;
+        }
+        let title: String = format!("Same mistake: {}", fixed.title).chars().take(80).collect();
+        let created = match ctx.call("frame.session.create", json!({"project_id": project_id, "kind": "chat", "title": title})).await {
+            Ok(created) => created,
+            Err(error) if siblings::transient(&error) => return Start::Later,
+            Err(error) => {
+                tracing::warn!(error = %error.message, id = %fixed.id, "security sentinel: the session of a search did not open");
+                return Start::Skipped;
+            }
+        };
+        let Some(session_id) = created.get("id").and_then(Value::as_str).map(str::to_owned) else { return Start::Skipped };
+        let flow = created.get("flow").and_then(Value::as_str).filter(|f| !f.is_empty()).unwrap_or("coding").to_owned();
+        let job = Job { project_id: project_id.to_owned(), root, fixed, change, candidates, session_id, flow, at: 0, answered: false, started: false, step_ms: now_ms(), found: 0, ruled_out: 0, unknown: 0 };
+        lock(&self.state).siblings = Some(job);
+        self.feed(ctx, &template);
+        ctx.publish(topics::CHANGED, json!({}));
+        Start::Started
+    }
+
+    /// Send the place the search is at to its session as one turn: the fix and that one place.
+    /// The turn runs on its own; its verdict comes through `variant_verdict`, its end through the
+    /// session's status.
+    fn feed(self: &Arc<Self>, ctx: &Ctx, template: &str) {
+        let job = {
+            let mut state = lock(&self.state);
+            let Some(job) = state.siblings.as_mut() else { return };
+            job.step_ms = now_ms();
+            job.started = false;
+            job.clone()
+        };
+        let Some(text) = siblings::brief(template, &job) else { return };
+        let (ctx, sentinel, session_id, flow) = (ctx.clone(), self.clone(), job.session_id, job.flow);
+        tokio::spawn(async move {
+            match ctx.call(&format!("chatflow-{flow}.turn"), json!({"session_id": session_id, "text": text, "mode": "auto"})).await {
+                // The flow set the session running before it answered: from here on a status that
+                // says "ended" is this turn's end, not the turn's before it.
+                Ok(_) => {
+                    if let Some(job) = lock(&sentinel.state).siblings.as_mut().filter(|job| job.session_id == session_id) {
+                        job.started = true;
+                    }
+                }
+                Err(error) => {
+                    tracing::warn!(error = %error.message, "security sentinel: a judging turn did not start");
+                    // The loop closes the search with what was judged.
+                    lock(&sentinel.state).siblings_failed = Some((session_id, format!("the judging session could not go on ({}), so this place was not judged", error.message)));
+                    sentinel.wake.notify_one();
+                }
+            }
+        });
+    }
+
+    /// A session changed. The search's own session ending its turn ends a step; any session ending
+    /// may be the fixing session a queued search waits for.
+    async fn session_moved(self: &Arc<Self>, session_id: &str, status: SessionStatus, updated_ms: u64) {
+        let (ours, waiting) = {
+            let state = lock(&self.state);
+            (state.siblings.as_ref().is_some_and(|job| job.session_id == session_id), !state.siblings_queue.is_empty())
+        };
+        if ours {
+            let stopped = match status {
+                SessionStatus::Idle | SessionStatus::Running => return,
+                // The turn ended, with or without its verdict (a turn that ended blocked had none).
+                SessionStatus::Done | SessionStatus::Waiting => None,
+                SessionStatus::Failed => Some("the judging session failed before this place was judged"),
+                SessionStatus::Cancelled => Some("the search was stopped before this place was judged"),
+            };
+            self.step_ended(session_id, updated_ms, stopped).await;
+        } else if waiting && matches!(status, SessionStatus::Done | SessionStatus::Failed | SessionStatus::Cancelled | SessionStatus::Waiting) {
+            self.wake.notify_one();
+        }
+    }
+
+    /// A judging turn ended at `updated_ms`. The place it had without a verdict is recorded as not
+    /// decidable; `stopped` (why the session cannot go on) records every place left the same way.
+    /// Then the next place is sent, or the search is closed. False when another end is being
+    /// handled now (one at a time), so nothing was done.
+    async fn step_ended(self: &Arc<Self>, session_id: &str, updated_ms: u64, stopped: Option<&str>) -> bool {
+        let Ok(ctx) = self.ctx().cloned() else { return false };
+        if self.stepping.swap(true, Ordering::SeqCst) {
+            return false;
+        }
+        let more = self.close_step(&ctx, session_id, updated_ms, stopped).await;
+        match more {
+            Some(true) => match self.siblings_template() {
+                Ok(template) => self.feed(&ctx, &template),
+                Err(error) => {
+                    lock(&self.state).siblings_failed = Some((session_id.to_owned(), format!("{}, so this place was not judged", error.message)));
+                    self.wake.notify_one();
+                }
+            },
+            Some(false) => self.finish_siblings(&ctx).await,
+            None => {}
+        }
+        self.stepping.store(false, Ordering::SeqCst);
+        // A step that moved the search: the loop looks again (a failure kept for the next pass,
+        // the next search to start). An older turn's end moved nothing and wakes nothing.
+        if more.is_some() {
+            self.wake.notify_one();
+        }
+        true
+    }
+
+    /// Close the step the search is at; whether a place is left (None: not this search's step, or
+    /// an older turn's end).
+    async fn close_step(&self, ctx: &Ctx, session_id: &str, updated_ms: u64, stopped: Option<&str>) -> Option<bool> {
+        let (project_id, fixed, open, to) = {
+            let state = lock(&self.state);
+            let job = state.siblings.as_ref()?;
+            // An end seen before this step's turn began (or before it was running) is an older turn's.
+            if job.session_id != session_id || updated_ms < job.step_ms || (stopped.is_none() && !job.started) {
+                return None;
+            }
+            let from = if job.answered { job.at + 1 } else { job.at };
+            let to = if stopped.is_some() { job.candidates.len() } else { (job.at + 1).min(job.candidates.len()) };
+            (job.project_id.clone(), job.fixed.clone(), job.candidates.iter().take(to).skip(from).cloned().collect::<Vec<_>>(), to)
+        };
+        let reason = stopped.unwrap_or("the judging step ended without a verdict");
+        let mut unknown = 0;
+        for candidate in &open {
+            let Ok(record) = serde_json::to_value(siblings::record(&fixed, candidate, variant::UNKNOWN, reason, None)) else { continue };
+            match store::put_findings(ctx, &project_id, &[record]).await {
+                Ok(_) => unknown += 1,
+                Err(error) => tracing::warn!(error = %error.message, place = %candidate.place(), "security sentinel: a place of a search was not recorded"),
+            }
+        }
+        let mut state = lock(&self.state);
+        let job = state.siblings.as_mut().filter(|job| job.session_id == session_id)?;
+        job.unknown += unknown;
+        job.at = to;
+        job.answered = false;
+        Some(job.at < job.candidates.len())
+    }
+
+    /// Every place has its record: say on the fixed finding that it was searched and what came of
+    /// it. The found places are open findings now; the filter judges them like any other.
+    async fn finish_siblings(&self, ctx: &Ctx) {
+        let Some(job) = lock(&self.state).siblings.take() else { return };
+        let steps = Some((job.change.first_step, job.change.last_step));
+        if let Err(error) = store::searched(ctx, &job.project_id, &job.fixed, &job.summary(), steps).await {
+            tracing::warn!(error = %error.message, id = %job.fixed.id, "security sentinel: a finished search was not marked on its finding");
+        }
+        lock(&self.state).dirty.insert(job.project_id.clone());
+        ctx.publish(topics::CHANGED, json!({}));
+        self.wake.notify_one();
+    }
+
+    /// A judging session's verdict on the one place it was given (its command; the frame says
+    /// which session calls). The host checks what a small model gets wrong: a verdict outside the
+    /// three, a `found` whose line is not in the place, a cited line that does not exist.
+    async fn variant_verdict(&self, params: Value) -> Result<VariantVerdictResult, RpcError> {
+        let session = params.get("_command_session").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let p: VariantVerdictParams = parse_params(params)?;
+        let ctx = self.ctx()?;
+        let stray = || RpcError::invalid_params("this session is not judging a place for the search after a fix. Next: reply with what you found.");
+        let (project_id, root, fixed, candidate, at) = {
+            let state = lock(&self.state);
+            let job = state.siblings.as_ref().filter(|job| !session.is_empty() && job.session_id == session).ok_or_else(stray)?;
+            let candidate = job.candidates.get(job.at).cloned().ok_or_else(stray)?;
+            if job.answered {
+                return Err(RpcError::invalid_params(format!("{} already has its verdict. Next: reply with one line: the verdict and its reason.", candidate.place())));
+            }
+            (job.project_id.clone(), job.root.clone(), job.fixed.clone(), candidate, job.at)
+        };
+        let place = candidate.place();
+        let verdict = p.verdict.trim().to_ascii_lowercase();
+        let reason = p.reason.trim().to_owned();
+        if !variant::VERDICTS.contains(&verdict.as_str()) {
+            return Err(RpcError::invalid_params(format!("`{}` is not a verdict. Next: {SIBLING_COMMAND} found|ruled_out|unknown \"<reason>\" --line <path:line>", p.verdict.trim())));
+        }
+        if reason.chars().count() < 8 {
+            return Err(RpcError::invalid_params(format!("a verdict carries its reason in one sentence. Next: {SIBLING_COMMAND} {verdict} \"<reason>\"")));
+        }
+        let cited = if verdict == variant::UNKNOWN {
+            None
+        } else {
+            let what = if verdict == variant::FOUND { "the line of this place that does the unguarded thing" } else { "the line that has the condition" };
+            let Some((path, line)) = p.line.as_deref().and_then(siblings::parse_place) else {
+                return Err(RpcError::invalid_params(format!("{verdict} names {what}. Next: {SIBLING_COMMAND} {verdict} \"{reason}\" --line <path:line>")));
+            };
+            let Some(text) = siblings::line_text(&root, &path, line) else {
+                return Err(RpcError::invalid_params(format!("{path}:{line} is not a line of this project. Next: read the file, then run the command again with a line that exists.")));
+            };
+            if verdict == variant::FOUND {
+                if path != candidate.path || line < candidate.start_line || line > candidate.end_line {
+                    return Err(RpcError::invalid_params(format!(
+                        "found names a line of the place itself ({} lines {} to {}), not {path}:{line}. Next: {SIBLING_COMMAND} found \"{reason}\" --line {}:<line>",
+                        candidate.path, candidate.start_line, candidate.end_line, candidate.path
+                    )));
+                }
+                if text.split_whitespace().collect::<String>().chars().count() < 3 {
+                    return Err(RpcError::invalid_params(format!("{path}:{line} holds no code. Next: run the command again with {what}.")));
+                }
+            }
+            Some((path, line))
+        };
+        let record = siblings::record(&fixed, &candidate, &verdict, &reason, cited.as_ref());
+        store::put_findings(ctx, &project_id, &[serde_json::to_value(&record)?]).await?;
+        let mut state = lock(&self.state);
+        let left = match state.siblings.as_mut().filter(|job| job.session_id == session && job.at == at) {
+            Some(job) => {
+                job.answered = true;
+                match verdict.as_str() {
+                    variant::FOUND => job.found += 1,
+                    variant::RULED_OUT => job.ruled_out += 1,
+                    _ => job.unknown += 1,
+                }
+                (job.candidates.len() - job.at - 1) as u32
+            }
+            None => 0,
+        };
+        Ok(VariantVerdictResult { place, verdict, left })
+    }
+
     // ---- methods ----------------------------------------------------------------------------------
 
     pub async fn dispatch(&self, method: &str, params: Value) -> Result<Value, RpcError> {
@@ -824,7 +1247,10 @@ impl Sentinel {
                     ..Default::default()
                 };
                 store::judge(ctx, &p.project_id, vec![item]).await?;
-                let busy = lock(&self.state).active.is_some();
+                let busy = {
+                    let state = lock(&self.state);
+                    state.active.is_some() || state.siblings.is_some()
+                };
                 lock(&self.state).queue.push_front((p.project_id.clone(), p.id.clone()));
                 self.advance_investigations().await;
                 let session_id = store::finding(ctx, &p.project_id, &p.id).await.ok().and_then(|f| f.investigation_session);
@@ -844,6 +1270,7 @@ impl Sentinel {
             }
             methods::AFFECTED => to_value(&self.affected(parse_params(params)?).await?),
             methods::JUDGE => to_value(&self.judge_external(parse_params(params)?).await?),
+            methods::VARIANT_VERDICT => to_value(&self.variant_verdict(params).await?),
             other => Err(RpcError::unknown_method(other)),
         }
     }
@@ -859,6 +1286,7 @@ impl Sentinel {
             feeds: saved.feeds.clone(),
             judging: state.judging,
             investigations: state.queue.len() as u32 + u32::from(state.active.is_some()),
+            variant_searches: state.siblings_queue.len() as u32 + u32::from(state.siblings.is_some()),
             machine: state.machine.clone(),
         }
     }

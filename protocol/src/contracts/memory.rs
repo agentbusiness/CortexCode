@@ -737,13 +737,45 @@ pub struct UndescribedParams {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ContractCheck {
     pub name: String,
-    /// command | manual
+    /// command | manual | screen ([`check_kinds`])
     pub kind: String,
-    /// Shell command (kind=command) or reviewer note (manual).
+    /// Shell command (kind=command), reviewer note (manual), or the approved screen the built page
+    /// must match (screen): `<mockup_id>/<screen_id>@<version> <url>`, see [`check_kinds::SCREEN`].
     pub spec: String,
     /// Regex or substring the output must contain; exit status 0 is always required for commands.
     #[serde(default)]
     pub expect: Option<String>,
+}
+
+/// Kinds of [`ContractCheck`].
+pub mod check_kinds {
+    /// A shell command: passes on exit status 0 (and `expect`, when given).
+    pub const COMMAND: &str = "command";
+    /// A reviewer's note: never decided by the host.
+    pub const MANUAL: &str = "manual";
+    /// The built page matches an approved mockup screen. `spec` is
+    /// `<mockup_id>/<screen_id>@<version> <url>` ([`screen_spec`], [`parse_screen_spec`]); the host
+    /// runs it by calling `design.compare.run` and it passes when the answer's `pass` is true. On
+    /// failure the task gets the first difference's `text` (one at a time) with its `source`.
+    pub const SCREEN: &str = "screen";
+
+    /// The `spec` of a screen check. `url` is the address the built page opens at; empty while the
+    /// host has not resolved it (the spec then ends after the version).
+    pub fn screen_spec(mockup_id: &str, screen_id: &str, version: u32, url: &str) -> String {
+        format!("{mockup_id}/{screen_id}@{version} {}", url.trim()).trim_end().to_owned()
+    }
+
+    /// A screen check's `spec` as `(mockup_id, screen_id, version, url)`; None when it is not one.
+    pub fn parse_screen_spec(spec: &str) -> Option<(String, String, u32, String)> {
+        let spec = spec.trim();
+        let (target, url) = spec.split_once(char::is_whitespace).unwrap_or((spec, ""));
+        let (screen, version) = target.rsplit_once('@')?;
+        let (mockup_id, screen_id) = screen.split_once('/')?;
+        if mockup_id.is_empty() || screen_id.is_empty() {
+            return None;
+        }
+        Some((mockup_id.to_owned(), screen_id.to_owned(), version.parse().ok()?, url.trim().to_owned()))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -1448,11 +1480,16 @@ pub struct SecurityQuickFix {
 /// | `gone`; `fixed` -> `verified` | `open`; `verified` -> `open`; `gone` -> `open`. `accepted`,
 /// `gone`, a reopen and a forget are the person's (the Security tab); a command's `fixed` is
 /// accepted only when the sink's evidence is gone; `verified` comes from the host's re-check.
+/// `noted` -> `open` | `gone`: a place the search for the same mistake compared with a fix and
+/// ruled out or could not decide (`source: variant`, verdict `ruled_out` or `unknown`); it is
+/// kept, never listed as open, and opened only by the person or by an audit that reports it.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct SecurityFinding {
     pub id: String,
     pub class: String,
-    /// `confirmed`, `needs_validation`, `hardening` or `rejected`.
+    /// `confirmed`, `needs_validation`, `hardening` or `rejected`; for a place compared with a
+    /// fixed finding (`source: variant`): `found` (the same mistake), `ruled_out` (it has the
+    /// missing condition) or `unknown` (could not be told).
     pub verdict: String,
     pub title: String,
     #[serde(default)]
@@ -1505,9 +1542,16 @@ pub struct SecurityFinding {
     #[serde(default)]
     pub priority_reason: String,
     /// Who found it: `audit` (default), `watch` (the dependency watch), `sweep` (the security
-    /// sentinel's sweep of every project: dependencies, supply chain, CI, agent files, secrets).
+    /// sentinel's sweep of every project: dependencies, supply chain, CI, agent files, secrets),
+    /// `variant` (the search for the same mistake elsewhere after a fix: [`Self::variant_of`]).
     #[serde(default)]
     pub source: String,
+    /// For a `variant`: the fixed finding it was compared with (edge `VARIANT_OF`).
+    #[serde(default)]
+    pub variant_of: Option<String>,
+    /// For a fixed finding: when the search for the same mistake elsewhere ran (it runs once).
+    #[serde(default)]
+    pub variants_searched_ms: Option<u64>,
     /// The unit and line of the audit it was recorded from.
     #[serde(default)]
     pub unit: Option<String>,
@@ -1626,6 +1670,12 @@ pub struct SecurityStatusChange {
     /// `pending`).
     #[serde(default)]
     pub triage: Option<String>,
+    /// For a move to `fixed`: the first and last step of the fixing session's change in the
+    /// workspace's step log (`tools.timeline`), so the change is found again without the session.
+    #[serde(default)]
+    pub first_step: Option<u64>,
+    #[serde(default)]
+    pub last_step: Option<u64>,
 }
 
 /// [`methods::SECURITY_AUDIT_PUT`] parameters.
@@ -1809,6 +1859,17 @@ pub struct SecurityFindingUpdateParams {
     /// The working tree a `fixed` is checked in (absent: the project's root).
     #[serde(default)]
     pub workspace: Option<String>,
+    /// No move: the search for the same mistake elsewhere ran for this fixed finding (the app's
+    /// own mark, refused from a command). `status` is the finding's current one; `note` says
+    /// what the search found.
+    #[serde(default)]
+    pub variants_searched: bool,
+    /// With `variants_searched`: the first and last step of the fixing session's change, kept on
+    /// the finding's move to `fixed`.
+    #[serde(default)]
+    pub first_step: Option<u64>,
+    #[serde(default)]
+    pub last_step: Option<u64>,
 }
 
 /// [`methods::SECURITY_RECHECK`] parameters.

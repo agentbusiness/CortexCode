@@ -10,6 +10,22 @@ One self-contained plugin folder, separable into its own repository (only `cc-pr
 
 Source added 21 November 2026; not built, installed or run by this work. See [the worker guide](../../docs/WORKER-VISUAL-EVIDENCE.md) for ownership, client requirements and validation limits.
 
+## Reading a page for the design module
+
+Three methods read a page as elements rather than as pixels or an accessibility tree. A command in the model's shells may call them on its own session's tabs; the app may call them on any tab.
+
+`browser.capture {tab_id}` returns `{url, title, width, height, nodes}`: the page's visible elements in document order. Each node has a numeric `id`, its `parent`, the `tag`, a short list of attributes (`id`, `class`, `href`, `src`, `alt`, `type`, `value`, `placeholder`, `role`, `aria-label`, `data-cx`, test ids), the text directly inside it, its `box` (`{x, y, w, h}` in CSS pixels from the top left of the page) and its `styles` from a fixed list: layout, box, colours, borders and type. A style the element would have anyway is left out: its tag's built-in value, or what it inherits. Sizes are the values the page set (`auto`, `50%`, `1fr`), not the pixels they came to. An inline `svg` is one node with its markup in `text`; images keep an absolute `src`; open shadow roots and frames of the same origin are walked; a frame of another origin is one empty box. Where React or Vue names a component, its top element carries it as `data-component`. When text and child elements are mixed, `flow` gives both in order.
+
+Not captured: elements that are not drawn, `script`, `style`, `noscript`, closed shadow roots, password and hidden fields, canvas pixels, web font files. A page with more than 20,000 visible elements is cut by depth, not by position: every element down to one depth is returned, each element at that depth carries the text of what was inside it, `collapsed` lists those elements and `omitted` counts what was folded away.
+
+`browser.pick {tab_id, on}` turns an element picker in the page on or off. While it is on, the element under the pointer is outlined and nothing in the page can be pressed. A click publishes topic `browser.picked {tab_id, selector, box, tag, text, component?, session_id?}` and turns picking off; Escape (when the page has the keyboard) or `on: false` cancels; a navigation clears it. The selector is the element's id, test id or `data-cx` when that names it alone, else the path of child steps from the nearest such element above. A frame, and a component with a shadow root, is picked as one element. `picking` in the tab list (`browser.tabs`) says whether a tab's picker is on. The picker runs in its own JavaScript world in the page, so the page's scripts can neither see it nor fake a pick.
+
+`browser.measure {tab_id, attr}` returns `{width, height, parts, overflow, overlap}` for every element that carries the attribute (`data-cx` when left out): the attribute's value as `part`, the `parent` part, the box rounded to half a pixel, the text when no part is inside it, and the computed styles a comparison needs. `overflow` lists the parts whose content does not fit their box or that reach past the viewport's width; `overlap` lists pairs of sibling parts whose boxes share more than 1 px. It waits for the page's fonts and two animation frames first; `fonts_ready: false` says the fonts did not arrive within five seconds.
+
+To measure at a set size, open the page with `browser.open {url, background: true, width, height}`: a background tab is laid out at that size in CSS pixels, at device scale factor 1, whatever the size of the browser pane. A shown tab is as large as the pane, so the two are refused for it.
+
+Source added 29 November 2026; not built, installed or run by this work.
+
 ## Files
 
 | Path | What |

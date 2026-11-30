@@ -35,8 +35,9 @@ pub const CONTRACT: &str = "skills@1";
 /// Contracts whose plugins carry skills, with the method that lists them (called as
 /// `<category>.<method>`, answering with a `skills` array of [`SkillInfo`]). One skill's text is
 /// `<category>.skill` for all of them. Skills plugins and language plugins list with `describe`;
-/// the memory plugin lists its own skills (how to query its store) with `skills`.
-pub const CARRIERS: &[(&str, &str)] = &[(super::lang::CONTRACT, "describe"), (CONTRACT, "describe"), (super::memory::CONTRACT, "skills")];
+/// the memory plugin lists its own skills (how to query its store) with `skills`, and so does the
+/// design plugin (how to make and match a mockup).
+pub const CARRIERS: &[(&str, &str)] = &[(super::lang::CONTRACT, "describe"), (CONTRACT, "describe"), (super::memory::CONTRACT, "skills"), ("design@1", "skills")];
 
 /// The listing method of a skill-carrying contract ([`CARRIERS`]), None for any other contract.
 pub fn listing_method(contract: &str) -> Option<&'static str> {

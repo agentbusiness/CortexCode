@@ -30,8 +30,8 @@ One self-contained plugin folder, separable into its own repository (only `cc-pr
 | `data/scripts/secaudit.py` | the audit tool (Python 3.8+, standard library only), run by the model through `run` from the live folder: `$CORTEX_HOME/live/plugins/skills-security/data/scripts/secaudit.py` |
 | `data/scripts/classes-*.json` | the attack classes and the code shapes the tool searches for |
 | `data/scripts/campaigns.json` | the supply-chain campaign indicators the sweep checks: install-hook and payload shapes, the strings credential stealers carry, campaign files and their SHA-256, planted workflows and persistence, `.pth` shapes, and what the 2025-26 worms leave on the computer itself |
-| `data/triage/` | the filter's text for the local model: `system.md`, one decision card per attack class (`card-<class>.md`, `card-default.md`, `card-external.md` for other apps' events) and `investigate.md`, the opening message of an investigation |
-| `backend/src/sentinel.rs`, `triage.rs`, `store.rs` | the sentinel: cadence and sweeps, the filter, its records in the graph |
+| `data/triage/` | the filter's text for the local model: `system.md`, one decision card per attack class (`card-<class>.md`, `card-default.md`, `card-external.md` for other apps' events) `investigate.md`, the opening message of an investigation, and `siblings.md`, the message of each step of the search for the same mistake elsewhere |
+| `backend/src/sentinel.rs`, `triage.rs`, `store.rs`, `siblings.rs` | the sentinel: cadence and sweeps, the filter, its records in the graph, and what the host gathers for the search after a fix |
 | `ui/` | npm workspace with one package, `ui/security` (`skills-security.pane` on `pane.security@1`): the Security tab of the right pane |
 
 ## The tool
@@ -62,6 +62,7 @@ secaudit.py resolve <id> "<how>"             record a fix: refused while the sin
 secaudit.py status --fixing                  the fix skill's done guard: 0 once this session's finding is recorded fixed
 secaudit.py status --investigating           the triage skill's done guard: 0 once this session's investigation has its verdict
 secaudit.py verdict <id> alert|quiet "<reason>" --evidence "<fact>"...   an investigation's verdict on its finding
+secaudit.py sibling found|ruled_out|unknown "<reason>" [--line <path:line>]   the verdict on the one place a search after a fix gave this session
 secaudit.py fleet --json --root <dir>... [--since <ms>] [--full] [--stamp <dir>=<stamp>...] [--validate]
                                              the sentinel's sweep of every project, one JSON object, nothing written
 secaudit.py affected --json --query <package|name@version|advisory|file> --root <dir>...
@@ -131,7 +132,7 @@ ship with the plugin and change with it.
 The plugin's backend serves, beside `skills@1`, the methods of
 `protocol/src/contracts/security.rs` on its own category (`skills-security.status`, `.fleet`,
 `.sweep`, `.triage`, `.investigate`, `.mute.add`, `.mute.list`, `.mute.remove`, `.affected`,
-`.judge`). One loop:
+`.judge`, `.variant.verdict`). One loop:
 
 1. **Delta sweep, every 15 minutes.** `fleet --since <cursor>` reads the head of OSV's change list
    (`modified_id.csv`, newest first, read only down to the last sweep's cursor: kilobytes, not the
@@ -168,12 +169,27 @@ The plugin's backend serves, beside `skills@1`, the methods of
 5. **Investigations.** What the model sends to `investigate` gets a chat session of its own, one at
    a time (`Investigate: <title>`): it reads the code and records `verdict <id> alert|quiet` with its
    evidence; a session that ends without one leaves the finding shown as an alert.
-6. **Notifications.** An urgent alert (malicious, a campaign indicator, a live credential, exploited,
+6. **The same mistake elsewhere.** A finding fixed in a session (`memory.security.changed` with
+   status `fixed`) queues one search, beside the investigations and never together with one. The
+   host gathers, with no model step, the fixing session's real change (`tools.timeline` for the
+   session, `tools.timeline.diff` per file; the finding's stored commit is the one before the fix)
+   and the places to compare: the code graph's search on the fixed line and on its function's name,
+   and that function's callers (`memory.callers`, `memory.impact`), without the fixed function,
+   tests and any place a finding already stands on. One session (`Same mistake: <title>`) then gets
+   one place per turn from `data/triage/siblings.md` and answers with `sibling found|ruled_out|unknown`;
+   the host refuses a `found` whose line is not in the place and a cited line that does not exist.
+   Each place is a finding with `source: variant` linked to the fixed one (`VARIANT_OF`): `found`
+   is an open finding like any other (an alert, told by the rule below), `ruled_out` and `unknown`
+   are kept with status `noted`, never counted and never told. A turn that ends without a verdict
+   records its place as `unknown`. A variant never starts a search; a finding is searched once
+   (`variants_searched_ms`), and its move to `fixed` keeps the first and last step of the change.
+   The fixing session is never widened, and nothing found is changed until the person says so.
+7. **Notifications.** An urgent alert (malicious, a campaign indicator, a live credential, exploited,
    critical, high and called) is told at once; the other alerts in one daily digest; quiet and muted
    findings never.
 
 Settings (`memory.settings`, section `security`, all optional): `investigate` (true),
-`validate_secrets` (false), `notify` (`alerts`, `urgent` or `off`), `delta_minutes` (15),
+`variants` (true: the search after a fix), `validate_secrets` (false), `notify` (`alerts`, `urgent` or `off`), `delta_minutes` (15),
 `full_hours` (24). The per-project dependency watch routines an earlier version made are ended at
 the first full sweep. The install gate (the tools plugin, before an install command runs) checks
 the same live sources and adds a note when the version an install takes was published less than
@@ -195,6 +211,11 @@ writes through `memory.security.finding.update` as `by: "user"`:
 - A finding's Filter block: the judgment, who made it, the reason, the reachability, an
   investigation's evidence and its session; "Investigate", "Mute…" (this finding, the same in every
   project, the package, the advisory, the class in this folder), "Unmute", "Judge again".
+- Same mistake: a fixed finding whose other places were compared shows "Same mistake · N more
+  places" with the found, the ruled-out and the could-not-tell places, each with its file link and
+  the reason; "Make N tasks" starts the usual fix session for each found place still open, "Not
+  now" folds the block away. A found place is in the list as any finding, marked "same cause as a
+  fixed finding"; a ruled-out or could-not-tell place can be taken up as a finding ("Open as a finding").
 - The head bar: the last audit (when, units, lines judged) and "Audit now", which creates a chat
   session "Security audit" and sends `security audit of this codebase` as its first message with
   the person's default mode, as the composer does.

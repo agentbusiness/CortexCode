@@ -12,6 +12,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { formatAxTree, parseTarget } from './ax-snapshot.js';
 import { keyEvents } from './keys.js';
+import { capturePage, componentAt, componentOf, measurePage, pagePicker } from './page-scripts.js';
 import { pngSize } from './png.js';
 import { normalizeUrl } from './url.js';
 
@@ -39,6 +40,25 @@ const HISTORY_LIMIT = 1000;
 const FIELD_LIMIT = 4096;
 
 const DEFAULT_BOUNDS = { x: 0, y: 0, width: 1280, height: 800 };
+
+// `browser.capture` returns a page whole or, past these sizes, folded by depth (page-scripts.js
+// says how). The second is counted in characters and keeps the answer under the frame's message size.
+const CAPTURE_LIMITS = { maxNodes: 20000, maxChars: 16 * 1024 * 1024 };
+
+// The picker's isolated world in a page, and the function in it that reports a pick. The binding
+// is given to that world only, so the page's own scripts cannot report one.
+const PICK_WORLD = 'cortex-picker';
+const PICK_BINDING = 'cortexPicked';
+
+/**
+ * A function from page-scripts.js as an expression that calls it in the page. Plain arguments
+ * travel as JSON; a function argument travels as its source.
+ * @param {Function} fn
+ * @param {...unknown} args
+ */
+function pageCall(fn, ...args) {
+  return `(${fn})(${args.map((arg) => (typeof arg === 'function' ? `(${arg})` : JSON.stringify(arg))).join(', ')})`;
+}
 
 /**
  * @typedef {{ level: string, text: string, ts_ms: number, source?: string | null }} ConsoleMessage
@@ -72,6 +92,10 @@ class Tab {
     this.refs = new Map();
     this.loadError = /** @type {string | null} */ (null);
     this.createdMs = Date.now();
+    /** Set while the picker is on: its world in the page and the session that asked for it. */
+    this.pick = /** @type {{ contextId: number, sessionId: string | null } | null} */ (null);
+    /** Told what the picker reported (the service publishes it). */
+    this.onPick = /** @type {((pick: { contextId: number, sessionId: string | null }, payload: string) => void) | null} */ (null);
   }
 
   /**
@@ -90,6 +114,7 @@ class Tab {
       loading: this.wc.isLoading(),
       session_id: this.sessionId,
       load_error: this.loadError,
+      picking: this.pick !== null,
     };
   }
 
@@ -121,11 +146,29 @@ class Tab {
   onEvent(method, params) {
     switch (method) {
       case 'Page.frameNavigated':
-        if (!params.frame?.parentId) this.refs.clear();
+        if (!params.frame?.parentId) {
+          this.refs.clear();
+          // A new document has no picker in it.
+          this.pick = null;
+        }
         return;
       case 'DOM.documentUpdated':
         this.refs.clear();
         return;
+      case 'Runtime.executionContextDestroyed':
+        if (this.pick && params.executionContextId === this.pick.contextId) this.pick = null;
+        return;
+      case 'Runtime.executionContextsCleared':
+        this.pick = null;
+        return;
+      case 'Runtime.bindingCalled': {
+        // Only the picker's own world is heard, and only while picking is on.
+        const pick = this.pick;
+        if (params.name !== PICK_BINDING || !pick || params.executionContextId !== pick.contextId) return;
+        this.pick = null;
+        this.onPick?.(pick, String(params.payload ?? ''));
+        return;
+      }
       case 'Runtime.consoleAPICalled': {
         const args = params.args ?? [];
         if (args.length > 64) this.consoleClipped += 1;
@@ -287,8 +330,9 @@ export class BrowserService {
       case 'browser.open': {
         // A background tab (research reading a search page) is neither shown nor listed.
         const background = params.background === true;
+        const size = openSize(params, background);
         // A command's tab belongs to the command's session (`_command_session`, set by the frame).
-        const tab = await this.openTab(requireUrl(params), { sessionId: params._command_session ?? params.session_id ?? null, activate: !background, internal: background });
+        const tab = await this.openTab(requireUrl(params), { sessionId: params._command_session ?? params.session_id ?? null, activate: !background, internal: background, size });
         return tab.info();
       }
       case 'browser.navigate': {
@@ -343,6 +387,27 @@ export class BrowserService {
       }
       case 'browser.view':
         return this.view(params);
+      case 'browser.capture': {
+        const tab = this.tab(params);
+        const page = /** @type {any} */ (await this.inPage(tab, pageCall(capturePage, CAPTURE_LIMITS, componentOf)));
+        if (!page || !Array.isArray(page.nodes)) throw new RpcError('unavailable', 'This tab shows no document to capture. Open a web page in it, then capture again.');
+        return page;
+      }
+      case 'browser.measure': {
+        const tab = this.tab(params);
+        const attr = params.attr ?? 'data-cx';
+        if (typeof attr !== 'string' || !/^[A-Za-z_][\w.:-]*$/.test(attr)) throw new RpcError('invalid_params', '`attr` must be an attribute name such as data-cx');
+        const page = /** @type {any} */ (await this.inPage(tab, pageCall(measurePage, attr)));
+        if (!page || !Array.isArray(page.parts)) throw new RpcError('unavailable', 'This tab shows no document to measure. Open a web page in it, then measure again.');
+        return page;
+      }
+      case 'browser.pick': {
+        const tab = this.tab(params);
+        if (typeof params.on !== 'boolean') throw new RpcError('invalid_params', '`on` must be true to start picking or false to stop');
+        if (params.on) await this.startPick(tab, params._command_session ?? params.session_id ?? tab.sessionId ?? null);
+        else await this.stopPick(tab);
+        return {};
+      }
       case 'browser.console': {
         const tab = this.tab(params);
         const since = typeof params.since_ms === 'number' ? params.since_ms : 0;
@@ -407,7 +472,7 @@ export class BrowserService {
 
   /**
    * @param {string} url
-   * @param {{ sessionId: string | null, activate: boolean, internal: boolean }} options
+   * @param {{ sessionId: string | null, activate: boolean, internal: boolean, size?: { width: number, height: number } | null }} options
    */
   async openTab(url, options) {
     const view = new WebContentsView({
@@ -426,11 +491,22 @@ export class BrowserService {
     await wc.loadURL('about:blank');
     wc.debugger.attach('1.3');
     wc.debugger.on('message', (_event, method, params) => tab.onEvent(method, params));
+    tab.onPick = (pick, payload) => void this.picked(tab, pick, payload).catch((error) => this.log(`browser tab ${id} pick not published: ${error}`));
     wc.debugger.on('detach', (_event, reason) => this.log(`browser tab ${id} debugger detached: ${reason}`));
     await tab.cdp('Runtime.enable');
     await tab.cdp('Log.enable');
     await tab.cdp('Network.enable');
     await tab.cdp('Page.enable');
+    if (options.size) {
+      // Set before the page loads, so its first layout is already at this size. A background tab
+      // is never shown, so the size of the pane does not matter to it.
+      try {
+        await tab.cdp('Emulation.setDeviceMetricsOverride', { width: options.size.width, height: options.size.height, deviceScaleFactor: 1, mobile: false });
+      } catch (error) {
+        this.closeTab(tab);
+        throw new RpcError('invalid_params', `The browser refused a page of ${options.size.width} by ${options.size.height}: ${error instanceof Error ? error.message : String(error)}. Open it with a smaller width and height.`);
+      }
+    }
     for (const event of ['page-title-updated', 'did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page']) {
       wc.on(/** @type {any} */ (event), () => this.changed());
     }
@@ -643,6 +719,99 @@ export class BrowserService {
     return { value: 'value' in result ? result.value : null, type: result.type ?? 'undefined' };
   }
 
+  /**
+   * Run a page-scripts.js call in the tab's page and return its value. A page that navigates
+   * while it is read takes its script with it; the caller is told to read the new page.
+   * @param {Tab} tab
+   * @param {string} expression from `pageCall`
+   * @param {number} [contextId] an isolated world; the page's own world when left out
+   */
+  async inPage(tab, expression, contextId) {
+    const moved = () => new RpcError('unavailable', 'The page changed while it was read. Wait for it to finish loading, then run this again.');
+    let response;
+    try {
+      response = /** @type {any} */ (await tab.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, ...(contextId === undefined ? {} : { contextId }) }));
+    } catch (error) {
+      this.log(`browser tab ${tab.id} page read failed: ${error}`);
+      throw moved();
+    }
+    if (response.exceptionDetails) {
+      const details = response.exceptionDetails;
+      const text = String(details.exception?.description ?? details.text ?? 'the page script threw');
+      if (/context was destroyed|Promise was collected|Cannot find context/i.test(text)) throw moved();
+      throw new RpcError('eval_error', `The page could not be read: ${text.split('\n')[0]}. Reload the page, then run this again.`);
+    }
+    return response.result && 'value' in response.result ? response.result.value : null;
+  }
+
+  /**
+   * Put the picker into the tab's page (once, however often it is asked) and listen for its pick.
+   * @param {Tab} tab
+   * @param {string | null} sessionId the session the pick is for
+   */
+  async startPick(tab, sessionId) {
+    let contextId;
+    try {
+      const { frameTree } = /** @type {any} */ (await tab.cdp('Page.getFrameTree'));
+      await tab.cdp('Runtime.addBinding', { name: PICK_BINDING, executionContextName: PICK_WORLD });
+      // The same name gives the same world again for this document.
+      ({ executionContextId: contextId } = /** @type {any} */ (await tab.cdp('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: PICK_WORLD })));
+    } catch (error) {
+      this.log(`browser tab ${tab.id} picker not started: ${error}`);
+      throw new RpcError('unavailable', 'The page changed while the picker was put in. Wait for it to finish loading, then turn picking on again.');
+    }
+    const on = await this.inPage(tab, pageCall(pagePicker, true, PICK_BINDING), contextId);
+    if (on !== true) throw new RpcError('unavailable', 'This tab shows no document to pick from. Open a web page in it, then turn picking on again.');
+    tab.pick = { contextId, sessionId };
+    this.changed();
+  }
+
+  /** @param {Tab} tab */
+  async stopPick(tab) {
+    const pick = tab.pick;
+    if (!pick) return;
+    tab.pick = null;
+    this.changed();
+    try {
+      await tab.cdp('Runtime.evaluate', { expression: pageCall(pagePicker, false, PICK_BINDING), contextId: pick.contextId, returnByValue: true });
+    } catch {
+      // The document that held the picker is gone, and the picker with it.
+    }
+  }
+
+  /**
+   * The picker reported: a pick, or that the person pressed Escape. The picker has already taken
+   * itself out of the page.
+   * @param {Tab} tab
+   * @param {{ contextId: number, sessionId: string | null }} pick
+   * @param {string} payload JSON from the picker
+   */
+  async picked(tab, pick, payload) {
+    this.changed();
+    let data;
+    try {
+      data = JSON.parse(payload);
+    } catch {
+      return;
+    }
+    const box = data?.box;
+    if (!data || data.cancel === true || typeof data.selector !== 'string' || !data.selector || !box
+        || ![box.x, box.y, box.w, box.h].every((value) => typeof value === 'number' && Number.isFinite(value))) return;
+    // Component names live in the page's own world, which the picker's world cannot read.
+    let component = '';
+    try {
+      const response = /** @type {any} */ (await tab.cdp('Runtime.evaluate', { expression: pageCall(componentAt, data.selector, componentOf), returnByValue: true }));
+      if (typeof response.result?.value === 'string') component = response.result.value;
+    } catch {
+      // The page left after the click; the pick stands without a component name.
+    }
+    this.publish('browser.picked', {
+      tab_id: tab.id, selector: data.selector, box: { x: box.x, y: box.y, w: box.w, h: box.h },
+      tag: String(data.tag ?? ''), text: String(data.text ?? ''),
+      ...(component ? { component } : {}), ...(pick.sessionId ? { session_id: pick.sessionId } : {}),
+    });
+  }
+
   /** Conformance self-test, run for real on a hidden tab. */
   async probe() {
     /** @type {Array<{ name: string, ok: boolean, detail: string, ms: number }>} */
@@ -710,6 +879,22 @@ function requireUrl(params) {
   const bare = (!lower.startsWith('/') && !lower.includes(':')) || (!lower.includes('://') && /:\d+$/.test(lower));
   if (!web && !bare) throw new RpcError('invalid_params', 'command browser navigation supports web URLs; open local files in the app');
   return url;
+}
+
+/**
+ * The page size `browser.open` asked for, or null. Only a background tab can have one: a shown
+ * tab is as large as the browser pane.
+ * @param {any} params
+ * @param {boolean} background
+ */
+function openSize(params, background) {
+  if (params.width == null && params.height == null) return null;
+  for (const field of ['width', 'height']) {
+    const value = params[field];
+    if (value != null && (!Number.isInteger(value) || value <= 0)) throw new RpcError('invalid_params', `\`${field}\` must be a whole number of CSS pixels above zero`);
+  }
+  if (!background) throw new RpcError('invalid_params', '`width` and `height` size a background tab; add `background: true`, or leave them out for a tab shown in the pane');
+  return { width: params.width ?? DEFAULT_BOUNDS.width, height: params.height ?? DEFAULT_BOUNDS.height };
 }
 
 function requireString(params, field) {

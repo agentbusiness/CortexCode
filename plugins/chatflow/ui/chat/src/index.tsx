@@ -234,7 +234,32 @@ function Chat() {
       if (!sessionId) return;
       await client.call(`${FLOW}.plan.edit`, { session_id: sessionId, ...change });
     },
-  }), [workspace, client, sessionId, projectId, selection, host, defaultMode]);
+    commentPlan: async (planId, task, text) => {
+      if (!sessionId) return;
+      await client.call(`${FLOW}.plan.comment`, { session_id: sessionId, plan_id: planId, text, ...(task === null ? {} : { task }) });
+    },
+    removePlanComment: async (planId, seq) => {
+      if (!sessionId) return;
+      await client.call(`${FLOW}.plan.comment`, { session_id: sessionId, plan_id: planId, remove: seq });
+    },
+    revisePlan: async (planId) => {
+      if (!sessionId) return;
+      setShared('chat.stick', Date.now());
+      await client.call(`${FLOW}.plan.revise`, { session_id: sessionId, plan_id: planId, mode: defaultMode });
+    },
+    // A message from a card (run a lost command again): what the composer would send.
+    say: async (text) => {
+      if (!sessionId) return;
+      setShared('chat.stick', Date.now());
+      if (session?.kind === 'agent' && session.agent) {
+        await client.call('agents.steer', { project_id: session.project_id, agent: session.agent, text, kind: 'steer' });
+      } else if (running) {
+        await client.call(`${FLOW}.steer`, { session_id: sessionId, text, kind: 'steer' });
+      } else {
+        await client.call(`${FLOW}.turn`, { session_id: sessionId, text, mode: defaultMode });
+      }
+    },
+  }), [workspace, client, sessionId, projectId, selection, host, defaultMode, running, session?.kind, session?.agent, session?.project_id]);
   const planContext = useMemo<PlanContextValue>(() => ({ entries, running, newestPlans: newestPlans(entries) }), [entries, running]);
 
   const lastTurn = turns.at(-1);

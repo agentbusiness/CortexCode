@@ -30,7 +30,66 @@ outside):
 The file tree and editor are the code-view plugin's, which call `tools.files` and `tools.save`. The
 plugin's own UI packages are two rows of the project card: `card.timeline@1` (the step log, below)
 and `card.jobs@1` (the running background jobs, under the model: command, age, memory, Stop and
-Kill; the job's output then ends saying the user stopped it).
+Kill; the job's output then ends saying the user stopped it), and the Settings tab
+`settings.mcp@1` (the outside MCP servers, below).
+
+## Outside MCP servers
+
+`cx mcp` makes CortexCode an MCP server. `src/mcp_client.rs` is the other direction: CortexCode as
+a client of the MCP servers the person added in Settings → MCP servers (`ui/settings-mcp`,
+`settings.mcp@1`). Nothing is connected to that the person did not add; an offline project and a
+lead session get none of it.
+
+- **Records.** `(:McpServer {key: name, transport, command, args, cwd, url, env_names,
+  header_names, enabled, added_ms, pid})-[:ON]->(:Machine)`. The values of the variables and
+  headers are in the Keychain (`src/mcp_secrets.rs`: service `CortexCode MCP`, account
+  `<server>:env:<NAME>` or `<server>:header:<Name>`; the Secret Service on Linux), never in the
+  graph. `tools.mcp.servers` lists them with their state (stopped, running, failed and why) and
+  tools; `tools.mcp.connect {name, transport, command?, args?, env?, cwd?, url?, headers?}` adds
+  one and connects; `tools.mcp.enable {name, on}`; `tools.mcp.remove {name}`. The event
+  `tools.mcp.changed {name}` says the list changed.
+- **Wire** (`src/mcp_wire.rs`). stdio: the program runs as the leader of its own process group,
+  outside the write sandbox (it is the person's own program), with a small environment (`HOME`,
+  `PATH` with the login shell's additions, language, proxy; nothing of the app's) plus its
+  variables; when its stdin closes it ends, and its group is stopped with it. Streamable HTTP:
+  each message a POST, the answer as JSON or as a stream of events; https, or http on this
+  computer.
+- **Revisions.** `server/discover` is asked first: a server that answers with 2026-07-28 is spoken
+  to without a handshake (the revision, the client's capabilities and its name in each request's
+  `_meta`; an `input_required` result is answered by sending the call again with
+  `inputResponses`). Any other server gets `initialize` (2025-11-25, or the earlier revision it
+  answers with) and `notifications/initialized`. The client declares `elicitation` (form and url)
+  and the MCP Apps extension (`io.modelcontextprotocol/ui`, `text/html;profile=mcp-app`).
+- **Tools.** `tools/list` (paged; read again on `notifications/tools/list_changed`, or when a
+  stateless server's `ttlMs` has passed) is merged into `tools.schemas` as `<server>__<tool>`
+  (version `mcp@1`), with the tools guide's one line about them. Only tools whose
+  `_meta.ui.visibility` is absent or holds `model` are offered. A description is the server's own
+  text cut to the list's rule: its first sentence, at most 100 characters at a word boundary.
+  Every such tool takes `intent` like the app's own; the server does not get it.
+- **Allow and Deny.** In ask mode each outside tool asks once per session (class
+  `mcp:<server>__<tool>`); in auto mode it is called like any other tool.
+- **Results.** Text blocks joined; `structuredContent` as `path: value` lines (a JSON text block
+  that only repeats it is left out); pictures saved as artifacts and returned as `attachments`
+  (the mechanism `look` uses); `resource_link`s as `name: uri` lines; a long text kept whole as an
+  artifact. A failed call ends with its next step.
+- **Interfaces** (MCP Apps). A tool or result that names a `ui://` resource
+  (`_meta.ui.resourceUri`, also `openai/outputTemplate`) has it read once per connection
+  (`resources/read`; `text/html;profile=mcp-app` or `text/html+skybridge`) and returned in
+  `display.ui` with format `mcp-app` and payload `{server, resource_uri, html, csp, permissions,
+  mime_type, tool_name, tool_input, tool_result}` for the conversation's sealed frame. A call that
+  page makes (`ExecuteParams.from_ui`, set by `chatflow.ui.call`) reaches only tools of the page's
+  own server whose visibility holds `app`, under the same Allow and Deny.
+- **Questions** (elicitation). A form the server asks with in the middle of a call (a request of
+  its own in the handshake era, an `input_required` result in 2026-07-28) comes back as
+  `display.ui` of format `form` with a `resume`; the chat flow shows it and calls
+  `tools.mcp.answer {session_id, call_id, resume, shown}`, which sends `accept` with the content
+  in the schema's types, `decline` (the person closed the form) or `cancel` (nobody was there),
+  and answers with the call's real result. An address the server wants opened is shown whole in
+  the result and never opened.
+- **Failures.** A server that dies is `failed` with the reason (its exit and its last lines on
+  stderr) and is started again when it is next used, after a pause that grows with each failure in
+  a row (5 s, 20 s, 60 s, 5 min). A stdio server a predecessor of the plugin left running (its
+  recorded `pid` still runs the recorded program) is stopped when the records are read.
 
 ## Build and run
 

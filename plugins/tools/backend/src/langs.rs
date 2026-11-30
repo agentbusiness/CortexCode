@@ -8,7 +8,7 @@
 
 use crate::codeskills::CodeHit;
 use crate::host::Host;
-use cc_protocol::contracts::lang::{Description, Diagnostic, DiagnosticsResult, HoverResult, LocationsResult, SkillInfo, methods};
+use cc_protocol::contracts::lang::{Description, Diagnostic, DiagnosticsResult, HoverResult, Location, LocationsResult, SkillInfo, methods};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -259,6 +259,16 @@ pub async fn read_uri(host: &dyn Host, workspace: &Path, scheme: &str, target: &
         })
         .collect();
     Ok(lines.join("\n"))
+}
+
+/// Where the language server finds the name at `path:line:column` used (`references`, the call
+/// `references://` makes), as locations. None when no language plugin covers the file or its
+/// server did not answer: the asker then knows only what it knew before.
+pub async fn references(host: &dyn Host, workspace: &Path, path: &str, line: u32, column: u32) -> Option<Vec<Location>> {
+    let category = plugin_for(host, &workspace.join(path)).await?;
+    let params = json!({"root": workspace.display().to_string(), "path": path, "line": line, "column": column});
+    let value = host.call(&format!("{category}.{}", methods::REFERENCES), params).await.ok()?;
+    serde_json::from_value::<LocationsResult>(value).ok().map(|found| found.locations)
 }
 
 /// A file no language plugin covers, and where to look instead.

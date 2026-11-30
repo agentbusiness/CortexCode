@@ -5,7 +5,7 @@
 [plugin]
 id = "tools"
 name = "Tools"
-version = "0.1.51"
+version = "0.1.52"
 description = "The agent's hands: hashline read/edit/write, search, shell runs in a write sandbox with a per-workspace Python venv, background jobs, tool-call repair and ask-mode approval."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]
@@ -36,3 +36,8 @@ slot = "card.timeline@1"
 dir = "ui/card-jobs"
 id = "tools.card-jobs"
 slot = "card.jobs@1"
+
+[[ui.package]]
+dir = "ui/settings-mcp"
+id = "tools.settings-mcp"
+slot = "settings.mcp@1"

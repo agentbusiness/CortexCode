@@ -157,7 +157,7 @@ pub async fn refine(env: &RunEnv, journal: &mut Journal, proposed: &Contract) ->
         }
         env.set_stage("baseline");
         let any = env.stops.any();
-        let (report, _) = contract::verify(&env.host, "baseline", &env.scope.workspace, &current, &any).await?;
+        let (report, _) = contract::verify(&env.host, "baseline", &env.session_id, &env.scope.workspace, &current, &any).await?;
         journal
             .append(
                 kinds::NOTE,
@@ -343,7 +343,7 @@ pub async fn record_baseline(env: &RunEnv, journal: &mut Journal, checks: &[Stri
         return Ok(());
     }
     let current = contract::contract_from(checks);
-    let (report, _) = contract::verify(&env.host, "baseline", &env.scope.workspace, &current, &env.stops.any()).await?;
+    let (report, _) = contract::verify(&env.host, "baseline", &env.session_id, &env.scope.workspace, &current, &env.stops.any()).await?;
     journal
         .append(
             kinds::NOTE,

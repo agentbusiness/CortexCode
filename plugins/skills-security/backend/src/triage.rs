@@ -12,7 +12,7 @@
 
 use cc_protocol::contracts::memory::SecurityFinding;
 use cc_protocol::contracts::model::{ChatMessage, ChatParams, ChatResult, Priority, Sampling, Thinking};
-use cc_protocol::contracts::security::MuteRule;
+use cc_protocol::contracts::security::{MuteRule, variant};
 use cc_protocol::{Ctx, RpcError, parse_params};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -48,7 +48,7 @@ fn hard_signal(finding: &SecurityFinding) -> Option<&str> {
     ["malicious package", "campaign indicator", "live credential"].into_iter().find(|s| signal.contains(s))
 }
 
-fn is_test_path(path: &str) -> bool {
+pub fn is_test_path(path: &str) -> bool {
     let path = format!("/{}", path.to_ascii_lowercase());
     ["/test/", "/tests/", "/spec/", "/__tests__/", "/fixtures/", "/fixture/", "/testdata/", "/examples/", "/example/", "/mocks/"].iter().any(|part| path.contains(part))
         || path.contains(".test.")
@@ -97,6 +97,11 @@ pub fn mute_covers(rule: &MuteRule, project_id: &str, finding: &SecurityFinding,
 
 /// What the host decides from structural facts alone; None leaves it to the model.
 pub fn host_rule(finding: &SecurityFinding) -> Option<Judgment> {
+    // A place the search after a fix found: its session compared it with the fix, line by line.
+    if finding.source == variant::SOURCE && finding.verdict == variant::FOUND {
+        let fixed = finding.variant_of.as_deref().unwrap_or("a fixed finding");
+        return Some(Judgment::host("alert", format!("the same mistake as {fixed}, which was fixed: {}", finding.reason.as_deref().unwrap_or("the condition the fix added is missing here"))));
+    }
     if finding.verdict == "rejected" {
         return Some(Judgment::host("quiet", "rejected by the audit with the fact that disproves it"));
     }
@@ -173,6 +178,11 @@ impl Cards<'_> {
 
     pub fn investigation(&self) -> Option<String> {
         self.read("investigate.md")
+    }
+
+    /// The brief of one step of the search for the same mistake elsewhere.
+    pub fn siblings(&self) -> Option<String> {
+        self.read("siblings.md")
     }
 }
 

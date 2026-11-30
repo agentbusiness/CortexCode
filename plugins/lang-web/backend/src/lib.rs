@@ -9,7 +9,7 @@ pub mod paths;
 pub mod router;
 pub mod server;
 
-use cc_lang_kit::cc_protocol::contracts::lang::{FileFacts, LanguageInfo, SourceFile, Verifier};
+use cc_lang_kit::cc_protocol::contracts::lang::{FileFacts, LanguageInfo, Server, SourceFile, Verifier};
 use cc_lang_kit::install::FoundServer;
 use cc_lang_kit::lsp::ServerSpec;
 use cc_lang_kit::{ExtractContext, LanguagePack, PackEnv, Sample};
@@ -125,6 +125,20 @@ impl LanguagePack for WebPack {
                 requires: strings(&["npx"]),
             },
         ]
+    }
+
+    /// A project of plain pages (an `index.html` at its root) is served as files, on this
+    /// computer only. A project that declares its own dev script is served by that script instead
+    /// (the consumer puts servers that run a package script first).
+    fn servers(&self) -> Vec<Server> {
+        vec![Server {
+            name: "static files".into(),
+            command: strings(&["python3", "-m", "http.server", "8000", "--bind", "127.0.0.1"]),
+            url: "http://127.0.0.1:8000/".into(),
+            when: strings(&["index.html", "index.htm"]),
+            requires: strings(&["python3"]),
+            ready: Some("Serving HTTP".into()),
+        }]
     }
 
     fn server(&self) -> Option<ServerSpec> {

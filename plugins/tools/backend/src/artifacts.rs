@@ -12,6 +12,8 @@
 
 use crate::read::parse_range;
 use crate::util;
+use cc_protocol::RpcError;
+use cc_protocol::contracts::tools::ArtifactInfo;
 use std::path::{Path, PathBuf};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -128,6 +130,81 @@ impl Artifacts {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         Ok(bytes)
+    }
+
+    /// The bytes of an artifact kept under its path (a file another plugin wrote into the
+    /// artifacts folder and recorded, e.g. the browser's screenshots in `artifacts/browser/`).
+    /// Only a regular file inside the artifacts folder is read, never an app control file.
+    pub fn read_kept(&self, path: &str) -> std::io::Result<Vec<u8>> {
+        let given = util::expand_home(path.trim());
+        if !given.is_absolute() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "an artifact's path is absolute"));
+        }
+        let resolved = std::fs::canonicalize(&given)?;
+        if !resolved.starts_with(&self.dir) || crate::sandbox::control_read_path(&self.home, &resolved) {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "only files kept in the artifacts folder are read"));
+        }
+        let mut file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(&resolved)?;
+        if !file.metadata()?.is_file() {
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "an artifact is a regular file"));
+        }
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    /// The artifacts the graph holds (`Artifact` nodes not retired), newest first: those of
+    /// `session`, or every one of this computer; of `kind`, or of any kind. Each names its file;
+    /// the bytes are read with `tools.artifact`.
+    pub async fn list(&self, session: Option<&str>, kind: Option<&str>) -> Result<Vec<ArtifactInfo>, RpcError> {
+        let rows = match session {
+            Some(session) => {
+                self.graph
+                    .query_all(
+                        "MATCH (a:Artifact)-[:FROM]->(s:Session) WHERE s.key = $session AND a.ended_ms IS NULL AND a.key > $after RETURN a, s.key AS session, a.key AS k ORDER BY k LIMIT 5000",
+                        serde_json::json!({ "session": session }),
+                        3,
+                    )
+                    .await?
+            }
+            None => {
+                self.graph
+                    .query_all(
+                        "MATCH (a:Artifact) WHERE a.ended_ms IS NULL AND a.key > $after OPTIONAL MATCH (a)-[:FROM]->(s:Session) RETURN a, s.key AS session, a.key AS k ORDER BY k LIMIT 5000",
+                        serde_json::json!({}),
+                        3,
+                    )
+                    .await?
+            }
+        };
+        let mut artifacts: Vec<ArtifactInfo> = Vec::new();
+        for row in &rows {
+            let Some(props) = row.first().and_then(crate::graph::properties) else { continue };
+            let Some(id) = row.last().and_then(serde_json::Value::as_str).filter(|id| !id.is_empty()) else { continue };
+            // One row per session edge: an artifact is listed once.
+            if artifacts.iter().any(|known| known.id == id) {
+                continue;
+            }
+            let found = crate::graph::text(props, "kind");
+            if kind.is_some_and(|wanted| wanted != found) {
+                continue;
+            }
+            let created_ms = match crate::graph::number(props, "created_ms") {
+                0 => crate::graph::number(props, "first_ms"),
+                created => created,
+            };
+            artifacts.push(ArtifactInfo {
+                id: id.to_owned(),
+                path: crate::graph::text(props, "path"),
+                kind: found,
+                mime: crate::graph::text(props, "mime"),
+                bytes: crate::graph::number(props, "bytes"),
+                created_ms,
+                session_id: row.get(1).and_then(serde_json::Value::as_str).filter(|session| !session.is_empty()).map(str::to_owned),
+            });
+        }
+        artifacts.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| a.id.cmp(&b.id)));
+        Ok(artifacts)
     }
 }
 

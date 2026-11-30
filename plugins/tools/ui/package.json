@@ -9,6 +9,7 @@
   },
   "workspaces": [
     "card-timeline",
-    "card-jobs"
+    "card-jobs",
+    "settings-mcp"
   ]
 }

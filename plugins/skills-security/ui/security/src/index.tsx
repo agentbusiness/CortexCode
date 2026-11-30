@@ -4,7 +4,8 @@
  * in colour, what is being investigated or not judged yet, and the findings the filter set aside in
  * grey under one fold; one finding's trace, fix, evidence, the filter's reason and history, and the
  * moves on it (a fix session, investigate, mute, accept the risk, not an issue, a re-check by the
- * host, reopen, forget). The All projects view shows every project of this computer, the problems
+ * host, reopen, forget). A fixed finding whose other places with the same mistake were compared
+ * shows them: found, ruled out and could not tell, with "Make N tasks". The All projects view shows every project of this computer, the problems
  * several share, the live sources' freshness and what the sweep found on the computer itself. An
  * audit, a fix or an investigation is a conversation: the pane creates the session and sends its
  * first message, as the composer does.
@@ -50,6 +51,8 @@ type Mode = 'ask' | 'auto';
 
 const ACTIVE: SecurityStatus[] = ['open', 'fixing', 'accepted'];
 const CLOSED: SecurityStatus[] = ['fixed', 'verified', 'gone'];
+/** Every status: the places compared with a fixed finding are read whatever became of them. */
+const EVERY: SecurityStatus[] = [...ACTIVE, ...CLOSED, 'noted'];
 const AUDIT_TEXT = 'security audit of this codebase';
 const RESOLVE = 'python3 "$CORTEX_HOME/live/plugins/skills-security/data/scripts/secaudit.py" resolve';
 
@@ -152,6 +155,29 @@ export function fixMessage(finding: SecurityFinding): string {
   return sentences.join(' ');
 }
 
+/** The places the search after a fix compared with fixed findings, and those fixed findings. */
+interface SameMistakeData {
+  places: SecurityFinding[];
+  fixed: SecurityFinding[];
+}
+
+type StartSession = (title: string, text: string) => Promise<string>;
+
+/** The usual fix flow for one finding: a session with the fix message, the finding moved to fixing. */
+async function beginFix(client: ReturnType<typeof useClient>, projectId: string, finding: SecurityFinding, startSession: StartSession, quick: boolean): Promise<string> {
+  const text = fixMessage(quick ? finding : { ...finding, quick_fix: null });
+  const sessionId = await startSession(`Fix: ${finding.title}`, text);
+  await client.call('memory.security.finding.update', {
+    project_id: projectId,
+    id: finding.id,
+    status: 'fixing',
+    note: 'session started',
+    by: 'user',
+    session_id: sessionId,
+  });
+  return sessionId;
+}
+
 /** Whether a `memory.security.changed` event is about this project (and, when asked, this finding). */
 function about(projectId: string | null, id?: string) {
   return (_topic: string, data: unknown) => {
@@ -171,8 +197,21 @@ function Security() {
   const [severity, setSeverity] = useShared<Severity | null>('security.severity', null);
   const [showFixed, setShowFixed] = useShared<boolean>('security.showFixed', false);
   const [showQuiet, setShowQuiet] = useShared<boolean>('security.showQuiet', false);
+  const [later, setLater] = useShared<string[]>('security.sameMistakeLater', []);
   const [auditing, setAuditing] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+  const same = useQuery<SameMistakeData>(
+    projectId ? `memory.security.variants:${projectId}` : null,
+    async (c) => {
+      const places = (await c.call<{ findings: SecurityFinding[] }>('memory.security.findings', { project_id: projectId, source: 'variant', status: EVERY }))?.findings ?? [];
+      const ids = Array.from(new Set(places.map((place) => place.variant_of).filter((id): id is string => !!id)));
+      const fixed = ids.length > 0
+        ? (await c.call<{ findings: SecurityFinding[] }>('memory.security.findings', { project_id: projectId, ids }))?.findings ?? []
+        : [];
+      return { places, fixed };
+    },
+    { topics: ['memory.security.changed'], when: about(projectId) },
+  );
   const status = useQuery<SentinelStatus>(
     'skills-security.status',
     (c) => c.call<SentinelStatus>('skills-security.status', {}),
@@ -231,7 +270,11 @@ function Security() {
   const changed = () => {
     void summary.refresh();
     void findings.refresh();
+    void same.refresh();
   };
+  const placesOf = (fixedId: string) => (same.data?.places ?? []).filter((place) => place.variant_of === fixedId);
+  /** Fixed findings whose compared places are shown above the list, until "Not now". */
+  const sameShown = (same.data?.fixed ?? []).filter((fixed) => !later.includes(fixed.id) && placesOf(fixed.id).length > 0);
 
   const auditButton = (
     <button className="detent" type="button" disabled={auditing} onClick={() => void audit()}>{auditing ? 'Starting…' : 'Audit now'}</button>
@@ -258,6 +301,7 @@ function Security() {
             {place && <span className="cx-security-place">{place}</span>}
             <span className="ap faint">{finding.class}</span>
             <span className={`ap ${finding.status === 'fixing' ? 'live' : 'faint'}`}>{finding.status}</span>
+            {finding.source === 'variant' && <span className="ap live" title={finding.variant_of ?? undefined}>same cause as a fixed finding</span>}
             {finding.quick_fix && <span className="ap origin">quick fix</span>}
             {exploitChips(finding).map((chip) => (
               <span key={chip} className={`ap ${chip === 'exploited' ? 'cx-security-sev' : 'faint'}`} data-sev={chip === 'exploited' ? 'critical' : undefined}>{chip}</span>
@@ -268,7 +312,7 @@ function Security() {
           {finding.triage_reason && <div className="cx-security-reason">{finding.triage_reason}</div>}
         </button>
         {open && (
-          <FindingDetail projectId={projectId} root={project.root} row={finding} now={now}
+          <FindingDetail projectId={projectId} root={project.root} row={finding} now={now} places={placesOf(finding.id)}
             startSession={startSession} onSession={(sessionId) => select(projectId, sessionId)}
             onChanged={changed} onForgotten={() => { setSelected(null); changed(); }} />
         )}
@@ -331,6 +375,10 @@ function Security() {
         {!noAuditYet && findings.data && findings.data.length > 0 && shown.length === 0 && quiet.length === 0 && (
           <p className="empty-line">No {severity ? severityLabel(severity) : ''} findings in this list.</p>
         )}
+        {sameShown.map((fixed) => (
+          <SameMistake key={fixed.id} projectId={projectId} root={project.root} fixed={fixed} places={placesOf(fixed.id)}
+            startSession={startSession} onChanged={changed} onLater={() => setLater([...later, fixed.id])} />
+        ))}
         {shown.length > 0 && <ul className="lst cx-security-list">{shown.map(row)}</ul>}
         {quiet.length > 0 && (
           <>
@@ -373,6 +421,9 @@ function SentinelLine({ status, now }: { status: SentinelStatus | undefined; now
       {stale.length > 0 && <span className="ap cx-security-sev" data-sev="medium" title={stale.map((feed) => `${feed.name}: ${feed.note}`).join('\n')}>source down</span>}
       {status.judging > 0 && <span className="ap live">judging {status.judging}</span>}
       {status.investigations > 0 && <span className="ap live">{status.investigations} investigating</span>}
+      {(status.variant_searches ?? 0) > 0 && (
+        <span className="ap live" title="After a fix, the other places with the same mistake are compared with it">same mistake · {status.variant_searches} searching</span>
+      )}
       {!running && <button className="detent" type="button" disabled={busy} onClick={() => void sweep()}>{busy ? 'Starting…' : 'Sweep now'}</button>}
     </span>
   );
@@ -489,14 +540,107 @@ function FleetView({ now, onOpen }: { now: number; onOpen: (projectId: string) =
   );
 }
 
+const VERDICT_GROUPS: { verdict: string; label: string; tone: string }[] = [
+  { verdict: 'found', label: 'Found', tone: 'live' },
+  { verdict: 'ruled_out', label: 'Ruled out', tone: 'origin' },
+  { verdict: 'unknown', label: 'Could not tell', tone: 'faint' },
+];
+
+/**
+ * The same mistake elsewhere: the places compared with one fixed finding, in three groups. "Make N
+ * tasks" starts the usual fix session for each found place still open; nothing changes before.
+ */
+function SameMistake({ projectId, root, fixed, places, startSession, onChanged, onLater }: {
+  projectId: string;
+  root: string;
+  fixed: SecurityFinding;
+  places: SecurityFinding[];
+  startSession: StartSession;
+  onChanged: () => void;
+  onLater?: () => void;
+}) {
+  const client = useClient();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const found = places.filter((place) => place.verdict === 'found');
+  const toFix = found.filter((place) => place.status === 'open');
+  const fixedPlace = placeOf(fixed.sink_path, fixed.sink_line);
+
+  const run = async (key: string, work: () => Promise<void>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await work();
+      onChanged();
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const makeTasks = () => run('make', async () => {
+    for (const place of toFix) await beginFix(client, projectId, place, startSession, false);
+  });
+  /** A place the search only noted becomes an open finding the filter judges. */
+  const takeUp = (place: SecurityFinding) => run(place.id, async () => {
+    await client.call('memory.security.finding.update', { project_id: projectId, id: place.id, status: 'open', note: 'taken up from the search after a fix', by: 'user' });
+  });
+
+  return (
+    <div className="cx-security-same" data-fixed={fixed.id}>
+      <span className="ap live">Same mistake · {found.length === 0 ? 'no other place found' : `${found.length} more place${found.length === 1 ? '' : 's'}`}</span>
+      <p className="cx-security-text">Fixed: {fixed.title}{fixedPlace ? ` (${fixedPlace})` : ''}. Nothing below is changed until you say so.</p>
+      {VERDICT_GROUPS.map((group) => {
+        const list = places.filter((place) => place.verdict === group.verdict);
+        if (list.length === 0) return null;
+        return (
+          <ul key={group.verdict} className="cx-security-history" data-verdict={group.verdict} aria-label={group.label}>
+            {list.map((place) => (
+              <li key={place.id} data-status={place.status}>
+                <span className={`ap ${group.tone}`}>{group.label}</span>
+                {place.sink_path && (
+                  <button type="button" className="cx-file-link" title={place.id}
+                    onClick={() => openInCode({ root, path: relativeTo(root, place.sink_path as string), line: place.sink_line || null })}>
+                    {placeOf(relativeTo(root, place.sink_path), place.sink_line)}
+                  </button>
+                )}
+                {place.status !== 'open' && place.status !== 'noted' && <span className={`ap ${place.status === 'fixing' ? 'live' : 'faint'}`}>{place.status}</span>}
+                {place.status === 'noted' && (
+                  <button className="detent" type="button" disabled={busy !== null} onClick={() => void takeUp(place)}>
+                    {busy === place.id ? 'Opening…' : 'Open as a finding'}
+                  </button>
+                )}
+                <span className="cx-security-what">{place.reason || place.evidence_observed}</span>
+              </li>
+            ))}
+          </ul>
+        );
+      })}
+      {error && <p className="inline-error" role="alert">{error}</p>}
+      {(toFix.length > 0 || onLater) && (
+        <div className="cx-security-acts">
+          {toFix.length > 0 && (
+            <button className="detent send" type="button" disabled={busy !== null} onClick={() => void makeTasks()}>
+              {busy === 'make' ? 'Starting…' : `Make ${toFix.length} task${toFix.length === 1 ? '' : 's'}`}
+            </button>
+          )}
+          {onLater && <button className="detent" type="button" disabled={busy !== null} onClick={onLater}>Not now</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 type Pending = 'accept' | 'gone' | 'reopen' | 'mute';
 
-function FindingDetail({ projectId, root, row, now, startSession, onSession, onChanged, onForgotten }: {
+function FindingDetail({ projectId, root, row, now, places, startSession, onSession, onChanged, onForgotten }: {
   projectId: string;
   root: string;
   row: SecurityFinding;
   now: number;
-  startSession: (title: string, text: string) => Promise<string>;
+  /** The places compared with this finding after its fix. */
+  places: SecurityFinding[];
+  startSession: StartSession;
   onSession: (sessionId: string) => void;
   onChanged: () => void;
   onForgotten: () => void;
@@ -530,20 +674,17 @@ function FindingDetail({ projectId, root, row, now, startSession, onSession, onC
     }
   };
 
-  const update = (next: SecurityStatus, text: string, sessionId?: string) =>
+  const update = (next: SecurityStatus, text: string) =>
     client.call('memory.security.finding.update', {
       project_id: projectId,
       id: finding.id,
       status: next,
       note: text,
       by: 'user',
-      ...(sessionId ? { session_id: sessionId } : {}),
     });
 
   const fix = (quick: boolean) => run(quick ? 'quick' : 'fix', async () => {
-    const text = fixMessage(quick ? finding : { ...finding, quick_fix: null });
-    const sessionId = await startSession(`Fix: ${finding.title}`, text);
-    await update('fixing', 'session started', sessionId);
+    const sessionId = await beginFix(client, projectId, finding, startSession, quick);
     onChanged();
     onSession(sessionId);
   });
@@ -633,11 +774,14 @@ function FindingDetail({ projectId, root, row, now, startSession, onSession, onC
       <div className="cx-security-grade">
         <span className="ap cx-security-sev" data-sev={sev}>{severityLabel(sev)}</span>
         <span className="ap faint">{finding.verdict.replace(/_/g, ' ')}</span>
+        {finding.source === 'variant' && <span className="ap live" title={finding.variant_of ?? undefined}>same cause as a fixed finding</span>}
         {finding.severity_likelihood && <span className="ap faint">likelihood {finding.severity_likelihood}</span>}
         {finding.severity_impact && <span className="ap faint">impact {finding.severity_impact}</span>}
         {finding.source === 'watch' || finding.source === 'sweep'
           ? <span className="ap faint">found by the security sweep</span>
-          : <span className="ap faint">seen in {finding.seen_in} audit{finding.seen_in === 1 ? '' : 's'}</span>}
+          : finding.source === 'variant'
+            ? <span className="ap faint">found by the search after a fix</span>
+            : <span className="ap faint">seen in {finding.seen_in} audit{finding.seen_in === 1 ? '' : 's'}</span>}
         {exploitChips(finding).filter((chip) => chip !== 'sweep').map((chip) => (
           <span key={chip} className={`ap ${chip === 'exploited' ? 'cx-security-sev' : 'faint'}`} data-sev={chip === 'exploited' ? 'critical' : undefined}
             title={chip === 'exploited' ? 'CISA Known Exploited Vulnerabilities' : 'FIRST EPSS: the probability of exploitation in the next 30 days'}>{chip}</span>
@@ -783,6 +927,10 @@ function FindingDetail({ projectId, root, row, now, startSession, onSession, onC
             ))}
           </ul>
         </>
+      )}
+
+      {places.length > 0 && (
+        <SameMistake projectId={projectId} root={root} fixed={finding} places={places} startSession={startSession} onChanged={onChanged} />
       )}
 
       {recheck && (

@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff; --fg: #161616; --dim: #5c5c5c; --rule: #cfcfcf; --fill: #f3f3f3;
+  --mark: #161616; --mark-fg: #ffffff; --bad: #a4262c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161616; --fg: #ededed; --dim: #a0a0a0; --rule: #3a3a3a; --fill: #202020;
+    --mark: #ededed; --mark-fg: #161616; --bad: #f1707b;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161616; --fg: #ededed; --dim: #a0a0a0; --rule: #3a3a3a; --fill: #202020;
+  --mark: #ededed; --mark-fg: #161616; --bad: #f1707b;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--color-background-primary, var(--bg));
+  color: var(--color-text-primary, var(--fg));
+  font: 13px/1.45 var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+main { padding: 12px 16px 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+h1 { margin: 0; font-size: 15px; font-weight: 600; }
+h2 { margin: 16px 0 6px; font-size: 12px; font-weight: 600; color: var(--dim); }
+#status { color: var(--dim); flex: 1 1 auto; }
+button {
+  font: inherit; color: inherit; background: transparent; border: 1px solid var(--rule);
+  padding: 4px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--fg); }
+button:focus-visible, textarea:focus-visible { outline: 1px solid var(--fg); outline-offset: 1px; }
+button:disabled { color: var(--dim); cursor: default; }
+button.main { background: var(--mark); color: var(--mark-fg); border-color: var(--mark); }
+button.main:disabled { background: transparent; color: var(--dim); border-color: var(--rule); }
+#tabs { display: flex; flex-wrap: wrap; gap: 0; margin: 10px 0 8px; }
+#tabs button { margin: 0 -1px -1px 0; }
+#tabs button[aria-selected="true"] { background: var(--mark); color: var(--mark-fg); border-color: var(--mark); position: relative; }
+#stage { position: relative; overflow: hidden; border: 1px solid var(--rule); background: var(--fill); min-height: 48px; }
+#frame { display: block; border: 0; background: #ffffff; transform-origin: 0 0; }
+#empty { margin: 0; padding: 14px; color: var(--dim); }
+#comments { margin: 0; padding: 0 0 0 22px; }
+#comments li { padding: 3px 0; overflow-wrap: anywhere; }
+#comments .where { color: var(--dim); }
+#none { margin: 0; color: var(--dim); }
+form { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+textarea {
+  font: inherit; color: inherit; background: transparent; border: 1px solid var(--rule);
+  padding: 6px 8px; min-height: 56px; resize: vertical; width: 100%;
+}
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+#note { margin: 8px 0 0; min-height: 1.45em; color: var(--dim); overflow-wrap: anywhere; }
+#note.bad { color: var(--bad); }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Mockup</h1>
+    <span id="status"></span>
+    <span class="row">
+      <button id="keep" type="button" hidden>Keep as draft</button>
+      <button id="approve" type="button" class="main" disabled>Approve</button>
+    </span>
+  </header>
+  <div id="tabs" role="tablist" aria-label="Screens"></div>
+  <div id="stage">
+    <iframe id="frame" title="Screen" sandbox="" hidden></iframe>
+    <p id="empty">Waiting for the mockup.</p>
+  </div>
+  <h2 id="heading">Open comments</h2>
+  <ol id="comments"></ol>
+  <p id="none">No open comments.</p>
+  <form id="form">
+    <label for="text" id="label">Comment on this screen</label>
+    <textarea id="text" name="text" disabled></textarea>
+    <span class="row"><button id="add" type="submit" disabled>Add comment</button></span>
+  </form>
+  <p id="note" role="status"></p>
+</main>
+<script type="application/json" id="cx-data">__CX_DATA__</script>
+<script>
+(function () {
+  'use strict';
+
+  // The page speaks the MCP Apps bridge (JSON-RPC 2.0 over postMessage) with the host that
+  // embeds it. It asks nothing of the network: screens come with the page or from the host.
+  var host = window.parent !== window ? window.parent : null;
+  var state = { mockup: null, screens: [], comments: [], documents: {} };
+  var current = null;
+  var shown = '';
+  var ready = false;
+  var busy = false;
+  var confirming = false;
+  var nextId = 1;
+  var waiting = {};
+  var fetching = {};
+
+  function el(id) { return document.getElementById(id); }
+
+  function send(message) { if (host) { host.postMessage(message, '*'); } }
+
+  function request(method, params) {
+    return new Promise(function (resolve, reject) {
+      if (!host) { reject(new Error('This page is not inside a host.')); return; }
+      var id = nextId++;
+      waiting[id] = { resolve: resolve, reject: reject };
+      send({ jsonrpc: '2.0', id: id, method: method, params: params || {} });
+    });
+  }
+
+  function notify(method, params) { send({ jsonrpc: '2.0', method: method, params: params || {} }); }
+
+  function say(text, bad) {
+    var note = el('note');
+    note.textContent = text || '';
+    note.className = bad ? 'bad' : '';
+  }
+
+  function screenOf(id) {
+    for (var i = 0; i < state.screens.length; i++) { if (state.screens[i].id === id) { return state.screens[i]; } }
+    return null;
+  }
+
+  function approved() {
+    var mockup = state.mockup;
+    return !!mockup && mockup.status === 'approved' && mockup.approved_version === mockup.version;
+  }
+
+  // Take a mockup's state: from the page's own data, or from a tool result the host passes on.
+  function apply(next) {
+    if (!next || !next.mockup || !Array.isArray(next.screens)) { return; }
+    var same = state.mockup && state.mockup.id === next.mockup.id && state.mockup.version === next.mockup.version;
+    var documents = next.documents || (same ? state.documents : {});
+    var screens = next.screens.slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    state = { mockup: next.mockup, screens: screens, comments: Array.isArray(next.comments) ? next.comments : [], documents: documents };
+    if (!same) { shown = ''; fetching = {}; confirming = false; }
+    if (!current || !screenOf(current)) { current = screens.length ? screens[0].id : null; }
+    render();
+  }
+
+  function fit() {
+    var screen = screenOf(current);
+    var frame = el('frame');
+    var stage = el('stage');
+    if (!screen || frame.hidden) { stage.style.height = ''; return; }
+    var width = screen.width > 0 ? screen.width : 1280;
+    var height = screen.height > 0 ? screen.height : 800;
+    var scale = Math.min(1, stage.clientWidth / width);
+    frame.style.width = width + 'px';
+    frame.style.height = height + 'px';
+    frame.style.transform = 'scale(' + scale + ')';
+    stage.style.height = Math.ceil(height * scale) + 2 + 'px';
+  }
+
+  function show() {
+    var frame = el('frame');
+    var empty = el('empty');
+    var screen = screenOf(current);
+    if (!state.mockup || !screen) {
+      frame.hidden = true;
+      empty.hidden = false;
+      empty.textContent = state.mockup ? 'This mockup has no screen yet.' : 'Waiting for the mockup.';
+      fit();
+      return;
+    }
+    var text = state.documents[screen.id];
+    if (typeof text === 'string') {
+      var key = state.mockup.id + '/' + screen.id + '@' + state.mockup.version;
+      if (shown !== key) { frame.srcdoc = text; shown = key; }
+      frame.title = screen.name || 'Screen';
+      frame.hidden = false;
+      empty.hidden = true;
+      fit();
+      return;
+    }
+    frame.hidden = true;
+    empty.hidden = false;
+    fit();
+    if (!ready) { empty.textContent = 'Waiting for the host to show this screen.'; return; }
+    empty.textContent = 'Loading the screen.';
+    var mockupId = state.mockup.id;
+    var version = state.mockup.version;
+    var want = mockupId + '/' + screen.id + '@' + version;
+    if (fetching[want]) { return; }
+    fetching[want] = true;
+    request('resources/read', { uri: 'cortex://mockup/' + mockupId + '/' + screen.id }).then(function (result) {
+      var contents = result && result.contents;
+      var got = contents && contents[0] && contents[0].text;
+      if (typeof got !== 'string') { throw new Error('The host gave no screen.'); }
+      if (state.mockup && state.mockup.id === mockupId && state.mockup.version === version) {
+        state.documents[screen.id] = got;
+        show();
+      }
+    }).catch(function () {
+      if (state.mockup && state.mockup.id === mockupId && current === screen.id) {
+        el('empty').textContent = 'This host does not pass the screen on. Its comments are below.';
+      }
+    });
+  }
+
+  function render() {
+    var mockup = state.mockup;
+    el('title').textContent = mockup ? (mockup.title || 'Mockup') : 'Mockup';
+    document.title = el('title').textContent;
+    el('status').textContent = mockup ? ((approved() ? 'Approved' : mockup.status === 'approved' ? 'Changed since it was approved' : 'Draft') + ', version ' + mockup.version) : '';
+
+    var tabs = el('tabs');
+    tabs.textContent = '';
+    tabs.hidden = state.screens.length < 2;
+    state.screens.forEach(function (screen) {
+      var tab = document.createElement('button');
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', screen.id === current ? 'true' : 'false');
+      tab.textContent = screen.name || screen.id;
+      tab.addEventListener('click', function () { current = screen.id; render(); });
+      tabs.appendChild(tab);
+    });
+
+    var list = el('comments');
+    list.textContent = '';
+    state.comments.forEach(function (comment) {
+      var item = document.createElement('li');
+      var where = document.createElement('span');
+      var screen = screenOf(comment.screen_id);
+      where.className = 'where';
+      where.textContent = (screen ? (screen.name || screen.id) : comment.screen_id) + (comment.part ? ', ' + comment.part : '') + ': ';
+      item.appendChild(where);
+      item.appendChild(document.createTextNode(comment.text || ''));
+      list.appendChild(item);
+    });
+    list.hidden = state.comments.length === 0;
+    el('none').hidden = state.comments.length !== 0;
+
+    var open = state.comments.length;
+    var can = ready && !busy && !!mockup;
+    var approve = el('approve');
+    approve.disabled = !can || approved();
+    approve.textContent = approved() ? 'Approved' : confirming ? 'Approve with ' + open + ' open comment' + (open === 1 ? '' : 's') : 'Approve';
+    el('keep').hidden = !confirming;
+    var screenNow = screenOf(current);
+    el('label').textContent = screenNow ? 'Comment on ' + (screenNow.name || screenNow.id) : 'Comment on this screen';
+    el('text').disabled = !can || !screenNow;
+    el('add').disabled = !can || !screenNow;
+    show();
+  }
+
+  function firstText(result) {
+    var content = result && result.content;
+    if (!Array.isArray(content)) { return ''; }
+    for (var i = 0; i < content.length; i++) { if (content[i] && content[i].type === 'text') { return content[i].text || ''; } }
+    return '';
+  }
+
+  // One tool call through the host. The host decides whether it runs; the answer comes as text
+  // and, when it carries the mockup's state, the page takes it.
+  function call(name, args) {
+    busy = true;
+    say('');
+    render();
+    return request('tools/call', { name: name, arguments: args }).then(function (result) {
+      busy = false;
+      var text = firstText(result);
+      if (result && result.isError) { say(text || 'The host refused the call.', true); render(); return false; }
+      say(text);
+      if (result && result.structuredContent) { apply(result.structuredContent); }
+      render();
+      return true;
+    }).catch(function (error) {
+      busy = false;
+      say((error && error.message) || 'The host did not answer.', true);
+      render();
+      return false;
+    });
+  }
+
+  function context(given) {
+    if (!given) { return; }
+    if (given.theme === 'dark' || given.theme === 'light') { document.documentElement.setAttribute('data-theme', given.theme); }
+    var variables = given.styles && given.styles.variables;
+    if (variables && typeof variables === 'object') {
+      Object.keys(variables).forEach(function (name) {
+        if (name.indexOf('--') === 0 && typeof variables[name] === 'string') { document.documentElement.style.setProperty(name, variables[name]); }
+      });
+    }
+  }
+
+  function size() {
+    if (!ready) { return; }
+    var box = document.documentElement.getBoundingClientRect();
+    notify('ui/notifications/size-changed', { width: Math.ceil(box.width), height: Math.ceil(document.body.scrollHeight) });
+  }
+
+  window.addEventListener('message', function (event) {
+    if (!host || event.source !== host) { return; }
+    var message = event.data;
+    if (!message || message.jsonrpc !== '2.0') { return; }
+    if (typeof message.method === 'string') {
+      var asks = message.id !== undefined && message.id !== null;
+      if (message.method === 'ui/notifications/tool-result') {
+        var params = message.params || {};
+        if (params.structuredContent) { apply(params.structuredContent); }
+      } else if (message.method === 'ui/notifications/host-context-changed') {
+        context(message.params);
+      } else if (asks && (message.method === 'ui/resource-teardown' || message.method === 'ping')) {
+        send({ jsonrpc: '2.0', id: message.id, result: {} });
+      } else if (asks) {
+        send({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'method not found: ' + message.method } });
+      }
+      return;
+    }
+    var pending = waiting[message.id];
+    if (!pending) { return; }
+    delete waiting[message.id];
+    if (message.error) { pending.reject(new Error(message.error.message || 'The host refused.')); } else { pending.resolve(message.result || {}); }
+  });
+
+  el('form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var field = el('text');
+    var text = field.value.trim();
+    if (!text || !ready || busy || !state.mockup || !current) { return; }
+    call('mockup_comment', { mockup_id: state.mockup.id, screen_id: current, text: text }).then(function (saved) {
+      if (saved) { field.value = ''; }
+    });
+  });
+
+  el('approve').addEventListener('click', function () {
+    if (!ready || busy || !state.mockup || approved()) { return; }
+    if (state.comments.length && !confirming) { confirming = true; render(); return; }
+    confirming = false;
+    // The person pressed the button (twice when comments are open): that is the confirmation.
+    call('mockup_approve', { mockup_id: state.mockup.id, confirm: true });
+  });
+
+  el('keep').addEventListener('click', function () { confirming = false; render(); });
+
+  window.addEventListener('resize', function () { fit(); size(); });
+  if (typeof ResizeObserver === 'function') { new ResizeObserver(size).observe(document.body); }
+
+  var embedded = null;
+  try { embedded = JSON.parse(el('cx-data').textContent); } catch (error) { embedded = null; }
+  if (embedded) { apply(embedded); } else { render(); }
+
+  if (host) {
+    var me = { name: 'cortex-mockup', version: '1.0.0' };
+    request('ui/initialize', { protocolVersion: '2026-01-26', appInfo: me, clientInfo: me, appCapabilities: {} }).then(function (result) {
+      ready = true;
+      context(result && result.hostContext);
+      notify('ui/notifications/initialized');
+      render();
+      size();
+    }).catch(function () {
+      say('This host shows the mockup only. Comment and approve in CortexCode.');
+      render();
+    });
+  } else {
+    say('Open this mockup in a host that shows MCP Apps to comment or approve.');
+  }
+})();
+</script>
+</body>
+</html>

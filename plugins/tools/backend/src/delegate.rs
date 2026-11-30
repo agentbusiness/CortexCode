@@ -11,7 +11,7 @@
 //! ```text
 //! (:Command {key: provider's job id, provider, provider_name, command, cwd, purpose, background,
 //!     monitored, state*, exit_code, started_ms, finished_ms, duration_ms, text, trace, trace_line,
-//!     wake_pattern, wake_silence_s, session_id, project_id})
+//!     wake_pattern, wake_silence_s, session_id, project_id, call_id})
 //!     -[:ON]->(:Machine)   -[:FOR]->(:Session)   -[:IN]->(:Project)
 //! ```
 //!
@@ -109,6 +109,8 @@ pub struct CommandMeta {
     pub wake_silence_s: Option<u64>,
     pub session_id: String,
     pub project_id: String,
+    /// The model's tool call that ran the command (`ToolCall::id`); empty when the host did.
+    pub call_id: String,
 }
 
 impl CommandMeta {
@@ -160,6 +162,7 @@ impl CommandMeta {
                 "wake_silence_s": self.wake_silence_s,
                 "session_id": self.session_id,
                 "project_id": self.project_id,
+                "call_id": (!self.call_id.is_empty()).then_some(self.call_id.as_str()),
             })),
         );
         node.temporal.insert("state".to_owned(), json!(self.state));
@@ -260,6 +263,7 @@ impl Commands {
                     wake_silence_s: props.get("wake_silence_s").and_then(Value::as_u64),
                     session_id: text("session_id"),
                     project_id: text("project_id"),
+                    call_id: text("call_id"),
                     ..CommandMeta::default()
                 };
                 if !meta.id.is_empty() {
@@ -291,6 +295,49 @@ impl Commands {
         }
     }
 
+    /// The command the tool call `call_id` of `session` handed over, as this app last heard of
+    /// it: from memory while it matters here, else from its node (a finished command is not held).
+    pub async fn of_call(&self, session: &str, call_id: &str) -> Option<CommandMeta> {
+        if call_id.is_empty() {
+            return None;
+        }
+        let held = lock(&self.metas).values().find(|meta| meta.call_id == call_id && meta.session_id == session).cloned();
+        if held.is_some() {
+            return held;
+        }
+        let found = self
+            .graph
+            // `state` is temporal: a whole node leaves it out, so it is its own column.
+            .query(
+                "MATCH (c:Command) WHERE c.call_id = $call AND c.session_id = $session AND c.ended_ms IS NULL RETURN c, c.state AS state LIMIT 1",
+                json!({ "call": call_id, "session": session }),
+                1,
+                1,
+            )
+            .await
+            .ok()?;
+        let row = found.rows.first()?;
+        let props = row.first().and_then(crate::graph::properties)?;
+        let id = crate::graph::text(props, "key");
+        if id.is_empty() {
+            return None;
+        }
+        Some(CommandMeta {
+            id,
+            command: crate::graph::text(props, "command"),
+            cwd: crate::graph::text(props, "cwd"),
+            background: props.get("background").and_then(Value::as_bool).unwrap_or(false),
+            state: row.get(1).and_then(Value::as_str).unwrap_or("lost").to_owned(),
+            exit_code: props.get("exit_code").and_then(Value::as_i64).map(|code| code as i32),
+            started_ms: crate::graph::number(props, "started_ms"),
+            finished_ms: props.get("finished_ms").and_then(Value::as_u64),
+            session_id: session.to_owned(),
+            project_id: crate::graph::text(props, "project_id"),
+            call_id: call_id.to_owned(),
+            ..CommandMeta::default()
+        })
+    }
+
     /// The running background commands of a session (all sessions when None).
     pub fn running(&self, session: Option<&str>) -> Vec<CommandMeta> {
         let mut out: Vec<CommandMeta> = lock(&self.metas).values().filter(|m| m.background && matches!(m.state.as_str(), "running" | "waiting")).filter(|m| session.is_none_or(|s| m.session_id == s)).cloned().collect();
@@ -302,6 +349,8 @@ impl Commands {
 /// What the session asks to run, prepared by `run` (its checks and approvals already passed).
 pub struct Request<'a> {
     pub session_id: &'a str,
+    /// The model's tool call that asks for the command; empty when the host does.
+    pub call_id: &'a str,
     pub project_id: &'a str,
     pub command: &'a str,
     pub cwd: PathBuf,
@@ -360,6 +409,7 @@ impl Request<'_> {
             wake_silence_s: self.watch.as_ref().and_then(|w| w.silence_s),
             session_id: self.session_id.to_owned(),
             project_id: self.project_id.to_owned(),
+            call_id: self.call_id.to_owned(),
             ..CommandMeta::default()
         }
     }

@@ -560,9 +560,86 @@ pub fn with(mut data: Value, attachments: &[Attachment]) -> Value {
     data
 }
 
+/// The pictures a tool answered with (`ToolOutcome::attachments`, each a JSON `Attachment`), as
+/// they are journaled on the `tool_result` entry: only images whose file exists, with the facts
+/// the host reads from the file itself (size, content hash, dimensions). Anything else a tool
+/// sent is left out; previews and descriptions are never taken from a tool.
+pub fn of_tool(values: &[Value]) -> Vec<Attachment> {
+    let mut out = Vec::new();
+    for value in values.iter().take(limits::MAX_ATTACHMENTS) {
+        let Ok(mut attachment) = serde_json::from_value::<Attachment>(value.clone()) else { continue };
+        let path = PathBuf::from(&attachment.path);
+        let Ok(metadata) = std::fs::metadata(&path) else { continue };
+        if attachment.kind != attachment_kinds::IMAGE || !path.is_absolute() || !metadata.is_file() {
+            continue;
+        }
+        if attachment.name.trim().is_empty() {
+            attachment.name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| attachment.path.clone());
+        }
+        if attachment.mime.is_empty() {
+            attachment.mime = mime_of(&attachment.name).to_owned();
+        }
+        attachment.bytes = metadata.len();
+        if metadata.len() <= limits::MAX_ATTACHMENT_BYTES {
+            attachment.sha256 = std::fs::read(&path).ok().map(|bytes| sha256_hex(&bytes));
+        }
+        if attachment.width.is_none() || attachment.height.is_none() {
+            let size = read_head(&path).and_then(|head| image_size(&head));
+            attachment.width = size.map(|(width, _)| width);
+            attachment.height = size.map(|(_, height)| height);
+        }
+        attachment.thumb = None;
+        attachment.listing = None;
+        attachment.description = None;
+        attachment.described_by = None;
+        attachment.pasted_text = false;
+        attachment.lines = None;
+        attachment.preview = None;
+        attachment.test_report = None;
+        attachment.test_notes = None;
+        out.push(attachment);
+    }
+    out
+}
+
 /// Whether an attachment goes to an image-input model as an image part (it needs its content hash).
 fn as_image_part(attachment: &Attachment) -> bool {
     attachment.kind == attachment_kinds::IMAGE && attachment.sha256.is_some()
+}
+
+fn image_part(image: &Attachment) -> ContentPart {
+    ContentPart::Image { sha256: image.sha256.clone().unwrap_or_default(), path: image.path.clone(), mime: image.mime.clone(), width: image.width, height: image.height }
+}
+
+/// A tool-role message for a result that came with pictures: for a model that takes images, the
+/// pictures as parts before the result's text (Qwen renders image parts inside a tool response);
+/// for any other model the text, then each picture's file, which it cannot see.
+pub fn tool_message(ds: &Dataset, output: String, pictures: &[Attachment], image_input: bool) -> ChatMessage {
+    if image_input && pictures.iter().any(as_image_part) {
+        let mut message = ChatMessage::new("tool", output);
+        message.parts = pictures.iter().filter(|picture| as_image_part(picture)).map(image_part).collect();
+        message.parts.push(ContentPart::Text { text: message.content.clone() });
+        return message;
+    }
+    let mut text = output;
+    for picture in pictures.iter().filter(|picture| picture.kind == attachment_kinds::IMAGE) {
+        let dims = match (picture.width, picture.height) {
+            (Some(width), Some(height)) => ds.text("attachment_image_dims", &[("width", &width.to_string()), ("height", &height.to_string())]),
+            _ => String::new(),
+        };
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&ds.text("tool_picture_unseen", &[("path", &picture.path), ("size", &human_size(picture.bytes)), ("dims", &dims)]));
+    }
+    ChatMessage::new("tool", text)
+}
+
+/// The one line that stands for a result's pictures once a settle or a compaction rewrote the
+/// result in place: the pictures leave the prompt there, and only there (see the projection).
+pub fn picture_stub(ds: &Dataset, pictures: &[Attachment]) -> String {
+    let paths: Vec<&str> = pictures.iter().map(|picture| picture.path.as_str()).collect();
+    ds.text("picture_stub", &[("path", &paths.join("`, `"))])
 }
 
 /// What the model reads for a message's attachments (empty when there are none). `image_input`:
@@ -628,17 +705,7 @@ pub fn message_text(ds: &Dataset, text: &str, attachments: &[Attachment], image_
 pub fn user_message(content: String, attachments: &[Attachment], image_input: bool) -> ChatMessage {
     let mut message = ChatMessage::new("user", content);
     if image_input && attachments.iter().any(as_image_part) {
-        message.parts = attachments
-            .iter()
-            .filter(|attachment| as_image_part(attachment))
-            .map(|image| ContentPart::Image {
-                sha256: image.sha256.clone().unwrap_or_default(),
-                path: image.path.clone(),
-                mime: image.mime.clone(),
-                width: image.width,
-                height: image.height,
-            })
-            .collect();
+        message.parts = attachments.iter().filter(|attachment| as_image_part(attachment)).map(image_part).collect();
         message.parts.push(ContentPart::Text { text: message.content.clone() });
     }
     message

@@ -24,6 +24,10 @@ pub mod methods {
     /// part of it can point to the rest: [`super::ArtifactPutParams`] -> [`super::ArtifactPutResult`].
     /// Read back with `read artifact://<id>:<range>` or [`ARTIFACT`].
     pub const ARTIFACT_PUT: &str = "tools.artifact.put";
+    /// The files kept as artifacts (`Artifact` nodes: long outputs, job logs, the browser's
+    /// screenshots and downloads), newest first: [`super::ArtifactListParams`] ->
+    /// [`super::ArtifactListResult`]. Of one session, or of this computer; one kind, or all.
+    pub const ARTIFACT_LIST: &str = "tools.artifact.list";
     /// Create a copy-on-write workspace clone of a project for an agent.
     pub const WORKSPACE_CREATE: &str = "tools.workspace.create";
     pub const WORKSPACE_REMOVE: &str = "tools.workspace.remove";
@@ -102,6 +106,231 @@ pub mod methods {
     /// agent session needs to reach the app: the session's command access and where `cx` is. For
     /// plugins only (the agents plugin starting a frontier worker), never a command.
     pub const AGENT_ENV: &str = "tools.agent.env";
+    /// What became of tool calls whose result never came (the app stopped while they ran):
+    /// [`super::CallEffectsParams`] -> [`super::CallEffectsResult`]. Read from the records each
+    /// call left under its id: the steps it wrote, the background job or delegated command it
+    /// started.
+    pub const CALL_EFFECTS: &str = "tools.call.effects";
+    /// `{}` -> [`super::McpServersResult`]: the outside MCP servers the person added, each with
+    /// its state (stopped, running, failed and why) and its tools. Asking starts nothing.
+    pub const MCP_SERVERS: &str = "tools.mcp.servers";
+    /// [`super::McpConnectParams`] -> [`super::McpServerInfo`]: add an outside MCP server (or
+    /// replace the one of that name), keep it as a record, and connect to it now. A server that
+    /// does not answer is kept and comes back `failed` with the reason. For the app's own
+    /// windows and plugins, never a command of a session.
+    pub const MCP_CONNECT: &str = "tools.mcp.connect";
+    /// [`super::McpRemoveParams`] -> `{removed: bool}`: stop the server, retire its record and
+    /// remove what the Keychain kept for it.
+    pub const MCP_REMOVE: &str = "tools.mcp.remove";
+    /// [`super::McpEnableParams`] -> [`super::McpServerInfo`]: `on` false stops the server and
+    /// takes its tools from the model's list; `on` true connects to it again.
+    pub const MCP_ENABLE: &str = "tools.mcp.enable";
+    /// [`super::McpAnswerParams`] -> [`super::ToolOutcome`]: the person answered (or closed) the
+    /// form an outside server asked with during a tool call. The chat flow calls it when a
+    /// `display.ui` carried `resume`; the answer goes to the server and the call's real result
+    /// comes back (or the server's next form, again in `display.ui` with a `resume`).
+    pub const MCP_ANSWER: &str = "tools.mcp.answer";
+}
+
+/// `tools.mcp.connect`: one outside MCP server, as the person named it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct McpConnectParams {
+    /// The server's name here: lower-case letters, digits, `-` and `_`, at most 32 characters.
+    /// Its tools reach the model as `<name>__<tool>`.
+    pub name: String,
+    /// stdio | http ([`mcp_transports`]).
+    pub transport: String,
+    /// stdio: the program to start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    /// stdio: its arguments.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// stdio: environment variables for the program. The values are kept in the Keychain (the
+    /// Secret Service on Linux), never in the graph or a file; the record holds the names.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub env: std::collections::BTreeMap<String, String>,
+    /// stdio: the folder the program starts in (default: the person's home folder).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// http: the server's address (https, or http on this computer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// http: request headers (an `Authorization`), kept like `env`.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub headers: std::collections::BTreeMap<String, String>,
+}
+
+/// Transports of an outside MCP server.
+pub mod mcp_transports {
+    /// A program started on this computer; JSON-RPC, one message per line, on its stdin and stdout.
+    pub const STDIO: &str = "stdio";
+    /// Streamable HTTP: each message a POST, answered as JSON or as a stream of events.
+    pub const HTTP: &str = "http";
+}
+
+/// States of an outside MCP server ([`McpServerInfo::state`]).
+pub mod mcp_states {
+    /// Not connected: switched off, or not used yet.
+    pub const STOPPED: &str = "stopped";
+    pub const RUNNING: &str = "running";
+    /// The last try to connect failed ([`super::McpServerInfo::reason`] says why); it is tried
+    /// again when it is next used, never in a tight loop.
+    pub const FAILED: &str = "failed";
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct McpRemoveParams {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct McpEnableParams {
+    pub name: String,
+    pub on: bool,
+}
+
+/// One tool of an outside server, as Settings lists it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct McpServerTool {
+    /// The server's own name for it.
+    pub name: String,
+    /// The name the model calls it by (`<server>__<tool>`); empty when the model does not get it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub model_name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
+    /// The tool is in the model's list (`_meta.ui.visibility` absent or with `model`).
+    #[serde(default)]
+    pub for_model: bool,
+    /// An interface of the server may call it (`_meta.ui.visibility` absent or with `app`).
+    #[serde(default)]
+    pub for_app: bool,
+    /// The tool shows an interface in the conversation (it names a `ui://` resource).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub interface: bool,
+}
+
+/// One outside MCP server: its record and what is known of it now.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct McpServerInfo {
+    pub name: String,
+    /// stdio | http.
+    pub transport: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub command: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cwd: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    /// The names of the environment variables kept for it (never their values).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    /// The names of the request headers kept for it (never their values).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub headers: Vec<String>,
+    pub enabled: bool,
+    /// stopped | running | failed ([`mcp_states`]).
+    pub state: String,
+    /// Why it failed, in one sentence that ends with what to do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The protocol revision spoken with it, once connected.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub protocol: String,
+    /// What the server calls itself (`serverInfo`), once connected.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    pub tool_count: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<McpServerTool>,
+    #[serde(default)]
+    pub added_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct McpServersResult {
+    pub servers: Vec<McpServerInfo>,
+}
+
+/// `tools.mcp.answer`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct McpAnswerParams {
+    pub session_id: String,
+    /// The tool call the form was shown for ([`ToolCall::id`]); its `ui` entry carries it.
+    pub call_id: String,
+    /// `display.ui.resume` of the outcome that asked.
+    pub resume: String,
+    /// False when the form was never shown (nobody is there to fill it in) or the run stopped:
+    /// the server is told the question was cancelled. True: the entry's own state says whether
+    /// the person sent it (`answered`) or closed it (`closed`).
+    #[serde(default)]
+    pub shown: bool,
+}
+
+/// The interface a call comes from ([`ExecuteParams::from_ui`]).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct UiOrigin {
+    /// The `ui_id` of the conversation's `ui` entry.
+    pub ui_id: String,
+    /// `payload.server` of an `mcp-app` entry: the outside server whose page asks. Such a page
+    /// may call only that server's tools that are open to interfaces. Empty for any other format.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub server: String,
+}
+
+/// `tools.call.effects`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct CallEffectsParams {
+    pub session_id: String,
+    /// The tool calls asked about (`ToolCall::id`).
+    pub call_ids: Vec<String>,
+    /// The session's workspace: its step log is where a call's file changes are. Absent: only
+    /// jobs and commands are looked up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+}
+
+/// What one tool call left behind.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct CallEffect {
+    pub call_id: String,
+    /// Steps of the workspace's log the call wrote (standing ones; an undone step does not count).
+    #[serde(default)]
+    pub steps: u32,
+    /// The files those steps changed, workspace-relative, each once.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// The background job the call started in this app's own shells.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<CallRun>,
+    /// The command the call handed to a terminal app on this computer (`cmd://<id>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<CallRun>,
+}
+
+/// A job or a delegated command a tool call started, as it is now.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct CallRun {
+    pub id: String,
+    /// `running` | `exited` | `killed` | `lost` (how it ended is not known).
+    pub state: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    /// The command line.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// What the model reads for its output: `artifact://<id>` or `cmd://<id>`.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub read: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct CallEffectsResult {
+    /// One per asked call, in the order asked.
+    pub effects: Vec<CallEffect>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -152,6 +381,9 @@ pub struct McpCallResult {
     /// Files the call changed (relative to the workspace).
     #[serde(default)]
     pub changed_files: Vec<String>,
+    /// Pictures the tool answered with ([`ToolOutcome::attachments`]): each names its file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -180,6 +412,10 @@ pub mod approval_classes {
     /// network, an offline workspace's too). Asked for by the model with a `run`
     /// call's `permission`, in every mode; granted by `tools.approve`.
     pub const LIFT_PREFIX: &str = "lift:";
+    /// `mcp:<server>__<tool>`: that tool of an outside MCP server may be called in the session.
+    /// What it does happens outside this computer's sandbox and step log, so ask mode asks for
+    /// each tool once per session; auto mode calls it like any other tool.
+    pub const MCP_PREFIX: &str = "mcp:";
 }
 
 pub mod topics {
@@ -190,6 +426,9 @@ pub mod topics {
     /// `{workspace, seq}` when the step log of a workspace grew, was undone or lost committed
     /// files ([`super::TimelineResult`] reads it again).
     pub const TIMELINE: &str = "tools.timeline";
+    /// `{name}` when an outside MCP server was added, removed, switched, connected, lost, or
+    /// changed its tools ([`super::methods::MCP_SERVERS`] reads them again).
+    pub const MCP_CHANGED: &str = "tools.mcp.changed";
 }
 
 /// One file of a step of the log ([`TimelineRecord::files`]): what it was and what it became.
@@ -234,6 +473,10 @@ pub struct TimelineRecord {
     /// What the step was for, when known (the tool call's intent, a command's text).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub detail: String,
+    /// The model's tool call the step came from (`ToolCall::id`), when one made it: what links a
+    /// call to its effect after a restart ([`methods::CALL_EFFECTS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call_id: Option<String>,
     pub files: Vec<TimelineFile>,
     /// The steps this one reverted (an undo or a redo).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -396,6 +639,11 @@ fn default_mode() -> String {
 pub struct ExecuteParams {
     pub context: ExecContext,
     pub call: ToolCall,
+    /// Set when an interface in the conversation asks for the call (`chatflow.ui.call`), not the
+    /// model. A page of an outside MCP server names its tool by the server's own name, and gets
+    /// only tools of that same server that are open to interfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_ui: Option<UiOrigin>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -426,6 +674,32 @@ pub struct ToolOutcome {
     /// needs_approval, approval_required, protected_path, sandbox_unavailable, ...).
     #[serde(default)]
     pub error_kind: Option<String>,
+    /// Pictures the tool answers with (`look`): each one a chat-flow `Attachment` object
+    /// (`chatflow::Attachment`: `{kind: "image", path, name, mime, bytes, sha256, width, height}`),
+    /// kept as JSON here so this contract builds without the chat flow's. The bytes stay the file
+    /// `path` names; the chat flow journals the list on the `tool_result` entry and shows the
+    /// pictures to a model that takes images as parts of the tool message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<Value>,
+}
+
+/// Keys of [`ToolOutcome::display`] the chat flow acts on.
+pub mod display_keys {
+    /// An interface for the conversation, written by the chat flow as a `ui` entry.
+    ///
+    /// - `{format: "form", title, payload: {fields, submit, message?}}`: the tool asks the person
+    ///   (`form`). The chat flow waits for `chatflow.ui.answer`, and the answer is the tool's
+    ///   result. With `resume` (a form an outside MCP server asked with, in the middle of a tool
+    ///   call) the chat flow hands the answer on instead: it calls [`super::methods::MCP_ANSWER`]
+    ///   with `resume`, and that method's outcome is the call's result.
+    /// - `{format: "mcp-app", title, from, payload: {server, resource_uri, html, csp?,
+    ///   permissions?, tool_name, tool_input, tool_result}}`: the page an outside MCP server's
+    ///   tool shows. Nothing is waited for: the tool's own text stays the result.
+    pub const UI: &str = "ui";
+    /// `{mockup_id, title, screen_id, name, version}`: the screen a `mockup` call saved.
+    pub const MOCKUP: &str = "mockup";
+    /// `{target, url, title, width, height}`: what a `look` call captured.
+    pub const LOOK: &str = "look";
 }
 
 /// Host read (`tools.read`, not via the model): a text file comes back as its exact content (what
@@ -534,9 +808,51 @@ pub struct JobStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct ArtifactParams {
+    /// The artifact's id; empty when `path` names the file.
+    #[serde(default)]
     pub id: String,
     #[serde(default)]
     pub range: Option<String>,
+    /// An artifact kept under its path (a browser screenshot: `<home>/artifacts/browser/…`, as
+    /// [`ArtifactInfo::path`] or a tool result's attachment names it). Only files inside the home's
+    /// `artifacts` folder are read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// `tools.artifact.list`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ArtifactListParams {
+    /// Only this session's artifacts; absent: every artifact of this computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+    /// Only this kind (`output`, `job`, `screenshot`, `download`, ...).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+}
+
+/// One artifact: a file the app kept, as its `Artifact` node describes it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ArtifactInfo {
+    /// The node's key: the artifact id (`artifact://<id>`), or the file's path for a file another
+    /// plugin wrote (the browser).
+    pub id: String,
+    pub path: String,
+    pub kind: String,
+    #[serde(default)]
+    pub mime: String,
+    #[serde(default)]
+    pub bytes: u64,
+    #[serde(default)]
+    pub created_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ArtifactListResult {
+    /// Newest first.
+    pub artifacts: Vec<ArtifactInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

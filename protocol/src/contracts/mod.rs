@@ -21,6 +21,8 @@ pub mod browser;
 pub mod chatflow;
 #[cfg(feature = "container")]
 pub mod container;
+#[cfg(feature = "design")]
+pub mod design;
 #[cfg(feature = "filebrowser")]
 pub mod filebrowser;
 #[cfg(feature = "frontier")]
@@ -80,6 +82,8 @@ pub const CATEGORIES: &[(&str, &str)] = &[
     ("schedule", "schedule@1"),
     ("stats", "stats@1"),
     ("runner", "runner@1"),
+    ("design", "design@1"),
+    ("agentui", "agentui@1"),
 ];
 
 /// Families: any number of plugins, each in its own category `<family>-<name>` (lowercase letters,

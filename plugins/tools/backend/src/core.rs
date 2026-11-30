@@ -125,6 +125,8 @@ pub struct Core {
     pub sandbox: crate::sandbox::Policy,
     /// Commands the CortexTerm on this Mac ran for this plugin's sessions.
     pub delegated: Arc<crate::delegate::Commands>,
+    /// The outside MCP servers the person added (see [`crate::mcp_client`]).
+    pub mcp: Arc<crate::mcp_client::McpServers>,
 }
 
 /// How a session's commands run: its sandbox, its Python environment and the writes approved for it.
@@ -215,6 +217,7 @@ impl Core {
             file_locks: Mutex::new(HashMap::new()),
             approvals: Mutex::new(HashMap::new()),
             delegated: crate::delegate::Commands::new(graph.clone()),
+            mcp: crate::mcp_client::McpServers::new(graph.clone(), std::time::Duration::from_millis(config.default_timeout_ms)),
             graph,
             edits_since_run: Mutex::new(HashMap::new()),
             created: Mutex::new(HashMap::new()),
@@ -387,6 +390,7 @@ impl Core {
             "session deleted",
         );
         self.jobs.forget_session(session);
+        self.mcp.forget_session(session);
         if inside(self.workspaces.root(), workspace) {
             self.forget_workspace(workspace);
         }

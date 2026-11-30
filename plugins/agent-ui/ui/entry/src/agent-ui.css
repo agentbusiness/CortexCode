@@ -1,0 +1,90 @@
+/* chat.entry.ui@1 — an interface from a tool or an agent, in the conversation. A hairline box with
+   a header that says where it came from and how it is drawn; inside it either the sealed frame or
+   the theme's own controls. Tokens and primitives only: no radius, no shadow, no gradient. */
+
+#cc .cx-aui{border:1px solid var(--rule-2);margin:0 0 12px;min-width:0;max-width:100%;}
+#cc .cx-aui-h{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--rule);flex-wrap:wrap;}
+#cc .cx-aui .grow{flex:1;}
+#cc .cx-aui-b{padding:10px;min-width:0;}
+#cc .cx-aui-title{margin:0 0 8px;font-size:14.5px;line-height:1.45;color:var(--ink);}
+#cc .cx-aui-state{display:block;margin-top:10px;}
+#cc .cx-aui-acts{display:flex;gap:7px;flex-wrap:wrap;padding-top:10px;}
+#cc .cx-aui .detent.go{background:var(--rubric);border-color:var(--rubric);color:var(--ground);}
+#cc .cx-aui .detent.go:disabled{background:transparent;border-color:var(--rule);color:var(--ink-3);}
+#cc .cx-aui .detent.quiet{border-color:transparent;}
+#cc .cx-aui .detent.quiet:hover{border-color:var(--rule-2);}
+#cc .cx-aui .detent{white-space:nowrap;}
+
+/* text */
+#cc .cx-aui-text{margin:0 0 6px;font-size:14.5px;line-height:1.45;color:var(--ink);white-space:pre-wrap;}
+#cc .cx-aui-caption{margin:0 0 6px;font-size:13px;line-height:1.4;color:var(--ink-3);white-space:pre-wrap;}
+#cc .cx-aui-heading{margin:0 0 6px;font-weight:500;line-height:1.25;color:var(--ink);letter-spacing:-.008em;}
+#cc .cx-aui-h1{font-size:22px;} #cc .cx-aui-h2{font-size:19px;} #cc .cx-aui-h3{font-size:17px;}
+#cc .cx-aui-h4{font-size:15.5px;} #cc .cx-aui-h5{font-size:14.5px;font-weight:600;}
+#cc .cx-aui-notshown{display:block;margin:4px 0;line-height:1.5;}
+#cc .cx-aui-hint{margin:4px 0 0;font-size:12.5px;line-height:1.4;color:var(--ink-3);font-style:italic;}
+#cc .cx-aui-problem{display:block;margin:4px 0 0;font-size:12.5px;line-height:1.4;color:var(--rubric);}
+
+/* layout */
+#cc .cx-aui-surface{min-width:0;}
+#cc .cx-aui-surface + .cx-aui-surface{margin-top:10px;padding-top:10px;border-top:1px solid var(--rule);}
+#cc .cx-aui-rowbox{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px 10px;min-width:0;}
+#cc .cx-aui-colbox{display:flex;flex-direction:column;gap:6px;min-width:0;}
+#cc .cx-aui-rowbox > *,#cc .cx-aui-colbox > *{min-width:0;}
+#cc .cx-aui-rowbox > p,#cc .cx-aui-colbox > p{margin:0;}
+#cc .cx-aui-weighted{flex-basis:0;min-width:0;}
+#cc .cx-aui-card{border:1px solid var(--rule);padding:10px;min-width:0;}
+#cc .cx-aui-rule{display:block;height:1px;align-self:stretch;background:var(--rule);margin:4px 0;}
+#cc .cx-aui-rule.upright{width:1px;height:auto;min-height:14px;margin:0 4px;}
+#cc .cx-aui-list{list-style:none;margin:0;padding:0;}
+#cc .cx-aui-list > li{border-bottom:1px solid var(--rule);padding:7px 0;}
+#cc .cx-aui-list > li:last-child{border-bottom:0;}
+#cc .cx-aui-list.across{display:flex;gap:10px;overflow-x:auto;}
+#cc .cx-aui-list.across > li{border-bottom:0;flex:0 0 auto;}
+#cc .cx-aui-image{display:block;max-width:100%;height:auto;}
+#cc .cx-aui-icon{width:14px;height:14px;color:var(--ink-2);flex:0 0 auto;}
+#cc .cx-aui-iconname{white-space:nowrap;}
+#cc .cx-aui-tabs .cx-aui-seg{display:inline-flex;}
+#cc .cx-aui-tab-body{padding-top:10px;}
+#cc .cx-aui-disclosed{margin-top:8px;padding:10px;border:1px solid var(--rule);}
+#cc .cx-aui-button{display:inline-flex;flex-direction:column;align-items:flex-start;}
+
+/* controls */
+#cc .cx-aui-row{border-top:1px solid var(--rule);padding:6px 0;min-width:0;}
+#cc .cx-aui-row-main{display:flex;align-items:center;gap:10px;min-width:0;}
+#cc .cx-aui-block{border-top:1px solid var(--rule);padding:8px 0;display:flex;flex-direction:column;gap:6px;min-width:0;}
+#cc .cx-aui-form > :first-child,#cc .cx-aui-colbox > .cx-aui-row:first-child,#cc .cx-aui-colbox > .cx-aui-block:first-child{border-top:0;}
+#cc .cx-aui-label{font-size:14px;line-height:1.35;color:var(--ink);overflow-wrap:anywhere;}
+#cc .cx-aui-field{height:26px;min-width:0;}
+#cc .cx-aui-row-main .cx-aui-field{flex:0 1 220px;}
+#cc .cx-aui-field input{font-size:12.5px;color-scheme:light dark;}
+#cc .cx-aui-write{min-height:64px;font-size:14.5px;}
+#cc .cx-aui-seg{flex:0 0 auto;flex-wrap:wrap;}
+#cc .cx-aui-choices li:last-child{border-bottom:0;}
+#cc .cx-aui-choices button{padding:8px 10px 8px 14px;}
+#cc .cx-aui-choices button[aria-pressed="true"] .cx-aui-choice{color:var(--rubric);}
+#cc .cx-aui-choice{font-size:14px;color:var(--ink);}
+#cc .cx-aui-multi .cx-aui-row:first-child{border-top:0;}
+#cc .cx-aui .sw:disabled,#cc .cx-aui .seg-set button:disabled,#cc .cx-aui .lst button:disabled{cursor:default;}
+#cc .cx-aui .lst button:disabled:hover{background:transparent;}
+
+/* what was answered */
+#cc .cx-aui-answer{margin:8px 0 0;padding:0;list-style:none;}
+#cc .cx-aui-answer li{display:flex;align-items:baseline;gap:10px;padding:5px 0;border-top:1px solid var(--rule);min-width:0;}
+#cc .cx-aui-answer .cx-aui-answer-v{font-size:14px;color:var(--ink);overflow-wrap:anywhere;white-space:pre-wrap;min-width:0;}
+
+/* the sealed frame */
+#cc .cx-aui-sealed{min-width:0;}
+#cc .cx-aui-frame{display:block;width:100%;border:0;background:transparent;color-scheme:normal;}
+#cc .cx-aui-frame-wait{border:1px solid var(--rule);}
+#cc .cx-aui-declared{display:block;margin-top:8px;line-height:1.5;}
+#cc .cx-aui-consent{margin:10px 0 0;}
+#cc .cx-aui-consent .cx-aui-address{font-family:var(--font-mono);font-size:12.5px;overflow-wrap:anywhere;word-break:break-all;}
+#cc .cx-aui-consent .cx-aui-said{white-space:pre-wrap;overflow-wrap:anywhere;}
+#cc .cx-aui-pre{grid-column:2;margin:6px 0 0;max-height:220px;overflow:auto;font-family:var(--font-mono);font-size:12px;line-height:1.45;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere;}
+#cc .cx-aui-asked{margin-top:10px;border-top:1px solid var(--rule);padding-top:8px;}
+#cc .cx-aui-asked summary{cursor:pointer;}
+#cc .cx-aui-asked ul{list-style:none;margin:6px 0 0;padding:0;}
+#cc .cx-aui-asked li{border-top:1px solid var(--rule);padding:6px 0;min-width:0;}
+#cc .cx-aui-asked-row{display:flex;align-items:baseline;gap:10px;min-width:0;}
+#cc .cx-aui-asked-what{font-size:13.5px;color:var(--ink);overflow-wrap:anywhere;min-width:0;}

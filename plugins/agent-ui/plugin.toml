@@ -1,0 +1,35 @@
+# CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
+# UI packages, shell modules, verification and README together, separable into its own repository
+# (only cc-protocol and @cortex/sdk come from outside). `cortex-pack` builds the folder and packs it
+# into a portable .ccplugin; the frame runs it only as an installed package.
+# Paths are relative to this folder.
+
+[plugin]
+id = "agent-ui"
+name = "Agent interfaces"
+version = "0.1.0"
+description = "Interfaces a tool or an agent answers with, drawn in the conversation: a sealed frame for a tool's own page (MCP Apps, with the older window.openai names), a native renderer for described interfaces (A2UI, forms, MCP elicitation, Adaptive Cards, json-render, Open-JSON-UI), and the conversation as an AG-UI event stream for outside front ends."
+license = "UNLICENSED"
+platforms = ["macos", "linux"]
+
+# The logic plugin: a supervised process speaking CPP/1 to the frame (its own Cargo workspace). It
+# serves the conversation as an AG-UI event stream on a loopback port (`agentui.server` names it).
+[backend]
+category = "agentui"
+contract = "agentui@1"
+dir = "backend"
+build = ["cargo", "build", "--release"]
+exec = "backend/target/release/cc-agent-ui"
+provides = ["agentui.server", "agentui.events"]
+uses = ["frame.journal.read", "frame.session.get", "chatflow-coding.turn"]
+
+# UI packages: one npm workspace rooted at ui/ (own package-lock.json); each package builds
+# <dir>/dist with manifest.json {id, version, slot, entry, css}, which the frame serves.
+[ui]
+dir = "ui"
+build = ["npm", "run", "build"]
+
+[[ui.package]]
+dir = "ui/entry"
+id = "agent-ui.entry"
+slot = "chat.entry.ui@1"

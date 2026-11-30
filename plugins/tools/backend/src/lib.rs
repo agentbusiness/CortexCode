@@ -9,6 +9,7 @@ pub mod cleanup;
 pub mod codeskills;
 pub mod core;
 pub mod delegate;
+pub mod design;
 pub mod doc;
 pub mod exec;
 pub mod graph;
@@ -20,6 +21,9 @@ pub mod lang;
 #[cfg(target_os = "linux")]
 pub mod landlock;
 pub mod langs;
+pub mod mcp_client;
+pub mod mcp_secrets;
+pub mod mcp_wire;
 pub mod pyenv;
 pub mod read;
 pub mod readstate;

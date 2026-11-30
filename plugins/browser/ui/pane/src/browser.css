@@ -19,3 +19,11 @@
 #cc .cx-btab-close:hover{color:var(--rubric);}
 #cc .cx-browser-region{flex:1;min-height:0;margin:0 0 0 16px;border-left:1px solid var(--rule);position:relative;}
 #cc .cx-browser>.inline-error{margin:8px 16px 0 16px;}
+/* Commenting on a part of the page: what was picked, a small field for the comment, and Send. The
+   row sits over the region (the page is a native view; nothing can be drawn on it). */
+#cc .cx-browser-pick{display:flex;align-items:center;gap:8px;padding:6px 0 6px 16px;border-bottom:1px solid var(--rule);min-height:35px;min-width:0;}
+#cc .cx-browser-picked{flex:0 1 auto;min-width:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.6;}
+#cc .cx-browser-comment{flex:1 1 160px;min-width:0;}
+#cc .cx-browser-comment input{font-family:var(--font-reading);font-size:13.5px;letter-spacing:0;}
+#cc .cx-browser-pick .detent{flex:none;white-space:nowrap;}
+#cc .cx-browser-pick .grow{flex:1;}

@@ -10,8 +10,8 @@ use cc_protocol::contracts::frame::{ProjectDeleted, SessionDeleted, topics as fr
 use cc_protocol::contracts::lifecycle::{ProbeCheck, ProbeReport};
 use cc_protocol::contracts::model::ToolCall;
 use cc_protocol::contracts::tools::{
-    AgentEnvParams, AgentEnvResult, ApproveParams, ApproveResult, ArtifactParams, ArtifactPutParams, ArtifactPutResult, ArtifactResult, ExecContext, ExecuteParams, FileEntry, FilesParams, FilesResult,
-    JobListParams, JobParams, JobStatus, McpCallParams, McpCallResult, McpListParams, McpListResult, McpTool, NormalizeParams, NormalizeResult, ReadParams, ReadResult, RedoParams, RunParams, RunResult,
+    AgentEnvParams, AgentEnvResult, ApproveParams, CallEffect, CallEffectsParams, CallEffectsResult, CallRun, ApproveResult, ArtifactListParams, ArtifactListResult, ArtifactParams, ArtifactPutParams, ArtifactPutResult, ArtifactResult, ExecContext, ExecuteParams, FileEntry, FilesParams, FilesResult,
+    JobListParams, JobParams, JobStatus, McpAnswerParams, McpCallParams, McpCallResult, McpConnectParams, McpEnableParams, McpListParams, McpListResult, McpRemoveParams, McpServersResult, McpTool, NormalizeParams, NormalizeResult, ReadParams, ReadResult, RedoParams, RunParams, RunResult,
     SaveParams, SaveResult, SchemasParams, SkillsShownParams, TimelineDiffParams, TimelineParams, UndoParams, WorkspaceCreateParams, WorkspaceListParams,
     WorkspaceListResult, WorkspaceRemoveParams, methods, topics,
 };
@@ -37,6 +37,7 @@ pub const PROVIDES: &[&str] = &[
     methods::JOB_LIST,
     methods::ARTIFACT,
     methods::ARTIFACT_PUT,
+    methods::ARTIFACT_LIST,
     methods::WORKSPACE_CREATE,
     methods::WORKSPACE_REMOVE,
     methods::WORKSPACE_LIST,
@@ -59,6 +60,12 @@ pub const PROVIDES: &[&str] = &[
     methods::MCP_LIST,
     methods::MCP_CALL,
     methods::AGENT_ENV,
+    methods::CALL_EFFECTS,
+    methods::MCP_SERVERS,
+    methods::MCP_CONNECT,
+    methods::MCP_REMOVE,
+    methods::MCP_ENABLE,
+    methods::MCP_ANSWER,
 ];
 
 pub struct ToolsPlugin {
@@ -115,6 +122,8 @@ impl ToolsPlugin {
                 core.jobs.adopt();
                 // Commands CortexTerm was running for a predecessor: how each ended.
                 core.delegated.adopt(Arc::new(CtxHost(ctx.clone())));
+                // The outside MCP servers say when they change (`tools.mcp.changed`).
+                core.mcp.attach(Arc::new(CtxHost(ctx.clone())));
                 crate::guard::Guard::start(core.jobs.clone(), core.shells.groups.clone());
                 core
             })
@@ -140,7 +149,7 @@ impl crate::jobs::Publisher for JobEnds {
             && let Some(meta) = core.jobs.meta(job_id)
             && !meta.cwd.is_empty()
         {
-            let who = Attribution::session(&meta.session_id, "run", &meta.command);
+            let who = Attribution::session(&meta.session_id, "run", &meta.command).of_call(&meta.call_id);
             let cwd = std::path::PathBuf::from(&meta.cwd);
             if let Ok(runtime) = tokio::runtime::Handle::try_current() {
                 runtime.spawn(async move {
@@ -187,6 +196,22 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
                 result.versions[spec.name.as_str()] = json!("service@1");
                 result.tools.push(spec);
             }
+            // The tools of the outside MCP servers the person added (`<server>__<tool>`), and the
+            // guide's line about them only when there are some. A lead session plans and an
+            // offline project has no network: neither gets them.
+            if !params.lead && !offline {
+                let outside = core.mcp.specs().await;
+                if !outside.is_empty() {
+                    schemas::with_outside_tools(&mut result.guide);
+                }
+                for spec in outside {
+                    if result.tools.iter().any(|known| known.name == spec.name) {
+                        continue;
+                    }
+                    result.versions[spec.name.as_str()] = json!("mcp@1");
+                    result.tools.push(spec);
+                }
+            }
             to_value(&result)
         }
         methods::EXECUTE => {
@@ -220,7 +245,7 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
             let params: ReadParams = parse_params(params)?;
             let context = host_context(&params.workspace, params.project_id.as_deref(), params.session_id.as_deref());
             let session =
-                Session { workspace: util::canonical_lenient(&util::expand_home(&params.workspace)), context: &context, python_env: false };
+                Session { workspace: util::canonical_lenient(&util::expand_home(&params.workspace)), context: &context, python_env: false, call_id: "" };
             // Without a session, files come back as their exact text (the UI editor saves what it
             // shows); directories, binary files and URIs as the model-facing view. A read made for a
             // session (the host reading ahead for its model) is the model's own read: the anchored
@@ -270,7 +295,7 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
             let params: RunParams = parse_params(params)?;
             let context = host_context(&params.workspace, None, params.session_id.as_deref());
             let session =
-                Session { workspace: util::canonical_lenient(&util::expand_home(&params.workspace)), context: &context, python_env: true };
+                Session { workspace: util::canonical_lenient(&util::expand_home(&params.workspace)), context: &context, python_env: true, call_id: "" };
             let runtime = core
                 .runtime(host.as_ref(), &context.session_id, &session.workspace, true)
                 .await
@@ -314,6 +339,7 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
                     .jobs
                     .start(crate::jobs::StartRequest {
                         session_id: &context.session_id,
+                        call_id: "",
                         project_id: &identity.project_id,
                         command: &command,
                         cwd: &session.workspace,
@@ -466,8 +492,16 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
             Ok(json!({ "jobs": jobs }))
         }
         methods::ARTIFACT => {
-            let params: ArtifactParams = parse_params(params)?;
-            let bytes = core.artifacts.read(&params.id).map_err(|_| RpcError::not_found(format!("no artifact `{}`", params.id)))?;
+            let mut params: ArtifactParams = parse_params(params)?;
+            // A file another plugin keeps among the artifacts is named by its path.
+            let bytes = match params.path.clone().filter(|path| !path.trim().is_empty()) {
+                Some(path) => {
+                    let bytes = core.artifacts.read_kept(&path).map_err(|error| RpcError::not_found(format!("no artifact at `{path}`: {error}")))?;
+                    params.id = path;
+                    bytes
+                }
+                None => core.artifacts.read(&params.id).map_err(|_| RpcError::not_found(format!("no artifact `{}`", params.id)))?,
+            };
             let total_bytes = bytes.len() as u64;
             let total_lines = crate::artifacts::line_count(&bytes);
             let slice: Vec<u8> = match &params.range {
@@ -500,6 +534,12 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
             let lines = crate::artifacts::line_count(params.text.as_bytes());
             let id = core.artifacts.store(params.text.as_bytes(), params.session_id.as_deref()).map_err(|error| RpcError::internal(format!("keeping the artifact failed: {error}")))?;
             to_value(&ArtifactPutResult { id, lines })
+        }
+        methods::ARTIFACT_LIST => {
+            let params: ArtifactListParams = if params.is_null() { ArtifactListParams::default() } else { parse_params(params)? };
+            let session = params.session_id.as_deref().filter(|session| !session.is_empty());
+            let kind = params.kind.as_deref().filter(|kind| !kind.is_empty());
+            to_value(&ArtifactListResult { artifacts: core.artifacts.list(session, kind).await? })
         }
         methods::WORKSPACE_CREATE => {
             let params: WorkspaceCreateParams = parse_params(params)?;
@@ -543,7 +583,7 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
             let result = save(&core, &params);
             if let Ok(result) = &result {
                 let mode = std::fs::metadata(&target).ok().map(|meta| { use std::os::unix::fs::PermissionsExt; meta.permissions().mode() & 0o777 }).unwrap_or(0o644);
-                log.record_edit(&Attribution { actor: "user".to_owned(), session_id: None, label: "edit".to_owned(), detail: "editor".to_owned() }, &result.path, before.as_deref(), Some(params.content.as_bytes()), mode);
+                log.record_edit(&Attribution { actor: "user".to_owned(), session_id: None, label: "edit".to_owned(), detail: "editor".to_owned(), call_id: None }, &result.path, before.as_deref(), Some(params.content.as_bytes()), mode);
             }
             log.end_quiet();
             let result = result?;
@@ -666,7 +706,13 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
             for spec in crate::services::specs(host.as_ref()).await {
                 result.tools.push(spec);
             }
-            let tools = result.tools.into_iter().map(|spec| McpTool { name: spec.name, description: spec.description, input_schema: spec.parameters }).collect();
+            // A form is shown in a conversation of this app; a worker's CLI asks its lead instead.
+            let tools = result
+                .tools
+                .into_iter()
+                .filter(|spec| spec.name != crate::design::FORM)
+                .map(|spec| McpTool { name: spec.name, description: spec.description, input_schema: spec.parameters })
+                .collect();
             to_value(&McpListResult { tools, guide: result.guide })
         }
         methods::MCP_CALL => {
@@ -694,13 +740,15 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
             };
             let context = ExecContext { project_id, session_id, workspace: params.workspace.clone(), mode: "auto".to_owned(), edit_format: None, lead: params.lead };
             let child_cancel = cancel.child_token();
-            let task = tokio::spawn(async move { exec::execute(&core, &host, ExecuteParams { context, call }, items, child_cancel).await });
+            let task = tokio::spawn(async move { exec::execute(&core, &host, ExecuteParams { context, call, from_ui: None }, items, child_cancel).await });
             let guard = CancelOnDrop(cancel.clone());
             let outcome = task.await.map_err(|error| RpcError::internal(format!("tool task failed: {error}")))?;
             drop(guard);
             // An approval the model cannot give: what was asked stays in the text, so the worker
             // tells its lead instead of waiting.
-            to_value(&McpCallResult { ok: outcome.ok && !outcome.needs_approval, text: outcome.output, changed_files: outcome.changed_files })
+            // A form has no conversation to be shown in here: its text says so, and it is not done.
+            let unshown = outcome.display.get(cc_protocol::contracts::tools::display_keys::UI).is_some();
+            to_value(&McpCallResult { ok: outcome.ok && !outcome.needs_approval && !unshown, text: outcome.output, changed_files: outcome.changed_files, attachments: outcome.attachments })
         }
         methods::AGENT_ENV => {
             if params.get("_command_session").is_some() {
@@ -729,6 +777,56 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
                 env.insert("CORTEX_PROJECT_ID".to_owned(), project_id);
             }
             to_value(&AgentEnvResult { env, cx: cx.to_string_lossy().into_owned() })
+        }
+        methods::CALL_EFFECTS => {
+            let params: CallEffectsParams = parse_params(params)?;
+            // The session's step log, opened from the graph when this instance has not used it yet.
+            let log = match params.workspace.as_deref().map(str::trim).filter(|workspace| !workspace.is_empty()) {
+                Some(workspace) => Some(core.steps.open(&util::canonical_lenient(&util::expand_home(workspace))).await),
+                None => None,
+            };
+            let mut effects = Vec::with_capacity(params.call_ids.len());
+            for call_id in &params.call_ids {
+                let (steps, files) = log.as_ref().map(|log| log.of_call(&params.session_id, call_id)).unwrap_or_default();
+                let job = core.jobs.of_call(&params.session_id, call_id).await.map(|meta| CallRun {
+                    read: format!("artifact://{}", meta.artifact),
+                    id: meta.job_id,
+                    state: meta.state,
+                    exit_code: meta.exit_code,
+                    text: meta.command,
+                });
+                let command = core.delegated.of_call(&params.session_id, call_id).await.map(|meta| {
+                    let status = delegated_status(&meta);
+                    CallRun { read: format!("cmd://{}", meta.id), id: meta.id, state: status.state, exit_code: meta.exit_code, text: meta.command }
+                });
+                effects.push(CallEffect { call_id: call_id.clone(), steps, files, job, command });
+            }
+            to_value(&CallEffectsResult { effects })
+        }
+        methods::MCP_SERVERS => to_value(&McpServersResult { servers: core.mcp.servers().await }),
+        methods::MCP_CONNECT | methods::MCP_REMOVE | methods::MCP_ENABLE => {
+            // The person's own doing, in Settings: never a command of a session's shell.
+            if params.get("_command_session").is_some() {
+                return Err(RpcError::new(codes::CONTRACT_VIOLATION, "MCP servers are added and removed in Settings, not by a command"));
+            }
+            match method.as_str() {
+                methods::MCP_CONNECT => {
+                    let params: McpConnectParams = parse_params(params)?;
+                    to_value(&core.mcp.add(params).await?)
+                }
+                methods::MCP_REMOVE => {
+                    let params: McpRemoveParams = parse_params(params)?;
+                    Ok(json!({ "removed": core.mcp.remove(&params.name).await? }))
+                }
+                _ => {
+                    let params: McpEnableParams = parse_params(params)?;
+                    to_value(&core.mcp.enable(&params.name, params.on).await?)
+                }
+            }
+        }
+        methods::MCP_ANSWER => {
+            let params: McpAnswerParams = parse_params(params)?;
+            to_value(&core.mcp.answer(&core, host.as_ref(), params, &cancel).await?)
         }
         other => Err(RpcError::unknown_method(other)),
     }
@@ -854,6 +952,7 @@ pub async fn probe(core: &Arc<Core>, host: Arc<dyn Host>) -> ProbeReport {
     let call = |name: &str, args: Value| ExecuteParams {
         context: context.clone(),
         call: ToolCall { id: "p".into(), name: name.into(), arguments: args.to_string() },
+        from_ui: None,
     };
     let mut check = |name: &str, started: Instant, result: Result<String, String>| {
         let (ok, detail) = match result {
@@ -1028,6 +1127,8 @@ impl Plugin for ToolsPlugin {
         Box::pin(async move {
             let core = core.await;
             core.jobs.adopt();
+            // The outside MCP servers that are switched on start in the background.
+            core.mcp.warm();
             // The approvals, the workspace clones and the venvs come from the graph; the memory
             // plugin may start later, so this does not hold up serving.
             let loading = core.clone();
@@ -1047,6 +1148,8 @@ impl Plugin for ToolsPlugin {
         self.handed_off.store(true, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async move {
             let core = core.await;
+            // The outside MCP servers end with this instance; the successor starts them again.
+            core.mcp.shutdown().await;
             // The successor reads the jobs and steps from the graph: what is queued is written first.
             core.graph.flush(Duration::from_secs(5)).await;
             Ok(json!({ "read_state": core.read_state.export(), "skills_attached": core.read_state.export_skills() }))
@@ -1106,7 +1209,7 @@ impl Plugin for ToolsPlugin {
                     && meta.background
                     && !meta.cwd.is_empty()
                 {
-                    let who = Attribution::session(&meta.session_id, "run", &meta.command);
+                    let who = Attribution::session(&meta.session_id, "run", &meta.command).of_call(&meta.call_id);
                     let log = core.steps.open(std::path::Path::new(&meta.cwd)).await;
                     let _ = tokio::task::spawn_blocking(move || log.reconcile(&who)).await;
                 }
@@ -1120,6 +1223,7 @@ impl Plugin for ToolsPlugin {
         Box::pin(async move {
             let core = core.await;
             core.shells.shutdown().await;
+            core.mcp.shutdown().await;
             // A shutdown without a handoff is a full stop: background jobs end with the session
             // host instead of running on unowned. After a handoff the successor owns them.
             if !handed_off {

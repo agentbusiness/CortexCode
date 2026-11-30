@@ -93,6 +93,12 @@ frontier_task = "Your task: {title}\n\n{brief}"
 frontier_plan = "\n\nThe planner's steps:\n{plan}"
 frontier_touches = "\n\nThe code this task claims: {touches}."
 frontier_checks = "\n\nIt is done when these pass from the project root:{checks}"
+# A screen check of the task (the built page against an approved mockup screen). The host compares
+# after the run; the worker can compare and look itself with the same tools.
+frontier_screens = "\n\nIt is also done only when the built page matches the approved mockup screen, part by part (the parts are the elements with a `data-cx` attribute; keep each `data-cx` value on the element that implements it):{screens}\nCheck it yourself before you report: `mockup_compare` lists what the built page still does differently, `mockup_show` shows the screen, and `view_page` shows the built page as a picture. When a difference is listed, fix it and compare again until none is left."
+frontier_screen = "\n- mockup `{mockup}`, screen `{screen}`, version {version}; {page}"
+frontier_screen_page = "the built page is at {url}"
+frontier_screen_page_open = "open the built page with run `cx browser open <url>` and give `mockup_compare` that address"
 frontier_go = "\n\nStart with the code the task names: read it with the cortex tools, then make the change."
 # The project's own rules, first in a new CLI session's first message (the CLI runs outside the
 # project's folder, so it does not find them itself); the task follows, last.
