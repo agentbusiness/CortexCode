@@ -143,8 +143,10 @@ dependencies = [
  "tokio",
  "tree-sitter-css",
  "tree-sitter-html",
+ "tree-sitter-json",
  "tree-sitter-less",
  "tree-sitter-scss-modern",
+ "tree-sitter-typescript",
 ]
 
 [[package]]
@@ -1730,6 +1732,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tree-sitter-json"
+version = "0.24.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d727acca406c0020cffc6cf35516764f36c8e3dc4408e5ebe2cb35a947ec471"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
 name = "tree-sitter-language"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1750,6 +1762,16 @@ name = "tree-sitter-scss-modern"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "25a8a065b5f7d5ac0f8e3944079fa2a1aff9edb56217ce3d74c5923d51b1ff01"
+dependencies = [
+ "cc",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-typescript"
+version = "0.23.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c5f76ed8d947a75cc446d5fccd8b602ebf0cde64ccf2ffa434d873d7a575eff"
 dependencies = [
  "cc",
  "tree-sitter-language",

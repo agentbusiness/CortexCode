@@ -51,20 +51,12 @@ pub fn set(account: &str, value: &str) -> Result<(), String> {
     store::set(SERVICE, account, value)
 }
 
-pub fn delete(account: &str) -> Result<(), String> {
-    store::delete(SERVICE, account)
-}
-
 pub async fn get_async(account: String) -> Result<Option<String>, String> {
     tokio::task::spawn_blocking(move || get(&account)).await.map_err(|error| error.to_string())?
 }
 
 pub async fn set_async(account: String, value: String) -> Result<(), String> {
     tokio::task::spawn_blocking(move || set(&account, &value)).await.map_err(|error| error.to_string())?
-}
-
-pub async fn delete_async(account: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || delete(&account)).await.map_err(|error| error.to_string())?
 }
 
 /// Whether the store answers: a lookup of an item nobody made comes back empty, not failed.
@@ -149,18 +141,6 @@ mod store {
         Ok(())
     }
 
-    pub fn delete(service: &str, account: &str) -> Result<(), String> {
-        let output = Command::new(SECURITY)
-            .args(["delete-generic-password", "-s", service, "-a", account])
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|error| format!("cannot run {SECURITY}: {error}"))?;
-        if output.status.success() || output.status.code() == Some(NOT_FOUND) {
-            return Ok(());
-        }
-        Err(format!("Keychain: {}", String::from_utf8_lossy(&output.stderr).trim()))
-    }
-
     /// The command that prints the value (both arguments already shell words).
     pub fn lookup_command(service: &str, account: &str) -> String {
         format!("{SECURITY} find-generic-password -s {service} -a {account} -w 2>/dev/null")
@@ -217,12 +197,6 @@ mod store {
         let label = format!("--label={service} ({account})");
         let output = run("store", &[label.as_str()], service, account, Some(secret))?;
         if output.status.success() { Ok(()) } else { Err(failed(&output)) }
-    }
-
-    /// `clear` exits 0 whether or not an item matched.
-    pub fn delete(service: &str, account: &str) -> Result<(), String> {
-        let output = run("clear", &[], service, account, None)?;
-        if output.status.success() || output.stderr.iter().all(u8::is_ascii_whitespace) { Ok(()) } else { Err(failed(&output)) }
     }
 
     /// The command that prints the value (both arguments already shell words).

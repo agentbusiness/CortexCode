@@ -22,10 +22,6 @@ pub struct FileSpec {
     pub name: String,
     pub bytes: u64,
     pub sha256: String,
-    #[serde(default)]
-    pub license: String,
-    #[serde(default)]
-    pub verified: String,
 }
 
 impl FileSpec {
@@ -59,8 +55,6 @@ pub struct ModelSpec {
     pub id: String,
     pub order: u32,
     pub label: String,
-    #[serde(default)]
-    pub license: String,
     #[serde(default)]
     pub can_edit: bool,
     #[serde(default)]
@@ -103,9 +97,6 @@ pub struct MachineSpec {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct HelperSpec {
-    pub label: String,
-    #[serde(default)]
-    pub license: String,
     #[serde(default)]
     pub side: u32,
     #[serde(flatten)]

@@ -58,10 +58,6 @@ impl Work {
         work
     }
 
-    pub fn id(&self) -> String {
-        self.job.id.clone()
-    }
-
     /// Tell the manager and the window.
     fn tell(&self) {
         self.core.tell(Msg::Job(Box::new(self.job.clone())));
@@ -95,16 +91,6 @@ impl Work {
 
     pub fn set_deployment(&mut self, deployment_id: &str) {
         self.job.deployment_id = Some(deployment_id.to_owned());
-        self.tell();
-    }
-
-    /// One more step, after the ones planned (a server that needs Docker installed first).
-    pub fn add_step(&mut self, id: &str, title: &str, before: Option<&str>) {
-        let step = JobStep { id: id.to_owned(), title: title.to_owned(), state: job_state::WAITING.to_owned(), ..JobStep::default() };
-        match before.and_then(|before| self.job.steps.iter().position(|s| s.id == before)) {
-            Some(at) => self.job.steps.insert(at, step),
-            None => self.job.steps.push(step),
-        }
         self.tell();
     }
 

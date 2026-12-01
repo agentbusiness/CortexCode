@@ -355,7 +355,7 @@ fn debug_mode(app: &App, files: &[(String, String)], findings: &mut Vec<Finding>
 }
 
 /// 4. Admin-looking pages without a sign-in check: a guess from names, said so.
-fn admin_routes(app: &App, files: &[(String, String)], findings: &mut Vec<Finding>) {
+fn admin_routes(files: &[(String, String)], findings: &mut Vec<Finding>) {
     static AUTH: OnceLock<Option<Regex>> = OnceLock::new();
     let Some(auth) = AUTH.get_or_init(|| Regex::new(r"(?i)(auth|session|clerk|currentUser|getUser|requireUser|requireAdmin|isAdmin|protect|signIn|login|lucia|next-auth|withAuth|getServerSession|redirect\(['\x22]/login)").ok()) else { return };
     let middleware = files.iter().any(|(path, text)| (path == "middleware.ts" || path == "middleware.js" || path == "src/middleware.ts" || path == "src/middleware.js") && auth.is_match(text));
@@ -589,7 +589,7 @@ pub async fn run(core: &Core, app: &App, output: Option<&Path>) -> CheckResult {
     env_files(app, &mut findings);
     dependencies(core, app, &mut findings, &mut skipped).await;
     debug_mode(app, &files, &mut findings);
-    admin_routes(app, &files, &mut findings);
+    admin_routes(&files, &mut findings);
     compose_ports(app, &mut findings);
     data_rules(&files, &mut findings);
     if let Some(output) = output {

@@ -130,18 +130,6 @@ pub fn props_of(cell: &Value) -> Map<String, Value> {
     cell.get("properties").and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
-/// A row `[node, temporal value, ...]`: the node's properties with each temporal value under its
-/// name (a temporal property is read by name, beside the node).
-pub fn row_props(row: &[Value], temporal: &[&str]) -> Map<String, Value> {
-    let mut props = props_of(row.first().unwrap_or(&Value::Null));
-    for (at, name) in temporal.iter().enumerate() {
-        if let Some(value) = row.get(at + 1).filter(|value| !value.is_null()) {
-            props.insert((*name).to_owned(), value.clone());
-        }
-    }
-    props
-}
-
 pub fn text(props: &Map<String, Value>, name: &str) -> String {
     props.get(name).and_then(Value::as_str).unwrap_or_default().to_owned()
 }
@@ -152,14 +140,6 @@ pub fn opt_text(props: &Map<String, Value>, name: &str) -> Option<String> {
 
 pub fn number(props: &Map<String, Value>, name: &str) -> u64 {
     props.get(name).and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.max(0.0) as u64))).unwrap_or(0)
-}
-
-pub fn opt_number(props: &Map<String, Value>, name: &str) -> Option<u64> {
-    props.get(name).filter(|v| !v.is_null()).map(|_| number(props, name))
-}
-
-pub fn float(props: &Map<String, Value>, name: &str) -> f64 {
-    props.get(name).and_then(Value::as_f64).unwrap_or(0.0)
 }
 
 pub fn texts(props: &Map<String, Value>, name: &str) -> Vec<String> {

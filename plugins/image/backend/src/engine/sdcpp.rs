@@ -399,11 +399,6 @@ impl SdCpp {
         }
     }
 
-    pub fn version(&self) -> String {
-        // SAFETY: a plain getter.
-        self.api.text(unsafe { (self.api.version)() })
-    }
-
     fn free_ctx(&mut self) {
         if self.ctx.0.is_null() {
             return;
@@ -490,10 +485,6 @@ unsafe extern "C" fn on_preview(_step: c_int, frame_count: c_int, frames: *const
 }
 
 impl Engine for SdCpp {
-    fn name(&self) -> String {
-        format!("stable-diffusion.cpp {} ({})", self.version(), self.backend())
-    }
-
     fn backend(&self) -> &str {
         // SAFETY: a static string of the library.
         let text = unsafe { (self.api.backend)() };
@@ -502,10 +493,6 @@ impl Engine for SdCpp {
         }
         // SAFETY: static for the library's lifetime, which `self` holds.
         unsafe { CStr::from_ptr(text) }.to_str().unwrap_or("unknown")
-    }
-
-    fn device(&self) -> Option<Device> {
-        self.api.device()
     }
 
     fn device_reader(&self) -> DeviceReader {

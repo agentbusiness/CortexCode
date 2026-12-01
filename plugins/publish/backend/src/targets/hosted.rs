@@ -62,10 +62,6 @@ fn fly_app(root: &std::path::Path) -> Option<String> {
 }
 
 impl Adapter for Fly {
-    fn kind(&self) -> &'static str {
-        kinds::FLY
-    }
-
     fn prepare<'a>(&'a self, core: &'a Arc<Core>, app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "Fly.io".to_owned();
@@ -189,10 +185,6 @@ impl Render {
 }
 
 impl Adapter for Render {
-    fn kind(&self) -> &'static str {
-        kinds::RENDER
-    }
-
     fn prepare<'a>(&'a self, _core: &'a Arc<Core>, app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "Render".to_owned();
@@ -302,10 +294,6 @@ impl Adapter for Render {
 pub struct Railway;
 
 impl Adapter for Railway {
-    fn kind(&self) -> &'static str {
-        kinds::RAILWAY
-    }
-
     fn prepare<'a>(&'a self, _core: &'a Arc<Core>, _app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "Railway".to_owned();

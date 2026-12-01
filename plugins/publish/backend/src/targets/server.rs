@@ -348,10 +348,6 @@ pub(crate) fn start_version(site: &str, version: u32, env: bool) -> String {
 }
 
 impl Adapter for Server {
-    fn kind(&self) -> &'static str {
-        "server"
-    }
-
     fn prepare<'a>(&'a self, core: &'a Arc<Core>, app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             let raw = add.host.clone().or_else(|| target.host.clone()).map(|host| host.trim().trim_start_matches("ssh://").trim_end_matches('/').to_owned()).filter(|host| !host.is_empty());

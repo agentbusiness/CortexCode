@@ -12,9 +12,8 @@
 //!   picture; then the files are written directly and the result says they are not undoable.
 
 use crate::engine::Pixels;
-use crate::frame::{self, Frame};
+use crate::frame::Frame;
 use crate::pixels;
-use base64::Engine as _;
 use cc_protocol::contracts::image::SavedFile;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -192,34 +191,6 @@ fn next_project(root: &Path) -> bool {
     std::fs::read_to_string(root.join("package.json")).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).is_some_and(|manifest| {
         ["dependencies", "devDependencies"].iter().any(|field| manifest.get(field).and_then(|deps| deps.get("next")).is_some())
     })
-}
-
-/// Write `outs` into the project as one step that can be undone; false when they had to be
-/// written directly (no tools plugin with `tools.save.many`).
-pub async fn write(frame: &Frame, root: &Path, outs: &[Out], label: &str) -> Result<bool, String> {
-    let files: Vec<Value> = outs
-        .iter()
-        .map(|out| json!({ "path": out.path.to_string_lossy(), "content": "", "content_base64": base64::engine::general_purpose::STANDARD.encode(&out.bytes) }))
-        .collect();
-    let params = json!({ "workspace": root.to_string_lossy(), "files": files, "author": "host", "detail": label });
-    match frame.call("tools.save.many", params).await {
-        Ok(_) => Ok(true),
-        Err(error) if frame::absent(&error) => {
-            tracing::info!("image: tools.save.many is not served ({}); the files are written directly", error.message);
-            for out in outs {
-                let target = root.join(&out.path);
-                if !target.starts_with(root) {
-                    return Err(format!("{} is outside the project", out.path.display()));
-                }
-                if let Some(parent) = target.parent() {
-                    std::fs::create_dir_all(parent).map_err(|error| format!("cannot create {}: {error}", parent.display()))?;
-                }
-                std::fs::write(&target, &out.bytes).map_err(|error| format!("cannot write {}: {error}", target.display()))?;
-            }
-            Ok(false)
-        }
-        Err(error) => Err(format!("the files were not written ({})", error.message)),
-    }
 }
 
 pub fn saved(outs: &[Out]) -> Vec<SavedFile> {

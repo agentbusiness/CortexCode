@@ -156,9 +156,10 @@ function PublishCard() {
     if (!getShared('card.open')) setShared('overlay.open', false);
   };
   const goBack = () => {
-    if (back.length === 0) return close();
+    const previous = back[back.length - 1];
+    if (previous === undefined) return close();
     setProblem(null);
-    setView(back[back.length - 1]);
+    setView(previous);
     setBack((stack) => stack.slice(0, -1));
   };
 
@@ -754,7 +755,7 @@ function Site(props: {
   const [mode, setMode] = useState(live.access_mode);
   const [password, setPassword] = useState('');
   const [guest, setGuest] = useState('');
-  const [span, setSpan] = useState(INVITE_SPANS[1].days);
+  const [span, setSpan] = useState(INVITE_SPANS[1]?.days ?? 7);
   const [link, setLink] = useState<string | null>(null);
   const [sureOff, setSureOff] = useState(false);
   const [domainOpen, setDomainOpen] = useState(false);

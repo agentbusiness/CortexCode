@@ -113,9 +113,3 @@ pub async fn set_up_on_cloudflare(token: &str, domain: &str, records: &[DnsRecor
     }
     Ok(())
 }
-
-/// Domain Connect: the provider's template flow. Needs a service template registered with each
-/// DNS provider under our name; until then, nothing is offered.
-pub fn domain_connect(_domain: &str) -> Option<String> {
-    None
-}

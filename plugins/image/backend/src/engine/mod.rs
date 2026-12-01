@@ -122,12 +122,8 @@ pub struct Device {
 pub type DeviceReader = Arc<dyn Fn() -> Option<Device> + Send + Sync>;
 
 pub trait Engine: Send {
-    /// `stable-diffusion.cpp (metal)`.
-    fn name(&self) -> String;
     /// `metal`, `cuda`, `vulkan`.
     fn backend(&self) -> &str;
-    /// The graphics device the engine runs on; None when there is none.
-    fn device(&self) -> Option<Device>;
     /// The same question, answerable from any thread while the engine's thread is busy.
     fn device_reader(&self) -> DeviceReader;
     /// Make `spec` the loaded model (the files load lazily, at the first picture); a different

@@ -167,10 +167,6 @@ fn node_failed(work: &mut Work, step: &str, error: RpcError) -> Failure {
 }
 
 impl Adapter for MeshNode {
-    fn kind(&self) -> &'static str {
-        "mesh-node"
-    }
-
     fn prepare<'a>(&'a self, core: &'a Arc<Core>, _app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             let node = add.host.clone().map(|host| host.trim().to_owned()).filter(|host| !host.is_empty()).or_else(|| target.host.clone()).unwrap_or_default();

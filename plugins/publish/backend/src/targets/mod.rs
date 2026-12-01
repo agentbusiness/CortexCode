@@ -93,8 +93,6 @@ pub struct Outcome {
 
 /// One kind of target.
 pub trait Adapter: Send + Sync {
-    fn kind(&self) -> &'static str;
-
     /// Make the target usable: keep the token, look at the server, find the account. Sets
     /// `target.ready`, `note`, `consent`, `label` and what it learned (`arch`, `account`,
     /// `remote_id`, `repo`).

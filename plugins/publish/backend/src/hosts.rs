@@ -31,9 +31,6 @@ pub struct Host {
     /// An npm package run with npx.
     #[serde(default)]
     pub cli: String,
-    /// A program found on the PATH.
-    #[serde(default)]
-    pub program: String,
     #[serde(default)]
     pub version: String,
     /// The quick link's flag that lets only invited people through (cloudflared's
@@ -41,8 +38,6 @@ pub struct Host {
     /// anyone with the address.
     #[serde(default)]
     pub invite_flag: String,
-    #[serde(default)]
-    pub verified: String,
 }
 
 impl Host {

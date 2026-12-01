@@ -47,7 +47,6 @@ enum Msg {
 /// What is known of the engine from the start.
 #[derive(Debug, Clone)]
 pub struct EngineInfo {
-    pub name: String,
     pub backend: String,
 }
 
@@ -69,7 +68,7 @@ impl Worker {
             Ok(engine) => engine,
             Err(why) => return Worker { sender: None, engine: Err(why), stopper: None, device: None, loaded: Arc::new(AtomicBool::new(false)) },
         };
-        let info = EngineInfo { name: engine.name(), backend: engine.backend().to_owned() };
+        let info = EngineInfo { backend: engine.backend().to_owned() };
         let stopper = engine.stopper();
         let device = engine.device_reader();
         let loaded = Arc::new(AtomicBool::new(false));

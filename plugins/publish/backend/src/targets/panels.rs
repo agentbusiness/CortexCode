@@ -130,10 +130,6 @@ impl Panel {
 }
 
 impl Adapter for Panel {
-    fn kind(&self) -> &'static str {
-        self.kind
-    }
-
     fn prepare<'a>(&'a self, _core: &'a Arc<Core>, app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             if let Some(host) = add.host.as_deref().map(str::trim).filter(|host| !host.is_empty()) {

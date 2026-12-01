@@ -37,8 +37,3 @@ impl Frame {
     }
 }
 
-/// Whether a call failed because nothing serves the method now (no such plugin is installed, or
-/// it is restarting).
-pub fn absent(error: &RpcError) -> bool {
-    matches!(error.code.as_str(), codes::UNAVAILABLE | codes::UNKNOWN_METHOD | codes::CONNECTION_CLOSED | codes::DRAINING)
-}

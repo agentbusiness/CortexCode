@@ -155,10 +155,6 @@ pub fn number(props: &Map<String, Value>, name: &str) -> u64 {
     props.get(name).and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.max(0.0) as u64))).unwrap_or(0)
 }
 
-pub fn opt_number(props: &Map<String, Value>, name: &str) -> Option<u64> {
-    props.get(name).filter(|v| !v.is_null()).map(|_| number(props, name))
-}
-
 pub fn flag(props: &Map<String, Value>, name: &str) -> bool {
     props.get(name).and_then(Value::as_bool).unwrap_or(false)
 }

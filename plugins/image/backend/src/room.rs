@@ -28,8 +28,6 @@ use serde_json::json;
 pub struct Room {
     /// One stage in memory at a time.
     pub staged: bool,
-    /// The conversations put to rest for the job.
-    pub rested: Vec<String>,
 }
 
 /// The machine's memory.
@@ -100,25 +98,24 @@ where
         return Ok(Room::default());
     }
     if model.staged_peak_bytes <= free {
-        return Ok(Room { staged: true, rested: Vec::new() });
+        return Ok(Room { staged: true });
     }
     if idle.is_empty() {
         return Err(no_room(model, free));
     }
     say("Making room: resting the language model");
-    let mut rested = Vec::new();
     for key in idle {
         match frame.call(model_methods::HIBERNATE, json!({ "cache_key": key })).await {
-            Ok(_) => rested.push(key),
+            Ok(_) => {}
             Err(error) => tracing::info!("image: conversation {key} could not be rested: {}", error.message),
         }
     }
     let device = fresh().await.unwrap_or(device);
     let (free, _) = available(frame, &device, reserve).await;
     if model.peak_bytes <= free {
-        Ok(Room { staged: false, rested })
+        Ok(Room { staged: false })
     } else if model.staged_peak_bytes <= free {
-        Ok(Room { staged: true, rested })
+        Ok(Room { staged: true })
     } else {
         Err(no_room(model, free))
     }

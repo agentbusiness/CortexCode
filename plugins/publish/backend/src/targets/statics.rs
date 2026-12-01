@@ -131,10 +131,6 @@ impl Cloudflare {
 }
 
 impl Adapter for Cloudflare {
-    fn kind(&self) -> &'static str {
-        kinds::CLOUDFLARE
-    }
-
     fn prepare<'a>(&'a self, _core: &'a Arc<Core>, _app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "Cloudflare".to_owned();
@@ -282,10 +278,6 @@ impl GithubPages {
 }
 
 impl Adapter for GithubPages {
-    fn kind(&self) -> &'static str {
-        kinds::GITHUB_PAGES
-    }
-
     fn prepare<'a>(&'a self, core: &'a Arc<Core>, app: &'a App, target: &'a mut TargetRecord, _add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "GitHub Pages".to_owned();
@@ -400,10 +392,6 @@ impl Netlify {
 }
 
 impl Adapter for Netlify {
-    fn kind(&self) -> &'static str {
-        kinds::NETLIFY
-    }
-
     fn prepare<'a>(&'a self, _core: &'a Arc<Core>, _app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "Netlify".to_owned();
@@ -485,10 +473,6 @@ impl Adapter for Netlify {
 pub struct Vercel;
 
 impl Adapter for Vercel {
-    fn kind(&self) -> &'static str {
-        kinds::VERCEL
-    }
-
     fn prepare<'a>(&'a self, _core: &'a Arc<Core>, _app: &'a App, target: &'a mut TargetRecord, add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "Vercel".to_owned();

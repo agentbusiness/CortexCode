@@ -222,12 +222,6 @@ impl Loaded {
         item
     }
 
-    /// One file of the item by role (a section's markup or style), read.
-    pub fn file_by_role(&self, role: &str) -> Option<String> {
-        let file = self.item.files.iter().find(|file| file.role == role)?;
-        std::fs::read_to_string(safe_join(&self.dir, &file.path)?).ok()
-    }
-
     /// The text the catalog search embeds: title, summary, keywords, mood and tags.
     pub fn search_text(&self) -> String {
         let item = &self.item;

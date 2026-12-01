@@ -116,6 +116,10 @@ fn build_backend(manifest: &Path, out_dir: &Path, backend: &str) -> PathBuf {
     if which("ninja") {
         config.generator("Ninja");
     }
+    // Source paths baked into the library (`__FILE__` in asserts) are written relative to this
+    // folder, so no path of the building computer ships.
+    let remap = format!("-ffile-prefix-map={}=.", manifest.display());
+    config.cflag(&remap).cxxflag(&remap).define("CMAKE_OBJC_FLAGS", &remap).define("CMAKE_OBJCXX_FLAGS", &remap);
     if let Ok(sdk) = std::env::var("SDKROOT") {
         config.define("CMAKE_OSX_SYSROOT", sdk);
     }

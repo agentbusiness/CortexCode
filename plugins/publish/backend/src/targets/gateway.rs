@@ -87,10 +87,6 @@ fn said(result: &SiteResult) -> String {
 }
 
 impl Adapter for Gateway {
-    fn kind(&self) -> &'static str {
-        "gateway"
-    }
-
     /// Asks the mesh to publish nothing (no folder, no port): with a gateway set up it refuses
     /// the empty site and changes nothing; without one it says no gateway is set up.
     fn prepare<'a>(&'a self, core: &'a Arc<Core>, _app: &'a App, target: &'a mut TargetRecord, _add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {

@@ -49,7 +49,7 @@ ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "
 # Tracing a picture as SVG.
 vtracer = "1.0.0"
 # Content credentials (C2PA) on every picture made.
-c2pa = { version = "0.92.3", default-features = false, features = ["rust_native_crypto"] }
+c2pa = { version = "0.90.23", default-features = false, features = ["rust_native_crypto"] }
 
 [build-dependencies]
 cmake = "0.1.58"

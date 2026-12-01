@@ -44,10 +44,6 @@ async fn stop_job(core: &Core, job_id: &str) {
 }
 
 impl Adapter for QuickLink {
-    fn kind(&self) -> &'static str {
-        super::QUICK_LINK
-    }
-
     fn prepare<'a>(&'a self, core: &'a Arc<Core>, app: &'a App, target: &'a mut TargetRecord, _add: &'a TargetAddParams) -> BoxFuture<'a, Result<(), RpcError>> {
         Box::pin(async move {
             target.label = "A quick link, for testing".to_owned();

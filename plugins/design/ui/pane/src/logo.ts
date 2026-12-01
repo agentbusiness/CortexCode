@@ -33,7 +33,7 @@ export async function seedColor(file: File): Promise<string | null> {
     const boxes = new Map<number, { weight: number; r: number; g: number; b: number }>();
     const greys = new Map<number, { count: number; r: number; g: number; b: number }>();
     for (let at = 0; at < data.length; at += 4) {
-      const [r, g, b, a] = [data[at], data[at + 1], data[at + 2], data[at + 3]];
+      const [r, g, b, a] = [data[at] ?? 0, data[at + 1] ?? 0, data[at + 2] ?? 0, data[at + 3] ?? 0];
       if (a < 128) continue;
       const max = Math.max(r, g, b);
       const min = Math.min(r, g, b);
