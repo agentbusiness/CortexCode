@@ -1,0 +1,73 @@
+{
+  "name": "palette-lavender-mist",
+  "type": "registry:theme",
+  "title": "Lavender mist",
+  "description": "Soft lavender on misty whites: gentle and calm, for wellness, sleep and self-care.",
+  "cssVars": {
+    "light": {
+      "accent": "#786da8",
+      "accent-soft": "#eeecfd",
+      "accent-text": "#ffffff",
+      "background": "#faf9ff",
+      "border": "#dfdee7",
+      "danger": "#d4302e",
+      "muted": "#686774",
+      "shadow-color": "#1a1a21",
+      "success": "#11813c",
+      "surface": "#fefeff",
+      "surface-2": "#f2f1f9",
+      "text": "#16151e",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#a59bd9",
+      "accent-soft": "#2e2b3d",
+      "accent-text": "#0f0f14",
+      "background": "#0f0e16",
+      "border": "#35343d",
+      "danger": "#e8605b",
+      "muted": "#929199",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#191820",
+      "surface-2": "#24232b",
+      "text": "#eeeef3",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "wellness",
+      "meditation",
+      "beauty"
+    ],
+    "keywords": [
+      "lavender",
+      "pastel",
+      "calm",
+      "spa",
+      "sleep"
+    ],
+    "mood": [
+      "soft",
+      "gentle"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-orchid",
+      "palette-graphite",
+      "palette-royal"
+    ]
+  }
+}

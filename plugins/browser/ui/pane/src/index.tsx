@@ -6,16 +6,22 @@
  * mockup copies it into an editable screen of the Design view (`design.capture.run`, when the
  * design plugin is installed), and Comment lets the person click a part of it (`browser.pick`,
  * topic `browser.picked`) and say what should change there; the comment goes to the conversation
- * with the part's selector, so Cortex can look at exactly that part.
+ * with the part's selector and, where the page can say, its place in the source, so Cortex can
+ * look at exactly that part. A page of the project's running app (a preview's) is commented on in
+ * the Design view's Live surface instead, where the same picker runs: Comment goes there.
+ *
+ * Tabs kept by another view (`owner`: a preview's, the Design view's All sizes) are not in the
+ * strip; this view stays a plain browser.
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   definePlugin,
   errorMessage,
   runtime,
   setShared,
   showPane,
+  useBrowserPlacement,
   useClient,
   useEvent,
   useHost,
@@ -25,6 +31,7 @@ import {
   useUiPlugins,
   type BrowserTab,
   type BrowserTabsEvent,
+  type SourcePlace,
   ServiceProblem,
 } from '@cortex/sdk';
 import { say, sessionFor } from './say';
@@ -38,7 +45,25 @@ interface Picked {
   text: string;
   /** The component that drew the part, where the page's framework names one. */
   component?: string | null;
+  /** Where the part comes from in the source, where the page can say. */
+  source?: SourcePlace | null;
   session_id?: string | null;
+}
+
+/** A preview of the project's app (`preview.list`), as far as this view needs it. */
+interface PreviewRef {
+  preview_id: string;
+  url: string;
+  tab_id?: string | null;
+}
+
+/** The same site: scheme, host and port. */
+function sameOrigin(a: string, b: string): boolean {
+  try {
+    return new URL(a).origin === new URL(b).origin;
+  } catch {
+    return false;
+  }
 }
 
 function BrowserPane({ active }: { active?: boolean }) {
@@ -65,9 +90,11 @@ function BrowserPane({ active }: { active?: boolean }) {
     runtime().queries.write<BrowserTabsEvent>('browser.tabs', () => data as BrowserTabsEvent);
   }), []);
 
-  const list = tabs.data?.tabs ?? [];
+  const all = tabs.data?.tabs ?? [];
+  // Tabs another view keeps (a preview's, the Design view's) are shown there, not here.
+  const list = all.filter((tab) => !tab.owner);
   const activeId = tabs.data?.active ?? list.at(-1)?.tab_id ?? null;
-  const current = list.find((tab) => tab.tab_id === activeId) ?? null;
+  const current = all.find((tab) => tab.tab_id === activeId) ?? null;
   useEffect(() => {
     if (!editing) setAddress(current?.url ?? '');
   }, [current?.url, editing]);
@@ -75,25 +102,9 @@ function BrowserPane({ active }: { active?: boolean }) {
   // Report where the page goes; nothing is shown while the pane is not in front.
   // A floating panel (the card, settings) over the pane: the native page steps back while it is open.
   const [overlay] = useShared<boolean>('overlay.open', false);
+  // The place `browser` shows the Browser view's own tab (the shell's active tab).
   const shown = Boolean(active) && current !== null && !overlay;
-  useLayoutEffect(() => {
-    const element = region.current;
-    const shell = host.shell;
-    if (!element || !shell) return;
-    const report = () => {
-      const rect = element.getBoundingClientRect();
-      shell.setBrowserBounds({ x: rect.left, y: rect.top, width: rect.width, height: rect.height, visible: shown && rect.width > 0 && rect.height > 0 });
-    };
-    report();
-    const observer = new ResizeObserver(report);
-    observer.observe(element);
-    window.addEventListener('resize', report);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener('resize', report);
-      shell.setBrowserBounds({ x: 0, y: 0, width: 0, height: 0, visible: false });
-    };
-  }, [host.shell, shown]);
+  useBrowserPlacement(host.shell, 'browser', null, region, { shown });
 
   const run = async (method: string, params: Record<string, unknown>) => {
     setError(null);
@@ -139,13 +150,38 @@ function BrowserPane({ active }: { active?: boolean }) {
     if (!current) return;
     setError(null);
     try {
-      await client.call('browser.pick', { tab_id: current.tab_id, on, ...(sessionId ? { session_id: sessionId } : {}) });
+      // A page of the project's running app is commented on in the Design view's Live surface.
+      if (on && design && projectId) {
+        const preview = await previewOf(current);
+        if (preview) {
+          setShared('design.preview', preview.preview_id);
+          setShared('design.surface', 'live');
+          setShared('design.mode', 'comment');
+          setShared('design.pick', null);
+          showPane('design');
+          return;
+        }
+      }
+      await client.call('browser.pick', { tab_id: current.tab_id, on, hold: on, ...(sessionId ? { session_id: sessionId } : {}) });
       setPicking(on ? current.tab_id : null);
       setPicked(null);
       if (!on) setComment('');
     } catch (cause) {
       setError(errorMessage(cause));
     }
+  };
+  /** The preview whose page this tab shows: the tab it keeps, or one at the same address. */
+  const previewOf = async (tab: BrowserTab): Promise<PreviewRef | null> => {
+    let previews: PreviewRef[] = [];
+    try {
+      previews = (await client.call<{ previews: PreviewRef[] }>('preview.list', { project_id: projectId }))?.previews ?? [];
+    } catch {
+      // No preview plugin: every page is commented on here.
+      return null;
+    }
+    return previews.find((item) => tab.owner === `preview:${item.preview_id}` || item.tab_id === tab.tab_id)
+      ?? previews.find((item) => item.url && sameOrigin(item.url, tab.url))
+      ?? null;
   };
   // Picking belongs to one tab: another tab in front (or this pane gone) ends it on the page. The
   // page itself stops picking at each click (`browser.picked`); Pick another turns it on again.
@@ -192,6 +228,7 @@ function BrowserPane({ active }: { active?: boolean }) {
       tag: typeof part.tag === 'string' ? part.tag : '',
       text: typeof part.text === 'string' ? part.text.trim() : '',
       component: typeof part.component === 'string' ? part.component : null,
+      source: part.source && typeof part.source.file === 'string' ? part.source : null,
     });
   });
   const sendComment = async () => {
@@ -201,13 +238,14 @@ function BrowserPane({ active }: { active?: boolean }) {
     setError(null);
     try {
       const session = await sessionFor(client, selection);
-      const page = list.find((tab) => tab.tab_id === picked.tab_id)?.url ?? '';
+      const page = all.find((tab) => tab.tab_id === picked.tab_id)?.url ?? '';
       const about = [
         `About one part of the page ${page} (tab:${picked.tab_id}):`,
         `selector: ${picked.selector}`,
         picked.tag ? `tag: ${picked.tag}` : '',
         picked.text ? `text: ${picked.text}` : '',
         picked.component ? `component: ${picked.component}` : '',
+        picked.source ? `source: ${picked.source.file}${picked.source.line > 0 ? `:${picked.source.line}` : ''}` : '',
         `Look at that part first (look tab:${picked.tab_id} ${picked.selector}), then: ${text}`,
       ].filter(Boolean).join('\n');
       await say(client, session, about, defaultMode);

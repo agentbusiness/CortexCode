@@ -140,6 +140,11 @@ pub struct StartParams {
     /// Lines for every commit's trailer (`Package: pk-0142`, `Charter: …`).
     #[serde(default)]
     pub trailers: Vec<String>,
+    /// Each request of the job in the words it came with (a reported error as the app sent it).
+    /// The plan was written from these by the manager's small model: the builder takes the plan
+    /// as advice, checks it against these words and the code, and may replan before task 1.
+    #[serde(default)]
+    pub asked: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

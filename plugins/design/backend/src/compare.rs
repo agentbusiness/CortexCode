@@ -30,6 +30,8 @@
 //! its parts, because the built page is not in that state when it is opened; the result says so.
 //!
 //! Each difference is one plain sentence; the model gets them one at a time. Its `source` is the
+//! element's exact place (`file:line:col`) when the built page is stamped (`data-cx-src`, a
+//! preview started with the stamping plugin); else the
 //! place of the part's `data-cx` in the project's files, looked for first in the files the memory
 //! plugin's search names for the screen and the part, then in the project's other markup files;
 //! a part that is not written with its id anywhere gets the place of the component the built
@@ -717,6 +719,30 @@ async fn built_components(core: &Core, tab_id: &str) -> HashMap<String, String> 
     out
 }
 
+/// Each part's place in the source as the built page stamps it (`data-cx-src="file:line:col"` on
+/// the part, else on the nearest element above it), as `file:line:col` relative to the project.
+/// Empty when the page carries no stamps.
+async fn stamped_places(core: &Core, root: &str, tab_id: &str) -> HashMap<String, String> {
+    let expression = format!(
+        "(() => {{ const out = {{}}; for (const el of document.querySelectorAll('[data-cx]')) {{ const part = el.getAttribute('data-cx'); if (!part || out[part]) continue; \
+         const at = el.hasAttribute('{attr}') ? el : el.closest('[{attr}]'); const place = at ? at.getAttribute('{attr}') : ''; if (place) out[part] = place; }} return out; }})()",
+        attr = cc_protocol::contracts::design::SOURCE_ATTR
+    );
+    let Ok(answer) = core.frame.call("browser.eval", json!({ "tab_id": tab_id, "expression": expression })).await else { return HashMap::new() };
+    let mut out = HashMap::new();
+    for (part, place) in answer.get("value").and_then(Value::as_object).into_iter().flatten() {
+        let Some(place) = place.as_str() else { continue };
+        let mut fields = place.rsplitn(3, ':');
+        let (Some(col), Some(line), Some(file)) = (fields.next(), fields.next(), fields.next()) else { continue };
+        if col.parse::<u32>().is_err() || line.parse::<u32>().is_err() {
+            continue;
+        }
+        let Some(file) = crate::live::relative_file(root, file) else { continue };
+        out.insert(part.clone(), format!("{file}:{line}:{col}"));
+    }
+    out
+}
+
 /// Where a component is declared, as the code graph knows it.
 async fn component_place(core: &Core, project_id: &str, name: &str) -> Option<String> {
     let answer = core.frame.call("memory.symbol", json!({ "project_id": project_id, "name": name })).await.ok()?;
@@ -758,6 +784,15 @@ async fn add_sources(core: &Core, project_id: &str, screen_name: &str, labels: &
         }
     };
 
+    // 0. The built page's own stamps (`data-cx-src`, a stamped development build): each part's
+    //    exact place, no search.
+    if let Some(tab_id) = built_tab {
+        for (part, place) in stamped_places(core, &root, tab_id).await {
+            if let Some(wanted) = wanted.get_mut(&part) {
+                *wanted = Some(place);
+            }
+        }
+    }
     // 1. The files the search names for the screen, then for what each part says.
     let mut queries: Vec<String> = vec![screen_name.to_owned()];
     for difference in differences.iter() {

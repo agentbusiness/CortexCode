@@ -1,0 +1,51 @@
+{
+  "name": "team-grid",
+  "type": "registry:block",
+  "title": "Team grid",
+  "description": "Heading and a grid of team members with portrait, name, role and one line each; for about pages.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "team",
+    "tags": [
+      "team",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "agency",
+      "studio"
+    ],
+    "keywords": [
+      "team",
+      "about us",
+      "people",
+      "staff",
+      "founders",
+      "portraits"
+    ],
+    "mood": [
+      "personal",
+      "friendly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

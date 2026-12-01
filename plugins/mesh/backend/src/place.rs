@@ -222,7 +222,7 @@ impl Mesh {
             }
             // Nothing to wait for: no model here and no member with one (the call fails or
             // queues as it would without the mesh).
-            let any_model = local.is_some() || lock(&self.cards).values().any(|card| !card.models.is_empty());
+            let any_model = local.is_some() || lock(&self.cards).values().any(|card| card.models.iter().any(|model| model.tags.contains(&params.tag)));
             if !params.wait || !any_model {
                 // Nothing free: the call runs here, queued behind what runs (or, for an agent whose
                 // queue here is full, it stays queued).

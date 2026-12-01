@@ -1,0 +1,32 @@
+{
+  "name": "host-digitalocean",
+  "type": "registry:item",
+  "title": "DigitalOcean App Platform",
+  "description": "Static sites and containers, with managed databases.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "containers"
+    ],
+    "keywords": [
+      "digitalocean",
+      "app platform"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "containers"
+    ],
+    "verified": "",
+    "free": "Free static sites; containers paid.",
+    "cli": "brew install doctl"
+  }
+}

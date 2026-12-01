@@ -1,0 +1,51 @@
+{
+  "name": "stats-band",
+  "type": "registry:block",
+  "title": "Stats band",
+  "description": "A full-width band with a heading and four large figures with labels; for impact and growth numbers.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "stats",
+    "tags": [
+      "stats",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "nonprofit",
+      "community"
+    ],
+    "keywords": [
+      "stats",
+      "numbers",
+      "impact",
+      "figures",
+      "achievements",
+      "band"
+    ],
+    "mood": [
+      "proud",
+      "bold"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

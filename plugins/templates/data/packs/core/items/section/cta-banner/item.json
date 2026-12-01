@@ -1,0 +1,50 @@
+{
+  "name": "cta-banner",
+  "type": "registry:block",
+  "title": "Call to action banner",
+  "description": "Accent-coloured banner with headline, one line and two actions; closes a page or splits sections.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "cta",
+    "tags": [
+      "cta",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "logistics",
+      "saas"
+    ],
+    "keywords": [
+      "call to action",
+      "banner",
+      "sign up",
+      "conversion",
+      "closing section"
+    ],
+    "mood": [
+      "bold",
+      "direct"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "name": "palette-citrus",
+  "type": "registry:theme",
+  "title": "Citrus",
+  "description": "Bright lime with dark text on it: sunny and playful, for kids, learning and sport.",
+  "cssVars": {
+    "light": {
+      "accent": "#c8df4c",
+      "accent-soft": "#ebf4ce",
+      "accent-text": "#12120c",
+      "background": "#fafbf5",
+      "border": "#e0e0d7",
+      "danger": "#d4302e",
+      "muted": "#696a5e",
+      "shadow-color": "#1b1b14",
+      "success": "#11813c",
+      "surface": "#fefffc",
+      "surface-2": "#f3f3ec",
+      "text": "#16170d",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#9cb108",
+      "accent-soft": "#2b320a",
+      "accent-text": "#10100a",
+      "background": "#101008",
+      "border": "#36362d",
+      "danger": "#e8605b",
+      "muted": "#92938b",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1a1a12",
+      "surface-2": "#24251c",
+      "text": "#eeefe9",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "kids",
+      "education",
+      "sports"
+    ],
+    "keywords": [
+      "lime",
+      "yellow green",
+      "bright",
+      "kids",
+      "fun"
+    ],
+    "mood": [
+      "playful",
+      "sunny"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-meadow",
+      "palette-mint-cream",
+      "palette-terminal"
+    ]
+  }
+}

@@ -288,6 +288,16 @@ pub mod methods {
     /// [`super::QueueAckParams`] -> [`super::QueueAckResult`]: a consumer is done with messages;
     /// they are never delivered to it again.
     pub const QUEUE_ACK: &str = "memory.queue.ack";
+
+    /// [`super::CatalogPutParams`] -> [`super::CatalogPutResult`]: a named catalog's items, whole:
+    /// each `(:CatalogItem {key: <catalog>/<key>, name: key, catalog, text, tags})-[:IN]->(:Catalog
+    /// {key: catalog})-[:ON]->(:Machine)` is written (re-putting replaces its text and tags), and
+    /// the catalog's items absent from the put are retired. The text is embedded with the model
+    /// the store already uses for search.
+    pub const CATALOG_PUT: &str = "memory.catalog.put";
+    /// [`super::CatalogSearchParams`] -> [`super::CatalogSearchResult`]: a catalog's live items
+    /// (with every tag asked) ranked by meaning against a query, best first.
+    pub const CATALOG_SEARCH: &str = "memory.catalog.search";
 }
 
 pub mod topics {
@@ -2823,4 +2833,66 @@ pub struct ValueTraceParams {
     pub name: String,
     #[serde(default = "super::value_trace::trace_limit")]
     pub max_steps: u32,
+}
+
+// ----- named catalogs searched by meaning (`memory.catalog.*`) -----
+
+/// One item of a catalog.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CatalogEntry {
+    /// Unique within the catalog: lowercase letters, digits, `-`, `_`, `.`, `/` (at most 200 bytes).
+    pub key: String,
+    /// What is embedded and searched: a summary and keywords (at most 4000 characters).
+    pub text: String,
+    /// Facets a search filters by exactly.
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+/// [`methods::CATALOG_PUT`]: the catalog's whole content.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CatalogPutParams {
+    /// `[a-z0-9][a-z0-9._-]*`, at most 100 bytes.
+    pub catalog: String,
+    pub items: Vec<CatalogEntry>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CatalogPutResult {
+    /// Items written.
+    pub put: u32,
+    /// Items of the catalog retired because the put left them out.
+    pub retired: u32,
+}
+
+fn default_catalog_limit() -> u32 {
+    20
+}
+
+/// [`methods::CATALOG_SEARCH`]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CatalogSearchParams {
+    pub catalog: String,
+    pub query: String,
+    /// Only items carrying every one of these tags.
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// 20 when absent, 200 at most.
+    #[serde(default = "default_catalog_limit")]
+    pub limit: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CatalogHit {
+    pub key: String,
+    /// The embedding similarity.
+    pub score: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CatalogSearchResult {
+    pub hits: Vec<CatalogHit>,
+    /// Items in scope not embedded yet (embedding runs after a write, in write order): not ranked.
+    #[serde(default)]
+    pub pending: u64,
 }

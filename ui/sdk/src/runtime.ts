@@ -106,6 +106,18 @@ export interface BrowserBounds {
   visible: boolean;
 }
 
+/**
+ * One place a view shows a browser tab in (window pixels). `place` names the region (`browser`
+ * for the Browser view, `design.live`, …); `tab_id` null means the Browser view's own tab. A tab
+ * shows in the visible place that claimed it last; a hidden place lets go of it. `scale` (at most
+ * 1) is how much smaller than its device size an emulated tab is drawn here.
+ */
+export interface BrowserPlacement extends BrowserBounds {
+  place: string;
+  tab_id: string | null;
+  scale?: number;
+}
+
 /** What the Electron shell exposes to the renderer through its preload (nothing else). */
 export interface ShellBridge {
   /** The native folder dialog (`title`: what the folder is for; default: open a project). */
@@ -127,6 +139,26 @@ export interface ShellBridge {
   /** Open an https page in the user's own browser (not the agent browser), e.g. GitHub's sign-in;
    * resolves to an error message or ''. Absent in older shells. */
   openExternal?(url: string): Promise<string>;
+  /** Where views show browser tabs: a batch of places, applied at once (use `placeBrowser` or
+   * `useBrowserPlacement`, which batch per frame). Absent in older shells. */
+  placeBrowserTabs?(list: BrowserPlacement[]): void;
+  /** The window's full screen on or off; resolves to whether it is on. Absent in older shells. */
+  setFullScreen?(on: boolean): Promise<boolean>;
+  /** The window entered or left full screen, by this bridge or by the system's own controls. */
+  onFullScreen?(listener: (on: boolean) => void): void;
+  /** Open a view of the workbench in a window of its own (`design`); resolves to an error message
+   * or ''. The window loads the workbench with `?window=<view>`. Absent in older shells. */
+  openWindow?(view: string): Promise<string>;
+  /** Close a view's own window; resolves to whether one was open. */
+  closeWindow?(view: string): Promise<boolean>;
+  /** The views that have their own window open now, and every change of them. */
+  openWindows?(): Promise<string[]>;
+  onWindows?(listener: (views: string[]) => void): void;
+  /** A key the shell caught while a browser page had the keyboard (`stage`: Cmd+\ or Ctrl+\). */
+  onShortcut?(listener: (name: string) => void): void;
+  /** This window shows one view only (`design`), when it is a view's own window; null for the
+   * main window. */
+  windowView?: string | null;
 }
 
 export interface SlotRenderProps {

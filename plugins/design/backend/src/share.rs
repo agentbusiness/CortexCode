@@ -3,18 +3,28 @@
 //! - `design.mockups`, for any app and its model (`Audience::Models`): a project's mockups, their
 //!   screens, comments, the check of a built page and exports. Each shared method is the
 //!   service's name for a contract method (`design.mockups.screen.read` is `design.screen.read`).
-//! - `design.boards`, for the apps that share it themselves (`Audience::Peers`: the design plugin
-//!   of another computer), never a model tool: what such a peer needs to show a mockup on its own
-//!   board (the mockup with its notes, a screen, a file of its assets) and to pin a comment of its
-//!   own to a part.
+//! - `design.boards`, for apps' own code (`Audience::Apps`: the design plugin of another computer,
+//!   and a guest's browser through the share gateway), never a model tool: what another board needs
+//!   to show a mockup (the mockup with its notes, a screen, a file of its assets, the whole page for
+//!   a guest), to pin a comment of its own to a part, and to hand comments on a running app shared
+//!   with the mesh to this computer. It was `Peers` before 2026-11-30; a guest reaches only a
+//!   service that is not kept for peers, and only its `read` and `send` methods of its link's board.
 //!
 //! The verb says what a method may do: the mesh lets `read` and `send` through from any member
-//! and `edit` and `run` only from apps on this computer. A member on another computer therefore
-//! comments with `design.boards.comment.send`.
+//! and `edit` and `run` only from apps on this computer; a board or an app the person shared
+//! explicitly is reached within the share's role (`mesh.share.set`). A member on another computer
+//! therefore comments with `design.boards.comment.send` and `design.boards.live.comment.send`.
 
 use cc_protocol::contracts::design::{BOARDS_SERVICE, SERVICE, boards, shared};
 use cc_protocol::contracts::service::{Audience, Share, ShareList, SharedMethod};
 use serde_json::{Value, json};
+
+/// `{mockup_id, path}` -> `PageFile`: the board's page and its files for a guest's browser
+/// (`contracts::service::PAGE_READ`).
+pub const PAGE_READ: &str = boards::PAGE_READ;
+/// `{preview_id, comments}` -> `{sent}`: comments on a running app of this computer, made on
+/// another computer's view of it; they are kept here and sent to this computer's conversation.
+pub const LIVE_COMMENT_SEND: &str = boards::LIVE_COMMENT_SEND;
 
 fn method(name: &str, description: &str, params: Value) -> SharedMethod {
     SharedMethod { method: name.into(), description: description.into(), params }
@@ -132,9 +142,13 @@ pub fn shares() -> ShareList {
         service: BOARDS_SERVICE.into(),
         version: 1,
         title: "Design boards".into(),
-        description: "A mockup as another computer's design board shows it: its screens, notes, comments and asset files, and a comment of the caller's own.".into(),
+        description: "A mockup as another computer's design board or a guest's browser shows it: its screens, notes, comments and files, a comment of the caller's own, and comments on a running app shared with the mesh.".into(),
         methods: vec![
-            method(boards::LIST, "List a project's mockups, newest first.", json!({ "type": "object", "properties": { "project_id": text("The project's id.") }, "required": ["project_id"] })),
+            method(
+                boards::LIST,
+                "List mockups, newest first: a project's, or without project_id the boards shared with your computer.",
+                json!({ "type": "object", "properties": { "project_id": text("The project's id; leave out for the boards shared with you.") } }),
+            ),
             method(
                 boards::GET,
                 "One mockup with its screens, versions, comments and notes.",
@@ -168,8 +182,29 @@ pub fn shares() -> ShareList {
                     "required": ["mockup_id", "screen_id", "part", "text"]
                 }),
             ),
+            method(
+                PAGE_READ,
+                "One file of the board's read-only page for a guest's browser: the page, its scripts, a screen, an asset.",
+                json!({ "type": "object", "properties": { "mockup_id": mockup_id(), "path": text("The file's path under the page, as the browser asks for it (empty: the page).") }, "required": ["mockup_id"] }),
+            ),
+            method(
+                LIVE_COMMENT_SEND,
+                "Comments on a running app shared with the mesh, made on your view of it: kept here and sent to this computer's conversation.",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "preview_id": text("The shared app's id, from mesh.preview.list."),
+                        "comments": {
+                            "type": "array",
+                            "description": "Each comment: route, device, landscape, selector, text_hash, tag, source {file (project-relative), line, col, tier}, box, area, text, steps, crop (a JPEG as base64).",
+                            "items": { "type": "object" }
+                        }
+                    },
+                    "required": ["preview_id", "comments"]
+                }),
+            ),
         ],
-        audience: Audience::Peers,
+        audience: Audience::Apps,
     };
     ShareList { shares: vec![mockups, peers] }
 }

@@ -208,6 +208,10 @@ pub struct PlanPut {
     #[serde(default)]
     pub approach: String,
     pub tasks: Vec<PlanPutTask>,
+    /// A runner's job: each request in the words it came with. The plan is then advice: the
+    /// session reviews it against these words before task 1 and may replan.
+    #[serde(default)]
+    pub asked: Vec<String>,
 }
 
 /// `chatflow.plan.put`.
@@ -491,6 +495,9 @@ pub mod kinds {
     /// the screens the turn saved; `summary` is one plain sentence. An approval writes one more
     /// (status `approved`, the approved version).
     pub const MOCKUP: &str = "mockup";
+    /// Pictures an `image` call made, one entry per call: the tool result's `display.image` with
+    /// `call_id` and `run_id` (drawn by the plugin on `chat.entry.image@1`).
+    pub const IMAGE: &str = "image";
     /// An interface shown in the conversation: `{ui_id, format: a2ui|mcp-app|form
     /// ([`super::ui_formats`]), title, from, payload, state: open|answered|closed
     /// ([`super::ui_states`]), answer?, call_id?, run_id?}`. `from` names who sent it (`model`, a

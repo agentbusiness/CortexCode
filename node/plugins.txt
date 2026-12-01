@@ -1,0 +1,11 @@
+# A server node's plugin set (node/README.md): one plugin id per line, each released for linux-x64
+# and linux-arm64 (`platforms` includes linux). The install downloads exactly these.
+memory-irongraph
+source-manager
+stats
+updater
+tools
+container
+mesh
+preview
+publish

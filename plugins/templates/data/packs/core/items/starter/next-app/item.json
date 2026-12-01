@@ -1,0 +1,34 @@
+{
+  "name": "next-app",
+  "type": "registry:item",
+  "title": "Full-stack web app",
+  "description": "A full-stack web app with pages, server code and API routes in one Next.js project.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-next-app" },
+    { "name": "title", "type": "text", "label": "App name", "default": "My app" }
+  ],
+  "steps": [
+    { "title": "Create the Next.js project", "run": "npx create-next-app@16.0.3 . --ts --app --tailwind --eslint --src-dir --import-alias \"@/*\" --use-npm --disable-git --yes" }
+  ],
+  "categories": ["web-app"],
+  "meta": {
+    "kind": "starter",
+    "framework": "next",
+    "tags": ["web-app", "full-stack", "react", "server", "tailwind"],
+    "keywords": ["web app", "full stack app", "saas", "app with login", "next.js", "portal", "members area"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by the framework's own creator (create-next-app, MIT).",
+    "preview": "",
+    "hosts": ["functions", "containers"],
+    "pins": ["create-next-app@16.0.3"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "test": "npm run lint", "preview": "npm run start" },
+    "verified": "",
+    "backend": "optional"
+  }
+}

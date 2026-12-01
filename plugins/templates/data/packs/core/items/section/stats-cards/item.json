@@ -1,0 +1,51 @@
+{
+  "name": "stats-cards",
+  "type": "registry:block",
+  "title": "Dashboard stat cards",
+  "description": "Four metric cards with value, change against last period and a goal meter; tops a dashboard.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "application"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "stats",
+    "tags": [
+      "stats",
+      "application",
+      "high-density",
+      "light",
+      "dark",
+      "analytics",
+      "commerce"
+    ],
+    "keywords": [
+      "dashboard",
+      "metrics",
+      "kpi",
+      "stat cards",
+      "numbers",
+      "overview"
+    ],
+    "mood": [
+      "efficient",
+      "clear"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

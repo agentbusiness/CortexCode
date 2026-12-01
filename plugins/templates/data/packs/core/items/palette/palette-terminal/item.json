@@ -1,0 +1,74 @@
+{
+  "name": "palette-terminal",
+  "type": "registry:theme",
+  "title": "Terminal",
+  "description": "Phosphor green on near black, dark first, for developer, console and security tools.",
+  "cssVars": {
+    "light": {
+      "accent": "#018634",
+      "accent-soft": "#dcf7df",
+      "accent-text": "#ffffff",
+      "background": "#f7fbf8",
+      "border": "#dbe2dc",
+      "danger": "#d4302e",
+      "muted": "#636c64",
+      "shadow-color": "#171c18",
+      "success": "#11813c",
+      "surface": "#fdfffd",
+      "surface-2": "#eff4f0",
+      "text": "#111812",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#48c063",
+      "accent-soft": "#16361c",
+      "accent-text": "#0c110d",
+      "background": "#0b110c",
+      "border": "#313732",
+      "danger": "#e8605b",
+      "muted": "#8e948f",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#151b16",
+      "surface-2": "#202621",
+      "text": "#ecf0ec",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "dark-first",
+      "light",
+      "dark",
+      "developer",
+      "security",
+      "technology"
+    ],
+    "keywords": [
+      "green on black",
+      "terminal",
+      "hacker",
+      "console",
+      "security"
+    ],
+    "mood": [
+      "technical",
+      "retro"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-forest-ink",
+      "palette-meadow",
+      "palette-citrus"
+    ]
+  }
+}

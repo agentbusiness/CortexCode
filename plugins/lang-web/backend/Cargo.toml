@@ -27,6 +27,10 @@ tree-sitter-css = "0.25.0"
 tree-sitter-scss-modern = "0.2.0"
 # Binds `tree-sitter >=0.21` directly (ABI 14); cargo unifies it on the kit's tree-sitter 0.27.
 tree-sitter-less = "1.0.0"
+# `rewrite`'s `set_token`: Design Tokens JSON files and Tailwind configs (.js and .ts), value
+# literals edited in place.
+tree-sitter-json = "0.24"
+tree-sitter-typescript = "0.23"
 serde_json = "1.0.149"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "process", "io-util", "io-std", "sync", "time"] }
 

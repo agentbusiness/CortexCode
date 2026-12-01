@@ -81,6 +81,8 @@ enum Stage {
     /// MOCKUP: the host starts the mockup the MOCKUP decision names, then the DRAW loop draws its
     /// screens ([`crate::mockups`]).
     Mockup { route_seq: u64 },
+    /// NEW: a new project from a starter ([`crate::newproject`]).
+    New,
     /// After the answer, when the router judged that the message states
     /// something durable about the project's world (docs/PROJECT-KNOWLEDGE-PLAN.md P3).
     Knowledge { route_seq: u64 },
@@ -256,6 +258,10 @@ fn derive_work(entries: &[JournalEntry], run_id: &str, read_rounds_limit: usize)
             "MOCKUP" if note_after(&run, last.seq, "mockup_failed") && reply_finished(&run, last.seq) => Stage::Done,
             "MOCKUP" if note_after(&run, last.seq, "mockup_failed") => Stage::Reply,
             "MOCKUP" => Stage::Mockup { route_seq: last.seq },
+            // A new project: made, then this turn says where its work goes on.
+            "NEW" if note_after(&run, last.seq, "new_done") && reply_finished(&run, last.seq) => Stage::Done,
+            "NEW" if note_after(&run, last.seq, "new_done") => Stage::Reply,
+            "NEW" => Stage::New,
             // A plan card's Revise names its plan: the comments are the change, PLAN_EDIT writes it.
             "PLAN" if !str_field(&last.data, "plan_id").is_empty() && plan_written(&run, last.seq) => Stage::Done,
             "PLAN" if !str_field(&last.data, "plan_id").is_empty() => Stage::Plan { decision_seq: last.seq, auto: false },
@@ -462,6 +468,11 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                 // plugin the grammar has no such route, and the request is answered or built.
                 if !crate::mockups::available(env).await {
                     route_shape = route_shape.without("route", "MOCKUP");
+                }
+                // NEW needs the template library's starters, and is not offered in a project just
+                // made from a starter (its first turn carries the message that made it).
+                if !crate::newproject::available(env).await || !first_plan_live(env, &entries).await.is_empty() {
+                    route_shape = route_shape.without("route", "NEW");
                 }
                 let message = journal.entries().filter(|entry| entry.kind == kinds::USER_MESSAGE).last().map(|entry| str_field(&entry.data, "text").to_owned()).unwrap_or_default();
                 let work_live = if !open.is_empty() {
@@ -1190,6 +1201,10 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                     }
                     Err(error) => Err(error),
                 }
+            }
+            Stage::New => {
+                set_stage(env, journal, status_seq, "new project").await?;
+                crate::newproject::run(env, journal).await
             }
             Stage::Knowledge { route_seq } => {
                 set_stage(env, journal, status_seq, "knowledge").await?;
@@ -2057,6 +2072,28 @@ fn delegated_note(data: &crate::data::Dataset, result: &DelegateResult) -> Strin
     text
 }
 
+/// The tasks a project made from a starter begins with (`.cortexcode/first-plan.md`, written by the
+/// templates plugin; its numbered lines), while the project has no plan yet: none in this
+/// conversation and no task recorded for the project. The file is left as it is. Empty otherwise.
+async fn first_plan_live(env: &RunEnv, entries: &[JournalEntry]) -> String {
+    if env.scope.project_id.is_empty() || entries.iter().any(|entry| entry.kind == chatflow_kinds::PLAN) {
+        return String::new();
+    }
+    let Ok(text) = std::fs::read_to_string(std::path::Path::new(&env.scope.root).join(".cortexcode").join("first-plan.md")) else { return String::new() };
+    let tasks: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| line.split_once(". ").is_some_and(|(number, rest)| !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) && !rest.trim().is_empty()))
+        .collect();
+    if tasks.is_empty() {
+        return String::new();
+    }
+    match env.host.get::<cc_protocol::contracts::memory::TaskListResult>(memory_methods::TASK_LIST, json!({"project_id": env.scope.project_id})).await {
+        Ok(list) if list.tasks.is_empty() => env.data.text("plan_first_live", &[("tasks", &tasks.join("\n"))]),
+        _ => String::new(),
+    }
+}
+
 /// Join the non-empty parts of a stage message's live text.
 fn joined(parts: &[String]) -> String {
     parts.iter().map(|part| part.trim()).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n")
@@ -2151,10 +2188,12 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         PlanMode::Replan { failed, outcome, summary, .. } => {
             let plan = previous.clone().unwrap_or_default();
             let done = plan.steps_done.iter().filter(|step| step.outcome == "done").count();
-            let title = plan.tasks.get(*failed as usize - 1).map(|task| task.title.clone()).unwrap_or_default();
+            let title = failed.checked_sub(1).and_then(|at| plan.tasks.get(at as usize)).map(|task| task.title.clone()).unwrap_or_default();
             // A task that ended well but showed the rest must change (REVIEW), one the user wrote
-            // during (a steer), or one that ended badly.
+            // during (a steer), one that ended badly, or a runner's plan reviewed before task 1
+            // (the manager's small model wrote it: advice, checked against the request's words).
             let key = match outcome.as_str() {
+                "review" => "plan_review_live",
                 "done" => "plan_revise_live",
                 "steered" => "plan_steer_live",
                 "unmet" => "plan_unmet_live",
@@ -2243,12 +2282,15 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         PlanMode::Asked => previous.is_none(),
         PlanMode::Replan { outcome, .. } => !matches!(outcome.as_str(), "done" | "steered" | "unmet"),
     };
-    let notes_live = joined(&[direction_live.clone(), done_live.clone(), open_live.clone(), carry_live.clone(), asks.clone(), edit.clone()]);
+    // A project just made from a starter: its first plan starts from the starter's tasks.
+    let first_live = if previous.is_none() && !matches!(mode, PlanMode::Replan { .. }) { first_plan_live(env, &entries).await } else { String::new() };
+    let notes_live = joined(&[direction_live.clone(), done_live.clone(), open_live.clone(), carry_live.clone(), first_live.clone(), asks.clone(), edit.clone()]);
     let live = joined(&[
         direction_live,
         done_live,
         open_live,
         carry_live,
+        first_live,
         asks,
         edit,
         parallel,
@@ -2341,7 +2383,7 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
             // a review after a task that ended well and an ask not shown met each have their own
             // count (`limits.reviews`, `limits.accepts`).
             match outcome.as_str() {
-                "steered" => replanned.replans = previous.replans,
+                "steered" | "review" => replanned.replans = previous.replans,
                 "done" => {
                     replanned.replans = previous.replans;
                     replanned.reviews = previous.reviews + 1;
@@ -2692,6 +2734,24 @@ async fn implement(env: &RunEnv, journal: &mut Journal, route_seq: u64) -> Resul
     // it is verified. The decision carries only the goal; each task's brief, checks and skills
     // are its own. A lead session carries nothing out here: every task goes to an agent.
     if !env.lead && crate::runner::on(&entries) {
+        // The manager's plan was written by its small model from the request's words, so it is
+        // advice. Before task 1 the session reviews it against those words and the code; the plan
+        // it writes goes to the manager as a held replan, and is carried out when accepted.
+        if crate::runner::asked(&entries).is_some() && !crate::runner::reviewed(&entries) {
+            match write_plan(env, journal, PlanMode::Replan { plan_seq, failed: 0, outcome: "review".into(), summary: String::new() }).await {
+                Ok(true) => {
+                    if let Some((_, plan)) = plan::latest(&journal.entries_vec()) {
+                        current = plan;
+                    }
+                }
+                Ok(false) => {}
+                Err(error) if error.code == codes::CANCELLED => return Err(error),
+                // No review is no reason to stop the job: the manager's plan is carried out.
+                Err(error) => {
+                    journal.note(&env.run_id, "review_failed", &env.data.text("review_failed", &[("error", &error.message)]), false).await?;
+                }
+            }
+        }
         let decision = Decision {
             missing: String::new(),
             route: "DO".into(),

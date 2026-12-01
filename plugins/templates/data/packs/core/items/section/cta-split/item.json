@@ -1,0 +1,51 @@
+{
+  "name": "cta-split",
+  "type": "registry:block",
+  "title": "Split call to action with form",
+  "description": "Pitch on the left and a short form with two fields and a button on the right; for lead capture.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "cta",
+    "tags": [
+      "cta",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "garden",
+      "consumer"
+    ],
+    "keywords": [
+      "call to action",
+      "form",
+      "lead capture",
+      "email",
+      "postcode",
+      "download"
+    ],
+    "mood": [
+      "friendly",
+      "practical"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

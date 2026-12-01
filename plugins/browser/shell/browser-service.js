@@ -12,8 +12,10 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { formatAxTree, parseTarget } from './ax-snapshot.js';
 import { keyEvents } from './keys.js';
-import { capturePage, componentAt, componentOf, measurePage, pagePicker } from './page-scripts.js';
+import { readDevices, deviceMetrics, userAgentMetadata } from './devices.js';
+import { capturePage, componentOf, measurePage, pagePicker, pickDetails, sourceOf } from './page-scripts.js';
 import { pngSize } from './png.js';
+import { SourceMaps } from './source-maps.js';
 import { normalizeUrl } from './url.js';
 
 /** A protocol error with a CPP/1 code (the shell's frame link sends `code` with the response). */
@@ -50,6 +52,12 @@ const CAPTURE_LIMITS = { maxNodes: 20000, maxChars: 16 * 1024 * 1024 };
 const PICK_WORLD = 'cortex-picker';
 const PICK_BINDING = 'cortexPicked';
 
+/** The place the Browser view reports (its active tab), for renderers that report only bounds. */
+const BROWSER_PLACE = 'browser';
+
+/** Pauses before an owned tab loads its address again after a failure (its server may be restarting). */
+const RETRY_MS = [1000, 2000, 4000, 8000, 10000];
+
 /**
  * A function from page-scripts.js as an expression that calls it in the page. Plain arguments
  * travel as JSON; a function argument travels as its source.
@@ -61,6 +69,8 @@ function pageCall(fn, ...args) {
 }
 
 /**
+ * @typedef {{ window: import('electron').BrowserWindow, place: string, tabId: string | null, visible: boolean,
+ *   claim: number, scale: number, bounds: { x: number, y: number, width: number, height: number } }} Placement
  * @typedef {{ level: string, text: string, ts_ms: number, source?: string | null }} ConsoleMessage
  * @typedef {{ url: string, method: string, status?: number | null, mime?: string | null,
  *   duration_ms?: number | null, failed?: string | null, started?: number, ts_ms: number }} NetworkEntry
@@ -70,7 +80,7 @@ class Tab {
   /**
    * @param {string} id
    * @param {WebContentsView} view
-   * @param {{ sessionId: string | null, internal: boolean }} options
+   * @param {{ sessionId: string | null, internal: boolean, owner?: string | null, host: import('electron').BrowserWindow }} options
    */
   constructor(id, view, options) {
     this.id = id;
@@ -78,6 +88,19 @@ class Tab {
     this.wc = view.webContents;
     this.sessionId = options.sessionId;
     this.internal = options.internal;
+    /** Who keeps the tab (`preview:<id>`), or null: an owned tab is never the Browser view's tab. */
+    this.owner = options.owner ?? null;
+    /** The window whose content view holds the tab's view. */
+    this.host = options.host;
+    /** The device the tab is laid out as, and whether it is turned on its side. */
+    this.emulation = /** @type {{ device: import('./devices.js').Device, landscape: boolean } | null} */ (null);
+    /** The scale the device's metrics were last set with (the place it is shown in). */
+    this.scale = 1;
+    /** An owned tab's next quiet load after a failure, and how many came before it. */
+    this.retry = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
+    this.retries = 0;
+    /** Hold still was asked with the picker: the page's animations run again when it ends. */
+    this.held = false;
     /** @type {ConsoleMessage[]} */
     this.console = [];
     /** @type {Map<string, NetworkEntry>} */
@@ -115,6 +138,9 @@ class Tab {
       session_id: this.sessionId,
       load_error: this.loadError,
       picking: this.pick !== null,
+      owner: this.owner,
+      device: this.emulation?.device.key ?? null,
+      landscape: this.emulation?.landscape ?? false,
     };
   }
 
@@ -148,8 +174,9 @@ class Tab {
       case 'Page.frameNavigated':
         if (!params.frame?.parentId) {
           this.refs.clear();
-          // A new document has no picker in it.
+          // A new document has no picker in it, and nothing held still.
           this.pick = null;
+          this.held = false;
         }
         return;
       case 'DOM.documentUpdated':
@@ -261,8 +288,11 @@ export class BrowserService {
    *   record?: (file: { path: string, kind: string, bytes: number, mime: string, url: string, sessionId: string | null, width?: number, height?: number, captured_ms?: number, target?: string, clip_x?: number, clip_y?: number, clip_width?: number, clip_height?: number }) => Promise<void> }} options
    */
   constructor(options) {
+    /** The main workbench window: tabs live in it unless a place in another window shows them. */
     this.window = options.window;
     this.home = options.home;
+    /** The page's source maps, read through the browser's own profile (a dev server's cookies hold). */
+    this.sourceMaps = new SourceMaps(session.fromPartition(PARTITION), options.log);
     this.publish = options.publish;
     this.log = options.log;
     /** Records a file the browser wrote as an `Artifact` node in the graph (the bytes stay a file). */
@@ -271,8 +301,16 @@ export class BrowserService {
     this.tabs = new Map();
     /** @type {string | null} */
     this.activeId = null;
+    /** Where an unplaced tab lays out (the Browser view's last size), so it fits when shown there. */
     this.bounds = { ...DEFAULT_BOUNDS };
-    this.visible = false;
+    /**
+     * Where the workbench shows tabs: one entry per place a view reports (`browser` for the
+     * Browser view, `design.live`, `design.all.phone`, … in each window). A tab shows in the
+     * visible place that most recently claimed it; a hidden place claims nothing.
+     * @type {Map<string, Placement>}
+     */
+    this.placements = new Map();
+    this.claims = 0;
     /** @type {ReturnType<typeof setTimeout> | null} */
     this.publishTimer = null;
     const profile = session.fromPartition(PARTITION);
@@ -287,19 +325,99 @@ export class BrowserService {
     });
   }
 
-  /** The renderer's browser pane moved, resized, appeared or went away. */
-  setPane(/** @type {{ x: number, y: number, width: number, height: number, visible: boolean }} */ pane) {
-    const width = Math.max(0, Math.round(pane.width));
-    const height = Math.max(0, Math.round(pane.height));
-    if (width > 0 && height > 0) this.bounds = { x: Math.round(pane.x), y: Math.round(pane.y), width, height };
-    this.visible = Boolean(pane.visible) && width > 0 && height > 0;
+  /**
+   * The renderer's browser pane moved, resized, appeared or went away (a renderer that reports
+   * only the Browser view's bounds, `cortex:browser-bounds`).
+   * @param {{ x: number, y: number, width: number, height: number, visible: boolean }} pane
+   * @param {import('electron').BrowserWindow} [window]
+   */
+  setPane(pane, window) {
+    this.place([{ place: BROWSER_PLACE, tab_id: null, ...pane }], window);
+  }
+
+  /**
+   * Where views show tabs (`cortex:browser-place`): a batch from one window, applied at once so
+   * a place that hides and another that shows in the same frame never leave the page blank.
+   * @param {unknown} list
+   * @param {import('electron').BrowserWindow} [window] the window that reported; the main one when absent
+   */
+  place(list, window) {
+    const win = window && !window.isDestroyed() ? window : this.window;
+    if (!Array.isArray(list)) return;
+    for (const raw of list) {
+      const item = /** @type {any} */ (raw);
+      if (!item || typeof item.place !== 'string' || !item.place) continue;
+      const key = `${win.id}:${item.place}`;
+      const width = Math.max(0, Math.round(Number(item.width) || 0));
+      const height = Math.max(0, Math.round(Number(item.height) || 0));
+      const visible = Boolean(item.visible) && width > 0 && height > 0;
+      const tabId = typeof item.tab_id === 'string' && item.tab_id ? item.tab_id : null;
+      const scale = Number.isFinite(Number(item.scale)) && Number(item.scale) > 0 ? Math.min(1, Number(item.scale)) : 1;
+      const previous = this.placements.get(key);
+      if (!visible) {
+        if (previous) this.placements.set(key, { ...previous, visible: false });
+        continue;
+      }
+      // A place claims its tab again when it appears or when it is given another tab.
+      const claim = previous && previous.visible && previous.tabId === tabId ? previous.claim : ++this.claims;
+      this.placements.set(key, {
+        window: win, place: item.place, tabId, visible: true, claim, scale,
+        bounds: { x: Math.round(Number(item.x) || 0), y: Math.round(Number(item.y) || 0), width, height },
+      });
+      if (item.place === BROWSER_PLACE && win === this.window) this.bounds = { x: Math.round(Number(item.x) || 0), y: Math.round(Number(item.y) || 0), width, height };
+    }
     this.layout();
+  }
+
+  /** A workbench window closes: its places go, and the tabs it held come back to the main window, hidden. */
+  windowGone(/** @type {import('electron').BrowserWindow} */ window) {
+    for (const [key, placement] of [...this.placements]) if (placement.window === window) this.placements.delete(key);
+    for (const tab of this.tabs.values()) if (tab.host === window) this.rehost(tab, this.window);
+    this.layout();
+  }
+
+  /** The visible place that shows a tab: the one that claimed it last. */
+  placementOf(/** @type {Tab} */ tab) {
+    /** @type {Placement | null} */
+    let best = null;
+    for (const placement of this.placements.values()) {
+      if (!placement.visible || placement.window.isDestroyed()) continue;
+      const id = placement.tabId ?? (placement.place === BROWSER_PLACE ? this.activeId : null);
+      if (id !== tab.id) continue;
+      if (!best || placement.claim > best.claim) best = placement;
+    }
+    return best;
+  }
+
+  /** Move a tab's view into another window's content view. */
+  rehost(/** @type {Tab} */ tab, /** @type {import('electron').BrowserWindow} */ window) {
+    if (tab.host === window || tab.wc.isDestroyed()) return;
+    try {
+      if (!tab.host.isDestroyed()) tab.host.contentView.removeChildView(tab.view);
+    } catch {
+      // The old window let it go already.
+    }
+    window.contentView.addChildView(tab.view);
+    tab.host = window;
   }
 
   layout() {
     for (const tab of this.tabs.values()) {
-      tab.view.setBounds(this.bounds);
-      tab.view.setVisible(this.visible && tab.id === this.activeId && !tab.internal);
+      if (tab.wc.isDestroyed()) continue;
+      const placement = this.placementOf(tab);
+      if (!placement) {
+        tab.view.setVisible(false);
+        // An unplaced tab keeps the Browser view's size, so it is laid out right when it appears.
+        if (!tab.emulation && tab.host === this.window) tab.view.setBounds(this.bounds);
+        continue;
+      }
+      this.rehost(tab, placement.window);
+      tab.view.setBounds(placement.bounds);
+      tab.view.setVisible(true);
+      if (tab.emulation && Math.abs(tab.scale - placement.scale) > 0.001) {
+        tab.scale = placement.scale;
+        void this.applyMetrics(tab).catch((error) => this.log(`browser tab ${tab.id} not scaled: ${error}`));
+      }
     }
   }
 
@@ -328,13 +446,20 @@ export class BrowserService {
         for (const tab of [...this.tabs.values()]) this.closeTab(tab);
         return null;
       case 'browser.open': {
-        // A background tab (research reading a search page) is neither shown nor listed.
+        // A background tab (research reading a search page) is neither shown nor listed; a view
+        // may still show it by its id (the Design view's All sizes).
         const background = params.background === true;
         const size = openSize(params, background);
+        const owner = params.owner == null ? null : requireString(params, 'owner');
         // A command's tab belongs to the command's session (`_command_session`, set by the frame).
-        const tab = await this.openTab(requireUrl(params), { sessionId: params._command_session ?? params.session_id ?? null, activate: !background, internal: background, size });
+        // An owned tab is never the Browser view's tab: the view that shows its owner shows it.
+        const tab = await this.openTab(requireUrl(params), { sessionId: params._command_session ?? params.session_id ?? null, activate: !background && !owner, internal: background, size, owner });
         return tab.info();
       }
+      case 'browser.devices':
+        return { devices: await readDevices(this.home) };
+      case 'browser.emulate':
+        return this.emulate(this.tab(params), params.device ?? null, params.landscape === true);
       case 'browser.navigate': {
         const tab = this.tab(params);
         await this.load(tab, requireUrl(params));
@@ -404,7 +529,8 @@ export class BrowserService {
       case 'browser.pick': {
         const tab = this.tab(params);
         if (typeof params.on !== 'boolean') throw new RpcError('invalid_params', '`on` must be true to start picking or false to stop');
-        if (params.on) await this.startPick(tab, params._command_session ?? params.session_id ?? tab.sessionId ?? null);
+        if (params.mode != null && params.mode !== 'point' && params.mode !== 'box') throw new RpcError('invalid_params', '`mode` must be point or box');
+        if (params.on) await this.startPick(tab, params._command_session ?? params.session_id ?? tab.sessionId ?? null, { hold: params.hold === true, mode: params.mode === 'box' ? 'box' : 'point' });
         else await this.stopPick(tab);
         return {};
       }
@@ -472,7 +598,7 @@ export class BrowserService {
 
   /**
    * @param {string} url
-   * @param {{ sessionId: string | null, activate: boolean, internal: boolean, size?: { width: number, height: number } | null }} options
+   * @param {{ sessionId: string | null, activate: boolean, internal: boolean, size?: { width: number, height: number } | null, owner?: string | null }} options
    */
   async openTab(url, options) {
     const view = new WebContentsView({
@@ -480,7 +606,7 @@ export class BrowserService {
     });
     view.setBackgroundColor('#FFFFFF');
     const id = randomUUID().slice(0, 8);
-    const tab = new Tab(id, view, { sessionId: options.sessionId, internal: options.internal });
+    const tab = new Tab(id, view, { sessionId: options.sessionId, internal: options.internal, owner: options.owner ?? null, host: this.window });
     this.tabs.set(id, tab);
     this.window.contentView.addChildView(view);
     view.setBounds(this.bounds);
@@ -510,6 +636,29 @@ export class BrowserService {
     for (const event of ['page-title-updated', 'did-start-loading', 'did-stop-loading', 'did-navigate', 'did-navigate-in-page']) {
       wc.on(/** @type {any} */ (event), () => this.changed());
     }
+    // An owned tab outlives its server: a failed load is tried again, quietly and less often,
+    // until the server answers, at the same address (so the route is kept).
+    wc.on('did-fail-load', (_event, code, description, failedUrl, isMainFrame) => {
+      if (!isMainFrame || code === -3 || !tab.owner) return;
+      tab.loadError = description || `load failed (${code})`;
+      this.retryLater(tab, failedUrl);
+    });
+    wc.on('did-finish-load', () => {
+      if (tab.retry) clearTimeout(tab.retry);
+      tab.retry = null;
+      tab.retries = 0;
+      if (tab.loadError) {
+        tab.loadError = null;
+        this.changed();
+      }
+    });
+    // The Stage's key (Cmd+\ or Ctrl+\) works while the page has the keyboard: the workbench
+    // window that shows the tab is told, and the page never sees it.
+    wc.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.key !== '\\' || !(input.meta || input.control) || input.alt) return;
+      event.preventDefault();
+      if (!tab.host.isDestroyed()) tab.host.webContents.send('cortex:shortcut', 'stage');
+    });
     // A page that opens a window gets a new tab instead.
     wc.setWindowOpenHandler(({ url: next }) => {
       void this.openTab(next, { sessionId: tab.sessionId, activate: true, internal: false }).catch((error) => this.log(`popup failed: ${error}`));
@@ -523,6 +672,74 @@ export class BrowserService {
     this.changed();
     await this.load(tab, url);
     return tab;
+  }
+
+  /**
+   * Load an owned tab's address again after a pause that grows with each failure.
+   * @param {Tab} tab
+   * @param {string} url
+   */
+  retryLater(tab, url) {
+    if (tab.retry || !url || url === 'about:blank') return;
+    const pause = RETRY_MS[Math.min(tab.retries, RETRY_MS.length - 1)];
+    tab.retries += 1;
+    tab.retry = setTimeout(() => {
+      tab.retry = null;
+      if (this.tabs.get(tab.id) !== tab || tab.wc.isDestroyed()) return;
+      tab.wc.loadURL(url).catch(() => {
+        // `did-fail-load` has scheduled the next try.
+      });
+    }, pause);
+  }
+
+  /**
+   * Lay a tab out as a device, or as itself again (`device` null).
+   * @param {Tab} tab
+   * @param {unknown} key
+   * @param {boolean} landscape
+   */
+  async emulate(tab, key, landscape) {
+    if (key !== null && (typeof key !== 'string' || !key)) throw new RpcError('invalid_params', '`device` must be a device key from browser.devices, or null');
+    if (key === null) {
+      tab.emulation = null;
+      tab.scale = 1;
+      await tab.cdp('Emulation.clearDeviceMetricsOverride');
+      await tab.cdp('Emulation.setUserAgentOverride', { userAgent: tab.wc.session.getUserAgent() });
+      await tab.cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+      await tab.cdp('Emulation.setEmitTouchEventsForMouse', { enabled: false });
+      if (tab.wc.getURL() && tab.wc.getURL() !== 'about:blank') {
+        tab.wc.reload();
+        await waitForLoad(tab.wc);
+      }
+      this.layout();
+      this.changed();
+      return { tab_id: tab.id, device: null, landscape: false, width: 0, height: 0 };
+    }
+    const devices = await readDevices(this.home);
+    const device = devices.find((item) => item.key === key);
+    if (!device) throw new RpcError('not_found', `no device \`${key}\`; browser.devices lists them (${devices.map((item) => item.key).join(', ')})`);
+    tab.emulation = { device, landscape };
+    tab.scale = this.placementOf(tab)?.scale ?? 1;
+    await this.applyMetrics(tab);
+    const metadata = userAgentMetadata(device);
+    await tab.cdp('Emulation.setUserAgentOverride', { userAgent: device.user_agent, ...(metadata ? { platform: metadata.platform, userAgentMetadata: metadata } : {}) });
+    await tab.cdp('Emulation.setTouchEmulationEnabled', device.touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+    await tab.cdp('Emulation.setEmitTouchEventsForMouse', device.touch ? { enabled: true, configuration: device.mobile ? 'mobile' : 'desktop' } : { enabled: false });
+    // A page reads its user agent and touch once, when it loads: it loads again as the device.
+    if (tab.wc.getURL() && tab.wc.getURL() !== 'about:blank') {
+      tab.wc.reload();
+      await waitForLoad(tab.wc);
+    }
+    this.layout();
+    this.changed();
+    const size = deviceMetrics(device, landscape, tab.scale);
+    return { tab_id: tab.id, device, landscape, width: size.width, height: size.height };
+  }
+
+  /** Set the tab's device metrics at the scale of the place it shows in. */
+  async applyMetrics(/** @type {Tab} */ tab) {
+    if (!tab.emulation) return;
+    await tab.cdp('Emulation.setDeviceMetricsOverride', deviceMetrics(tab.emulation.device, tab.emulation.landscape, tab.scale));
   }
 
   /**
@@ -543,6 +760,8 @@ export class BrowserService {
 
   /** @param {Tab} tab */
   closeTab(tab) {
+    if (tab.retry) clearTimeout(tab.retry);
+    tab.retry = null;
     this.forget(tab);
     if (!tab.wc.isDestroyed()) {
       try {
@@ -550,7 +769,11 @@ export class BrowserService {
       } catch {
         // Already detached.
       }
-      this.window.contentView.removeChildView(tab.view);
+      try {
+        if (!tab.host.isDestroyed()) tab.host.contentView.removeChildView(tab.view);
+      } catch {
+        // Its window is gone.
+      }
       tab.wc.close();
     }
   }
@@ -558,13 +781,14 @@ export class BrowserService {
   /** @param {Tab} tab */
   forget(tab) {
     this.tabs.delete(tab.id);
-    if (this.activeId === tab.id) this.activeId = this.visibleTabs().at(-1)?.id ?? null;
+    if (this.activeId === tab.id) this.activeId = this.visibleTabs().filter((other) => !other.owner).at(-1)?.id ?? null;
     this.layout();
     this.changed();
   }
 
+  /** The tabs `browser.tabs` lists: all but background tabs, and those of them that have an owner. */
   visibleTabs() {
-    return [...this.tabs.values()].filter((tab) => !tab.internal);
+    return [...this.tabs.values()].filter((tab) => !tab.internal || tab.owner);
   }
 
   /** @param {any} params */
@@ -748,8 +972,9 @@ export class BrowserService {
    * Put the picker into the tab's page (once, however often it is asked) and listen for its pick.
    * @param {Tab} tab
    * @param {string | null} sessionId the session the pick is for
+   * @param {{ hold: boolean, mode: 'point' | 'box' }} options
    */
-  async startPick(tab, sessionId) {
+  async startPick(tab, sessionId, options) {
     let contextId;
     try {
       const { frameTree } = /** @type {any} */ (await tab.cdp('Page.getFrameTree'));
@@ -760,20 +985,41 @@ export class BrowserService {
       this.log(`browser tab ${tab.id} picker not started: ${error}`);
       throw new RpcError('unavailable', 'The page changed while the picker was put in. Wait for it to finish loading, then turn picking on again.');
     }
-    const on = await this.inPage(tab, pageCall(pagePicker, true, PICK_BINDING), contextId);
+    const on = await this.inPage(tab, pageCall(pagePicker, true, PICK_BINDING, options), contextId);
     if (on !== true) throw new RpcError('unavailable', 'This tab shows no document to pick from. Open a web page in it, then turn picking on again.');
     tab.pick = { contextId, sessionId };
+    if (options.hold) await this.hold(tab, true);
+    // The keys that step to the parent and the child reach the page only when it has the keyboard.
+    if (!tab.wc.isDestroyed()) tab.wc.focus();
     this.changed();
+  }
+
+  /**
+   * Hold the page's animations still (the picker's style stops CSS ones; this stops the rest
+   * that run on the page's timeline), or let them run again.
+   * @param {Tab} tab
+   * @param {boolean} on
+   */
+  async hold(tab, on) {
+    if (tab.held === on) return;
+    tab.held = on;
+    try {
+      await tab.cdp('Animation.enable');
+      await tab.cdp('Animation.setPlaybackRate', { playbackRate: on ? 0 : 1 });
+    } catch (error) {
+      this.log(`browser tab ${tab.id} animations not ${on ? 'held' : 'released'}: ${error}`);
+    }
   }
 
   /** @param {Tab} tab */
   async stopPick(tab) {
     const pick = tab.pick;
+    await this.hold(tab, false);
     if (!pick) return;
     tab.pick = null;
     this.changed();
     try {
-      await tab.cdp('Runtime.evaluate', { expression: pageCall(pagePicker, false, PICK_BINDING), contextId: pick.contextId, returnByValue: true });
+      await tab.cdp('Runtime.evaluate', { expression: pageCall(pagePicker, false, PICK_BINDING, null), contextId: pick.contextId, returnByValue: true });
     } catch {
       // The document that held the picker is gone, and the picker with it.
     }
@@ -787,29 +1033,82 @@ export class BrowserService {
    * @param {string} payload JSON from the picker
    */
   async picked(tab, pick, payload) {
-    this.changed();
+    await this.hold(tab, false);
     let data;
     try {
       data = JSON.parse(payload);
     } catch {
+      this.changed();
       return;
     }
-    const box = data?.box;
-    if (!data || data.cancel === true || typeof data.selector !== 'string' || !data.selector || !box
-        || ![box.x, box.y, box.w, box.h].every((value) => typeof value === 'number' && Number.isFinite(value))) return;
-    // Component names live in the page's own world, which the picker's world cannot read.
-    let component = '';
+    // A cancel is told by the tab list alone (picking off, nothing picked); a pick is published
+    // before the tab list says picking is off, so a view never takes the one for the other.
+    if (!data || data.cancel === true) {
+      this.changed();
+      return;
+    }
+    const isBox = (/** @type {any} */ box) => box && [box.x, box.y, box.w, box.h].every((value) => typeof value === 'number' && Number.isFinite(value));
+    /** @type {any[]} */
+    const elements = (Array.isArray(data.elements) ? data.elements : [data])
+      .filter((item) => item && typeof item.selector === 'string' && item.selector && isBox(item.box))
+      .slice(0, 50)
+      .map((item) => ({
+        selector: item.selector, box: { x: item.box.x, y: item.box.y, w: item.box.w, h: item.box.h },
+        tag: String(item.tag ?? ''), text: String(item.text ?? ''),
+        ...(validSource(item.source) ? { source: { ...item.source, tier: 'stamped' } } : {}),
+      }));
+    const first = elements[0];
+    if (!first) {
+      this.changed();
+      return;
+    }
+    // Component names and the frameworks' own source data live in the page's own world, which
+    // the picker's world cannot read.
+    /** @type {Array<{ component?: string, source?: any }>} */
+    let details = [];
     try {
-      const response = /** @type {any} */ (await tab.cdp('Runtime.evaluate', { expression: pageCall(componentAt, data.selector, componentOf), returnByValue: true }));
-      if (typeof response.result?.value === 'string') component = response.result.value;
+      const response = /** @type {any} */ (await tab.cdp('Runtime.evaluate', { expression: pageCall(pickDetails, elements.map((item) => item.selector), componentOf, sourceOf), returnByValue: true }));
+      if (Array.isArray(response.result?.value)) details = response.result.value;
     } catch {
-      // The page left after the click; the pick stands without a component name.
+      // The page left after the click; the pick stands without component names.
+    }
+    for (const [index, item] of elements.entries()) {
+      const detail = details[index] ?? {};
+      if (typeof detail.component === 'string' && detail.component) item.component = detail.component;
+      if (!item.source && detail.source) {
+        const place = await this.runtimeSource(detail.source);
+        if (place) item.source = place;
+      }
     }
     this.publish('browser.picked', {
-      tab_id: tab.id, selector: data.selector, box: { x: box.x, y: box.y, w: box.w, h: box.h },
-      tag: String(data.tag ?? ''), text: String(data.text ?? ''),
-      ...(component ? { component } : {}), ...(pick.sessionId ? { session_id: pick.sessionId } : {}),
+      tab_id: tab.id, selector: first.selector, box: first.box, tag: first.tag, text: first.text,
+      ...(first.component ? { component: first.component } : {}),
+      ...(first.source ? { source: first.source } : {}),
+      ...(pick.sessionId ? { session_id: pick.sessionId } : {}),
+      elements,
+      ...(isBox(data.area) ? { area: { x: data.area.x, y: data.area.y, w: data.area.w, h: data.area.h } } : {}),
     });
+    this.changed();
+  }
+
+  /**
+   * A framework's word about where an element comes from, as a source place: a file it names, or
+   * a place in a served script mapped back through the script's source map.
+   * @param {any} found
+   */
+  async runtimeSource(found) {
+    try {
+      if (found.kind === 'file' && typeof found.file === 'string' && found.file) {
+        return { file: found.file, line: wholeOrZero(found.line), col: wholeOrZero(found.col), tier: 'runtime' };
+      }
+      if (found.kind === 'stack' && typeof found.url === 'string') {
+        const place = await this.sourceMaps.original(found.url, wholeOrZero(found.line), wholeOrZero(found.col));
+        if (place) return { ...place, tier: 'runtime' };
+      }
+    } catch (error) {
+      this.log(`pick source not resolved: ${error}`);
+    }
+    return null;
   }
 
   /** Conformance self-test, run for real on a hidden tab. */
@@ -861,10 +1160,16 @@ export class BrowserService {
   }
 }
 
-/**
- * @param {any} params
- * @param {string} field
- */
+/** A stamp the picker read (`data-cx-src`): a file and whole line and column numbers. */
+function validSource(/** @type {any} */ source) {
+  return Boolean(source) && typeof source.file === 'string' && source.file !== '' && Number.isInteger(source.line) && Number.isInteger(source.col);
+}
+
+/** A whole number of at least 0 (a line or a column), else 0. */
+function wholeOrZero(/** @type {unknown} */ value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+}
+
 /**
  * The `url` to open. A command in the model's shells (`_command_session`) opens web pages only:
  * local files open in the app.

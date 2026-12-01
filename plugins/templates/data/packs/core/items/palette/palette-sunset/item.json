@@ -1,0 +1,73 @@
+{
+  "name": "palette-sunset",
+  "type": "registry:theme",
+  "title": "Sunset",
+  "description": "Hot pink sunset tones on blush whites, vibrant, for events, dating and entertainment.",
+  "cssVars": {
+    "light": {
+      "accent": "#c3457f",
+      "accent-soft": "#fee8ef",
+      "accent-text": "#ffffff",
+      "background": "#fef8fb",
+      "border": "#e5dde0",
+      "danger": "#d4302e",
+      "muted": "#71656a",
+      "shadow-color": "#1f181b",
+      "success": "#11813c",
+      "surface": "#fffefe",
+      "surface-2": "#f7f0f3",
+      "text": "#1b1317",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#f471aa",
+      "accent-soft": "#45202f",
+      "accent-text": "#130e10",
+      "background": "#140d10",
+      "border": "#3b3336",
+      "danger": "#e8605b",
+      "muted": "#979093",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1e171a",
+      "surface-2": "#292225",
+      "text": "#f2edef",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "events",
+      "entertainment",
+      "dating"
+    ],
+    "keywords": [
+      "pink",
+      "magenta",
+      "sunset",
+      "party",
+      "dating"
+    ],
+    "mood": [
+      "vibrant",
+      "romantic"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-rosewood",
+      "palette-cherry",
+      "palette-coral-reef"
+    ]
+  }
+}

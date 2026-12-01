@@ -1,0 +1,51 @@
+{
+  "name": "form-contact",
+  "type": "registry:block",
+  "title": "Contact form",
+  "description": "Two-column form with name, email, company, budget, message, opt-in and send; for enquiries.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "form",
+    "tags": [
+      "form",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "agency",
+      "studio"
+    ],
+    "keywords": [
+      "form",
+      "contact form",
+      "enquiry",
+      "message",
+      "fields",
+      "quote request"
+    ],
+    "mood": [
+      "professional",
+      "friendly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

@@ -21,6 +21,29 @@
 //! a write the store did not take and tries it again, so nothing written before the store answers
 //! is lost while the process runs.
 //!
+//! - **Sharing on the mesh** (`docs/BUILDER-PLAN.md` section 10, `crate::shares`,
+//!   `crate::forward`, `crate::gateway`), in the WORKSPACE layer:
+//!
+//!   ```text
+//!   (:Share {key: <scope>|<member or *>, scope, role, member, granted_ms, consent, revoked_ms})
+//!       -[:TO]->(:Member)            a share to one member
+//!       -[:TO]->(:Mesh)              a share to every member of the network
+//!       -[:ON]->(:Machine)
+//!   (:GuestLink {key: sha256 of the token, scope, role, until_ms, revoked, created_ms, page})
+//!       -[:ON]->(:Machine)           the token itself is never kept: the link is copied once
+//!   (:Forward {key, member, preview_id, side, path, opened_ms, closed_ms, bytes})
+//!       -[:WITH]->(:Member)          one forward of a running app: `side` opened (this computer
+//!                                    looked at a member's) or served (a member looked at ours)
+//!   (:Site {key: site, gateway, mode, port, published_ms})-[:ON]->(:Machine)
+//!                                    a site on the share gateway: `static` files, or `forward`
+//!                                    to a port here
+//!   stream `mesh.forwards`           {key, member, preview_id, side, event: opened|closed, path,
+//!                                    bytes, at_ms}, kept 90 days
+//!   ```
+//!
+//!   A share taken back, a link revoked, a forward closed and a site taken off are retired (the
+//!   share's and link's `revoked_ms`/`revoked` are written first). Presence is never stored.
+//!
 //! **Files of earlier versions** (`<home>/mesh/members.jsonl`, `shares.json`, `name`, `no-lend`)
 //! are read once when the store first answers, written to it, confirmed, and deleted;
 //! `served.jsonl` (a record of served calls nothing read) is deleted.
@@ -243,6 +266,49 @@ pub enum Write {
     Software(String, String),
     /// A setting's new value.
     Setting(&'static str, Value),
+    /// Nodes and edges (`memory.graph.put` shapes) of the sharing records ([`crate::shares`]).
+    Put(Vec<Value>, Vec<Value>),
+    /// Refs (`{label, key}`) retired, with the reason.
+    Retire(Vec<Value>, &'static str),
+    /// Records appended to a stream, kept this many days.
+    Append(&'static str, Vec<Value>, u32),
+}
+
+/// The forwards' history.
+pub const FORWARDS_TOPIC: &str = "mesh.forwards";
+pub const FORWARDS_DAYS: u32 = 90;
+
+/// The sharing records that hold now ([`crate::shares`]), read once the store answers.
+#[derive(Default)]
+pub struct Sharing {
+    /// `(key, scope, role, member, granted_ms)`.
+    pub shares: Vec<(String, String, String, String, u64)>,
+    /// `(key, scope, role, until_ms, created_ms, page)`.
+    pub guests: Vec<(String, String, String, u64, u64, String)>,
+    /// `(site, gateway, mode, port)`.
+    pub sites: Vec<(String, String, String, u16)>,
+}
+
+/// Read the shares, guest links and sites that are not retired.
+pub async fn load_sharing(call: &Caller) -> Result<Sharing, RpcError> {
+    let rows = |value: Value| value.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+    let text = |row: &Value, at: usize| row.get(at).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let number = |row: &Value, at: usize| row.get(at).and_then(|v| v.as_u64().or_else(|| v.as_f64().map(|f| f.max(0.0) as u64))).unwrap_or(0);
+    let query = |cypher: &str| json!({ "cypher": cypher, "params": {}, "limit": 5000 });
+    let mut sharing = Sharing::default();
+    let shares = call_patiently(call, methods::GRAPH_QUERY, query("MATCH (s:Share) WHERE s.ended_ms IS NULL RETURN s.key, s.scope, s.role, s.member, s.granted_ms")).await?;
+    for row in rows(shares) {
+        sharing.shares.push((text(&row, 0), text(&row, 1), text(&row, 2), text(&row, 3), number(&row, 4)));
+    }
+    let guests = call_patiently(call, methods::GRAPH_QUERY, query("MATCH (g:GuestLink) WHERE g.ended_ms IS NULL RETURN g.key, g.scope, g.role, g.until_ms, g.created_ms, g.page")).await?;
+    for row in rows(guests) {
+        sharing.guests.push((text(&row, 0), text(&row, 1), text(&row, 2), number(&row, 3), number(&row, 4), text(&row, 5)));
+    }
+    let sites = call_patiently(call, methods::GRAPH_QUERY, query("MATCH (s:Site) WHERE s.ended_ms IS NULL RETURN s.key, s.gateway, s.mode, s.port")).await?;
+    for row in rows(sites) {
+        sharing.sites.push((text(&row, 0), text(&row, 1), text(&row, 2), number(&row, 3) as u16));
+    }
+    Ok(sharing)
 }
 
 /// The ordered writer, once the store has been read: `persisted` is what the membership stream
@@ -285,6 +351,24 @@ pub async fn run_writer(call: Caller, machine: String, persisted: Vec<Entry>, mu
                         tracing::warn!(path, error = %error.message, "a mesh setting was not stored");
                     }
                 }
+                Write::Put(mut nodes, mut edges) => {
+                    // Every sharing record hangs off this machine as well.
+                    for node in &nodes {
+                        if let (Some(label), Some(key)) = (node.get("label").and_then(Value::as_str), node.get("key").and_then(Value::as_str)) {
+                            edges.push(json!({ "from": crate::store::node(label, key), "rel": "ON", "to": crate::store::node("Machine", &writer.machine) }));
+                        }
+                    }
+                    nodes.retain(|node| node.get("label").and_then(Value::as_str) != Some("Machine"));
+                    if let Err(error) = writer.put(nodes, edges, cc_protocol::contracts::now_ms()).await {
+                        tracing::warn!(error = %error.message, "a sharing record was not stored");
+                    }
+                }
+                Write::Retire(refs, reason) => writer.retire(refs, reason, None).await,
+                Write::Append(topic, records, days) => {
+                    if let Err(error) = append(&writer.call, topic, records, days).await {
+                        tracing::warn!(topic, error = %error.message, "a mesh history record was not stored");
+                    }
+                }
             }
         }
     }
@@ -299,7 +383,7 @@ struct Writer {
     software: std::collections::HashSet<(String, String)>,
 }
 
-fn node(label: &str, key: &str) -> Value {
+pub fn node(label: &str, key: &str) -> Value {
     json!({ "label": label, "key": key })
 }
 

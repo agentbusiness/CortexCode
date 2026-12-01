@@ -1,0 +1,73 @@
+{
+  "name": "palette-sandstone",
+  "type": "registry:theme",
+  "title": "Sandstone",
+  "description": "Terracotta on sand and stone, earthy and refined, for studios, editorial and interiors.",
+  "cssVars": {
+    "light": {
+      "accent": "#ad5f41",
+      "accent-soft": "#fee9e1",
+      "accent-text": "#ffffff",
+      "background": "#fff9f2",
+      "border": "#e7ded3",
+      "danger": "#d4302e",
+      "muted": "#736757",
+      "shadow-color": "#21190f",
+      "success": "#11813c",
+      "surface": "#fffefe",
+      "surface-2": "#f8f1e8",
+      "text": "#1d1408",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#df8d6d",
+      "accent-soft": "#3e271e",
+      "accent-text": "#140e07",
+      "background": "#150e04",
+      "border": "#3d3428",
+      "danger": "#e8605b",
+      "muted": "#999186",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#20180d",
+      "surface-2": "#2b2217",
+      "text": "#f3eee7",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "editorial",
+      "architecture",
+      "interior"
+    ],
+    "keywords": [
+      "beige",
+      "terracotta",
+      "earthy",
+      "editorial",
+      "studio"
+    ],
+    "mood": [
+      "earthy",
+      "refined"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-copper",
+      "palette-ember",
+      "palette-coral-reef"
+    ]
+  }
+}

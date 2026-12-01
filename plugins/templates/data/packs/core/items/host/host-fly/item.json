@@ -1,0 +1,33 @@
+{
+  "name": "host-fly",
+  "type": "registry:item",
+  "title": "Fly.io",
+  "description": "Containers with volumes, close to the people who use them; fits SQLite well.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "containers"
+    ],
+    "keywords": [
+      "fly.io",
+      "containers",
+      "volumes",
+      "sqlite"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "free": "Pay as you go; small machines cost little.",
+    "cli": "brew install flyctl",
+    "config_file": "fly.toml"
+  }
+}

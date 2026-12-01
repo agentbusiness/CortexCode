@@ -1,0 +1,90 @@
+{
+  "name": "type-readable",
+  "type": "registry:style",
+  "title": "Readable",
+  "description": "Atkinson Hyperlegible throughout: letters that cannot be confused, for every reader.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"Atkinson Hyperlegible\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "font-heading": "\"Atkinson Hyperlegible\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "font-mono": "\"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.65",
+      "leading-tight": "1.15",
+      "text-2xl": "1.728rem",
+      "text-3xl": "2.074rem",
+      "text-4xl": "2.488rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.2rem",
+      "text-sm": "0.833rem",
+      "text-xl": "1.44rem",
+      "text-xs": "0.694rem",
+      "tracking-heading": "0em",
+      "weight-body": "400",
+      "weight-heading": "700"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "Atkinson Hyperlegible",
+      "fallback": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "weights": [
+        700
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "Atkinson Hyperlegible",
+      "fallback": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "weights": [
+        400,
+        700
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "JetBrains Mono",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "sans",
+      "accessibility",
+      "government",
+      "education"
+    ],
+    "keywords": [
+      "accessible",
+      "legible",
+      "low vision",
+      "government",
+      "plain"
+    ],
+    "mood": [
+      "clear",
+      "plain"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-calm-sans",
+      "type-playful-round",
+      "type-avant-garde"
+    ]
+  }
+}

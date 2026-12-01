@@ -1,0 +1,73 @@
+{
+  "name": "palette-lagoon",
+  "type": "registry:theme",
+  "title": "Lagoon",
+  "description": "Turquoise water on sandy whites: breezy and calm, for travel and hospitality.",
+  "cssVars": {
+    "light": {
+      "accent": "#088285",
+      "accent-soft": "#d8f5f6",
+      "accent-text": "#ffffff",
+      "background": "#f5fcfc",
+      "border": "#d7e2e2",
+      "danger": "#d4302e",
+      "muted": "#5d6d6c",
+      "shadow-color": "#131d1d",
+      "success": "#11813c",
+      "surface": "#fcffff",
+      "surface-2": "#ecf5f4",
+      "text": "#0c1919",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#14bbc0",
+      "accent-soft": "#0e3435",
+      "accent-text": "#091111",
+      "background": "#071211",
+      "border": "#2c3838",
+      "danger": "#e8605b",
+      "muted": "#8a9594",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#111c1c",
+      "surface-2": "#1b2626",
+      "text": "#e9f0f0",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "travel",
+      "hospitality",
+      "leisure"
+    ],
+    "keywords": [
+      "turquoise",
+      "ocean",
+      "beach",
+      "travel",
+      "hotel"
+    ],
+    "mood": [
+      "breezy",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-slate-teal",
+      "palette-glacier",
+      "palette-mint-cream"
+    ]
+  }
+}

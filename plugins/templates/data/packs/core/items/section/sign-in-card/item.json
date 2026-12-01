@@ -1,0 +1,51 @@
+{
+  "name": "sign-in-card",
+  "type": "registry:block",
+  "title": "Sign-in card",
+  "description": "Centered card with email, password, remember-me and links to reset and sign up.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "account"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "sign-in",
+    "tags": [
+      "sign-in",
+      "account",
+      "low-density",
+      "light",
+      "dark",
+      "app",
+      "saas"
+    ],
+    "keywords": [
+      "sign in",
+      "login",
+      "log in",
+      "password",
+      "authentication",
+      "account"
+    ],
+    "mood": [
+      "calm",
+      "trustworthy"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

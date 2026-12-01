@@ -1,0 +1,22 @@
+CortexCode templates plugin
+Copyright 2026 the CortexCode authors.
+
+This plugin contains a Rust implementation of the HCT colour space, the CAM16 colour appearance
+model under default viewing conditions, the HCT solver iteration (`findResultByJ`) and the core
+palette's tonal palettes of Material Color Utilities:
+
+  Material Color Utilities
+  https://github.com/material-foundation/material-color-utilities
+  Copyright 2021 Google LLC
+  Licensed under the Apache License, Version 2.0
+  (http://www.apache.org/licenses/LICENSE-2.0)
+
+The implementation (backend/src/hct.rs) was written again from the algorithm; the matrices of the
+solver are derived from the standard sRGB and CAM16 matrices, not copied.
+
+The core pack (data/packs/core) is original work of the CortexCode authors (Apache-2.0). Its type
+pairs name fonts published under the SIL Open Font License 1.1 on Google Fonts; the core pack holds
+no font files. Its starters run each framework's own creator, under that project's licence, as
+named in each starter's `meta.attribution`.
+
+Full packs carry their own NOTICE, written by the pack builder (packer/) from sources.toml.

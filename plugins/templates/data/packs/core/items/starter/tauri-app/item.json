@@ -1,0 +1,36 @@
+{
+  "name": "tauri-app",
+  "type": "registry:item",
+  "title": "Desktop app",
+  "description": "A desktop app for Mac, Windows and Linux: a React window with a Rust core, made with Tauri.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-desktop-app" },
+    { "name": "title", "type": "text", "label": "App name", "default": "My app" }
+  ],
+  "steps": [
+    { "title": "Create the Tauri project", "run": "npm create tauri-app@4.6.2 -- . --template react-ts --manager npm --yes" },
+    { "title": "Install its packages", "run": "npm install" }
+  ],
+  "categories": ["desktop"],
+  "meta": {
+    "kind": "starter",
+    "framework": "tauri",
+    "tags": ["desktop", "mac", "windows", "linux", "rust", "react"],
+    "keywords": ["desktop app", "mac app", "windows app", "linux app", "native app", "offline tool", "tray app"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by the framework's own creator (create-tauri-app, MIT or Apache-2.0).",
+    "preview": "",
+    "hosts": ["desktop"],
+    "requires": ["rust"],
+    "pins": ["create-tauri-app@4.6.2"],
+    "commands": { "dev": "npm run tauri dev", "build": "npm run tauri build", "test": "cargo check --manifest-path src-tauri/Cargo.toml", "preview": "npm run dev" },
+    "verified": "",
+    "backend": "none"
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "pricing-two-plans",
+  "type": "registry:block",
+  "title": "Two pricing plans",
+  "description": "A free plan and one paid plan side by side, no toggle; for simple products with one upgrade.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "commerce"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "pricing",
+    "tags": [
+      "pricing",
+      "commerce",
+      "low-density",
+      "light",
+      "dark",
+      "education",
+      "consumer"
+    ],
+    "keywords": [
+      "pricing",
+      "two plans",
+      "free and paid",
+      "upgrade",
+      "simple pricing"
+    ],
+    "mood": [
+      "friendly",
+      "simple"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

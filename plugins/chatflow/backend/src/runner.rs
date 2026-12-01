@@ -24,6 +24,9 @@ use std::time::Duration;
 pub const MODE: &str = "runner_mode";
 /// `purpose` of the note that holds a replan ([`ReplanHeld`] plus `state`).
 pub const HELD: &str = "replan_held";
+/// `purpose` of the note that carries the requests' own words (`plan.put`'s `asked`), shown to
+/// every stage as a host message.
+pub const ASKED: &str = "manager_asked";
 
 fn str_field<'a>(data: &'a Value, field: &str) -> &'a str {
     data.get(field).and_then(Value::as_str).unwrap_or("")
@@ -36,6 +39,17 @@ fn note<'a>(entries: &'a [JournalEntry], purpose: &str) -> Option<&'a JournalEnt
 /// Whether the session is in runner mode: what its newest `runner_mode` note says.
 pub fn on(entries: &[JournalEntry]) -> bool {
     note(entries, MODE).and_then(|entry| entry.data.get("on")).and_then(Value::as_bool).unwrap_or(false)
+}
+
+/// The note with the requests' own words, when the manager sent them.
+pub fn asked(entries: &[JournalEntry]) -> Option<&JournalEntry> {
+    note(entries, ASKED)
+}
+
+/// Whether the manager's plan was already reviewed in this session: a review was held (answered
+/// or not), so a resumed run does not review again.
+pub fn reviewed(entries: &[JournalEntry]) -> bool {
+    entries.iter().any(|entry| entry.kind == kinds::NOTE && str_field(&entry.data, "purpose") == HELD && str_field(&entry.data, "outcome") == "review" && str_field(&entry.data, "state") != "dropped")
 }
 
 /// The session's held replan that nobody answered yet.
@@ -105,7 +119,11 @@ pub async fn hold(env: &RunEnv, journal: &mut Journal, made: &Plan, after_task: 
     let kept = made.steps_done.len();
     let tasks: Vec<Value> = made.tasks.iter().skip(kept).filter_map(|task| serde_json::to_value(task).ok()).collect();
     let titles: String = made.tasks.iter().skip(kept).map(|task| env.data.text("list_item", &[("text", &task.title)])).collect::<Vec<_>>().join("\n");
-    let text = env.data.text("replan_held", &[("n", &after_task.to_string()), ("found", found.trim()), ("tasks", &titles)]);
+    let text = if after_task == 0 {
+        env.data.text("review_held", &[("tasks", &titles)])
+    } else {
+        env.data.text("replan_held", &[("n", &after_task.to_string()), ("found", found.trim()), ("tasks", &titles)])
+    };
     let mut held = ReplanHeld { session_id: env.session_id.clone(), seq: 0, found: found.trim().to_owned(), outcome: outcome.to_owned(), after_task, tasks };
     let mut data = serde_json::to_value(&held)?;
     if let Some(map) = data.as_object_mut() {

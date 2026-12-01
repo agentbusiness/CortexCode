@@ -1032,7 +1032,7 @@ impl Scheduler {
             let project_id = self.run_project(ctx, host, &routine).await?;
             let root = host.project_get(&project_id).await?.root;
             let home = self.home_session(ctx, host, &mut routine, &project_id).await?;
-            let params = RunParams { workspace: root, command: routine.command.clone(), timeout_ms: Some(COMMAND_TIMEOUT_MS), background: false, session_id: Some(home.clone()), env: Value::Null };
+            let params = RunParams { workspace: root, command: routine.command.clone(), timeout_ms: Some(COMMAND_TIMEOUT_MS), background: false, session_id: Some(home.clone()), env: Value::Null, project_id: Some(project_id.clone()).filter(|id| !id.is_empty()) };
             let result: RunResult = host.get(tools_methods::RUN, serde_json::to_value(&params)?).await?;
             Ok::<_, RpcError>((home, project_id, result))
         }

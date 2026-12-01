@@ -1,0 +1,73 @@
+{
+  "name": "palette-orchid",
+  "type": "registry:theme",
+  "title": "Orchid",
+  "description": "Vivid orchid purple on lilac greys, for creative tools, music and events.",
+  "cssVars": {
+    "light": {
+      "accent": "#9957c4",
+      "accent-soft": "#f5e9fe",
+      "accent-text": "#ffffff",
+      "background": "#fbf9fe",
+      "border": "#e1dee6",
+      "danger": "#d4302e",
+      "muted": "#6b6672",
+      "shadow-color": "#1c1920",
+      "success": "#11813c",
+      "surface": "#fefeff",
+      "surface-2": "#f4f1f8",
+      "text": "#18141d",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#c583f3",
+      "accent-soft": "#372544",
+      "accent-text": "#110e14",
+      "background": "#110e15",
+      "border": "#37333c",
+      "danger": "#e8605b",
+      "muted": "#949098",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1b181f",
+      "surface-2": "#26222a",
+      "text": "#efedf2",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "creative",
+      "music",
+      "events"
+    ],
+    "keywords": [
+      "purple",
+      "violet",
+      "creative",
+      "music",
+      "party"
+    ],
+    "mood": [
+      "playful",
+      "bold"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-lavender-mist",
+      "palette-sunset",
+      "palette-royal"
+    ]
+  }
+}

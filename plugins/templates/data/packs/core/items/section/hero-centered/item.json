@@ -1,0 +1,51 @@
+{
+  "name": "hero-centered",
+  "type": "registry:block",
+  "title": "Centered hero",
+  "description": "Centered headline, lead, two actions and a wide product screen below; fits most product sites.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "hero",
+    "tags": [
+      "hero",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "app",
+      "consumer"
+    ],
+    "keywords": [
+      "hero",
+      "centered",
+      "headline",
+      "landing",
+      "product screen",
+      "call to action"
+    ],
+    "mood": [
+      "friendly",
+      "clean"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

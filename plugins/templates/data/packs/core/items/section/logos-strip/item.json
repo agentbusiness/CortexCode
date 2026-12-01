@@ -1,0 +1,51 @@
+{
+  "name": "logos-strip",
+  "type": "registry:block",
+  "title": "Customer logos strip",
+  "description": "One line of proof text above a row of customer logos; place under a hero.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "logos",
+    "tags": [
+      "logos",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "saas",
+      "b2b"
+    ],
+    "keywords": [
+      "logos",
+      "customers",
+      "trusted by",
+      "clients",
+      "social proof",
+      "brands"
+    ],
+    "mood": [
+      "confident",
+      "quiet"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

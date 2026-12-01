@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh"];
-pub const ROUTES: &[&str] = &["ANSWER", "LOOKUP", "DO", "DELEGATE", "STATUS", "MANAGE", "PLAN", "IMPLEMENT", "MOCKUP"];
+pub const ROUTES: &[&str] = &["ANSWER", "LOOKUP", "DO", "DELEGATE", "STATUS", "MANAGE", "PLAN", "IMPLEMENT", "MOCKUP", "NEW"];
 pub const DECISIONS: &[&str] = &["MORE", "ANSWER", "DO", "DELEGATE", "PLAN"];
 
 /// The shape of a constrained output.

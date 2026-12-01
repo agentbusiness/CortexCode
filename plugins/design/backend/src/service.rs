@@ -16,7 +16,7 @@ use cc_protocol::contracts::design::{
     ApproveResult, AssetReadParams, AssetReadResult, Changed, DEFAULT_HEIGHT, DEFAULT_WIDTH, DesignNote, EditRecord, Mockup, MockupCreateParams, MockupGetResult,
     MockupListParams, MockupListResult, MockupParams, MockupResult, MockupVersion, NoteCreateParams, NoteEditParams, NoteParams, NoteResult, Op, OptionCreateParams,
     OutlineNode, OutlineResult, Screen, ScreenEditParams, ScreenEditResult, ScreenParams, ScreenReadParams, ScreenReadResult, ScreenWriteParams, ScreenWriteResult,
-    ScreensResult, ServerResult, VersionRestoreParams, VersionResult, authors, boards, change_kinds, comment_states, methods, note_tones, shared, status, topics,
+    ScreensEditParams, ScreensEditResult, ScreensResult, ServerResult, VersionRestoreParams, VersionResult, authors, boards, change_kinds, comment_states, methods, note_tones, shared, status, topics,
 };
 use cc_protocol::contracts::now_ms;
 use cc_protocol::{BoxFuture, PluginEnv, RpcError, parse_params, to_value};
@@ -35,6 +35,7 @@ pub const COMMANDS: &[&str] = &[
     methods::SCREEN_READ,
     methods::SCREEN_WRITE,
     methods::SCREEN_EDIT,
+    methods::SCREENS_EDIT,
     methods::COMMENT_LIST,
     methods::COMMENT_EDIT,
     methods::OPTION_CREATE,
@@ -48,6 +49,7 @@ pub const COMMANDS: &[&str] = &[
     methods::OUTLINE,
     methods::SERVE_RESOLVE,
     methods::SERVER,
+    methods::LIVE_COMMENT_LIST,
 ];
 
 pub const PROVIDES: &[&str] = &[
@@ -58,6 +60,7 @@ pub const PROVIDES: &[&str] = &[
     methods::SCREEN_READ,
     methods::SCREEN_WRITE,
     methods::SCREEN_EDIT,
+    methods::SCREENS_EDIT,
     methods::SCREEN_DELETE,
     methods::VERSION_RESTORE,
     methods::COMMENT_CREATE,
@@ -84,6 +87,17 @@ pub const PROVIDES: &[&str] = &[
     methods::SHARES,
     methods::SKILLS,
     methods::SKILL,
+    methods::LIVE_COMMENT_CREATE,
+    methods::LIVE_COMMENT_LIST,
+    methods::LIVE_COMMENT_EDIT,
+    methods::LIVE_COMMENT_DELETE,
+    methods::LIVE_COMMENT_SEND,
+    methods::LIVE_EDIT,
+    methods::LIVE_KEEP,
+    methods::LIVE_UNDO,
+    methods::LIVE_REDO,
+    methods::LIVE_HANDOFF,
+    methods::LIVE_CROP_READ,
     shared::LIST,
     shared::GET,
     shared::SCREEN_READ,
@@ -101,6 +115,8 @@ pub const PROVIDES: &[&str] = &[
     boards::ASSET_READ,
     boards::COMMENT_LIST,
     boards::COMMENT_SEND,
+    crate::share::PAGE_READ,
+    crate::share::LIVE_COMMENT_SEND,
 ];
 
 /// What one new version is made for.
@@ -164,6 +180,11 @@ impl Core {
         if let Ok(value) = to_value(&change) {
             // No listener on `/events` is no error.
             let _ = self.events.send(value.to_string());
+            // The same change for members who follow this board (`mesh.follow` takes only the
+            // shared service's topics, and passes an event on by its `scope`).
+            let mut shared = value.clone();
+            shared["scope"] = Value::String(format!("board:{mockup_id}"));
+            self.frame.publish(crate::remote::BOARDS_CHANGED, shared);
             self.frame.publish(topics::CHANGED, value);
         }
     }
@@ -190,13 +211,16 @@ impl Core {
             shared::COMMENT_EDIT => methods::COMMENT_EDIT,
             shared::COMPARE_RUN => methods::COMPARE_RUN,
             shared::EXPORT_RUN => methods::EXPORT_RUN,
-            boards::LIST => methods::MOCKUP_LIST,
             boards::SCREEN_READ => methods::SCREEN_READ,
             boards::COMMENT_LIST => methods::COMMENT_LIST,
-            boards::COMMENT_SEND => methods::COMMENT_CREATE,
             other => other,
         };
         match method {
+            // What another computer's board and a guest's browser ask (`remote.rs`).
+            boards::LIST => self.boards_list(params).await,
+            boards::COMMENT_SEND => to_value(&self.comment_from(params).await?),
+            crate::share::PAGE_READ => to_value(&self.page_read(params).await?),
+            crate::share::LIVE_COMMENT_SEND => self.live_comment_receive(params).await,
             methods::MOCKUP_CREATE => to_value(&self.mockup_create(parse_params(params)?).await?),
             methods::MOCKUP_LIST => {
                 let p: MockupListParams = parse_params(params)?;
@@ -207,6 +231,7 @@ impl Core {
             methods::SCREEN_READ => to_value(&self.screen_read(parse_params(params)?).await?),
             methods::SCREEN_WRITE => to_value(&self.screen_write(parse_params(params)?).await?),
             methods::SCREEN_EDIT => to_value(&self.screen_edit(parse_params(params)?).await?),
+            methods::SCREENS_EDIT => to_value(&self.screens_edit(parse_params(params)?).await?),
             methods::SCREEN_DELETE => self.screen_delete(parse_params(params)?).await,
             methods::VERSION_RESTORE => to_value(&self.version_restore(parse_params(params)?).await?),
             methods::COMMENT_CREATE => to_value(&self.comment_create(parse_params(params)?).await?),
@@ -240,6 +265,17 @@ impl Core {
             methods::SHARES => to_value(&crate::share::shares()),
             methods::SKILLS => to_value(&crate::skills::describe(&self.env)?),
             methods::SKILL => to_value(&crate::skills::skill(&self.env, parse_params(params)?)?),
+            methods::LIVE_COMMENT_CREATE => to_value(&self.live_comment_create(parse_params(params)?).await?),
+            methods::LIVE_COMMENT_LIST => to_value(&self.live_comment_list(parse_params(params)?).await?),
+            methods::LIVE_COMMENT_EDIT => to_value(&self.live_comment_edit(parse_params(params)?).await?),
+            methods::LIVE_COMMENT_DELETE => self.live_comment_delete(parse_params(params)?).await,
+            methods::LIVE_COMMENT_SEND => to_value(&self.live_comment_send(parse_params(params)?).await?),
+            methods::LIVE_EDIT => to_value(&self.live_edit(parse_params(params)?).await?),
+            methods::LIVE_KEEP => to_value(&self.live_keep(parse_params(params)?).await?),
+            methods::LIVE_UNDO => to_value(&self.live_undo(parse_params(params)?).await?),
+            methods::LIVE_REDO => to_value(&self.live_redo(parse_params(params)?).await?),
+            methods::LIVE_HANDOFF => to_value(&self.live_handoff(parse_params(params)?).await?),
+            methods::LIVE_CROP_READ => to_value(&self.live_crop_read(parse_params(params)?).await?),
             other => Err(RpcError::unknown_method(other)),
         }
     }
@@ -456,6 +492,7 @@ impl Core {
         if let Err(error) = self.files.remove_styles(project_id) {
             tracing::warn!("design: the part files of the deleted project {project_id} could not be removed: {}", error.message);
         }
+        self.live_project_deleted(project_id).await;
     }
 
     // ---- screens ----
@@ -587,6 +624,57 @@ impl Core {
         self.settle_comments(&p.mockup_id, &p.screen_id, &doc).await?;
         self.changed(&p.mockup_id, Some(&p.screen_id), Some(version.n), change_kinds::SCREEN);
         Ok(ScreenEditResult { version, html, created })
+    }
+
+    pub async fn screens_edit(self: &Arc<Self>, p: ScreensEditParams) -> Result<ScreensEditResult, RpcError> {
+        let core = self.clone();
+        self.writer.run(move || async move { core.screens_edit_now(p).await }).await
+    }
+
+    /// The same operations on every screen of the mockup, all or none, as one version.
+    async fn screens_edit_now(&self, p: ScreensEditParams) -> Result<ScreensEditResult, RpcError> {
+        if !authors::ALL.contains(&p.by.as_str()) {
+            return Err(RpcError::invalid_params(format!("`by` is `{}`; it is one of {}.", p.by, authors::ALL.join(", "))));
+        }
+        if p.ops.is_empty() {
+            return Err(RpcError::invalid_params("`ops` is empty. Give at least one operation."));
+        }
+        let mut record = self.store.mockup(&p.mockup_id).await?;
+        if record.mockup.version == 0 {
+            return Err(RpcError::invalid_params(format!("mockup `{}` has no screen yet. Write one with the mockup tool.", p.mockup_id)));
+        }
+        let screens = self.store.screens(&p.mockup_id, false).await?;
+        let mut contents = Vec::new();
+        let mut targets = Vec::new();
+        let mut docs = Vec::new();
+        for screen in &screens {
+            let Some((html, css)) = self.files.read_screen(&p.mockup_id, record.mockup.version, &screen.screen.id)? else { continue };
+            let mut target = screen.clone();
+            let mut doc = Document::parse(&html);
+            doc.ensure_body();
+            let mut seq = target.part_seq.max(doc.highest_part());
+            for (index, op) in p.ops.iter().enumerate() {
+                if let Err(reason) = doc.apply(op, &mut seq) {
+                    return Err(RpcError::invalid_params(format!("screen {}, operation {} ({}): {reason} Nothing was changed.", screen.screen.id, index + 1, op_name(op))));
+                }
+            }
+            doc.stamp(&mut seq);
+            target.part_seq = seq;
+            contents.push(ScreenContent { id: screen.screen.id.clone(), html: doc.to_html(), css });
+            targets.push(target);
+            docs.push(doc);
+        }
+        if targets.is_empty() {
+            return Err(RpcError::not_found(format!("mockup `{}` has no screen with content. Write one with the mockup tool.", p.mockup_id)));
+        }
+        let commit = Commit { kind: "edit", by: &p.by, note: p.note, screen_id: None, ops: p.ops, assets_version: None, assets_dir: None };
+        let version = self.commit(&mut record, &contents, commit).await?;
+        self.store.put_screens(&targets).await?;
+        for (target, doc) in targets.iter().zip(&docs) {
+            self.settle_comments(&p.mockup_id, &target.screen.id, doc).await?;
+            self.changed(&p.mockup_id, Some(&target.screen.id), Some(version.n), change_kinds::SCREEN);
+        }
+        Ok(ScreensEditResult { version, screens: targets.into_iter().map(|target| target.screen.id).collect() })
     }
 
     pub async fn screen_delete(self: &Arc<Self>, p: ScreenParams) -> Result<Value, RpcError> {

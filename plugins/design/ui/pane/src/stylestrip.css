@@ -1,0 +1,23 @@
+/* pane.design@1 — the Style strip: one row per part (colours, fonts, spacing), each a horizontal
+   strip of swatches that scrolls sideways; the palette row ends with From a colour and From my
+   logo. Swatches draw the item itself (its colours, "Aa" in its face, a box with its corners). */
+#cc .cx-style-strip{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-top:1px solid var(--rule);}
+#cc .cx-style-row{display:flex;align-items:center;gap:10px;min-width:0;}
+#cc .cx-style-label{flex:0 0 64px;}
+#cc .cx-style-swatches{display:flex;gap:6px;overflow-x:auto;min-width:0;flex:1;padding:2px 0;scrollbar-width:thin;}
+#cc .cx-swatch{
+  flex:0 0 auto;display:flex;flex-direction:column;align-items:center;gap:3px;width:64px;padding:4px;
+  border:1px solid transparent;background:transparent;cursor:pointer;color:var(--ink-2);
+}
+#cc .cx-swatch:hover,#cc .cx-swatch:focus-visible{border-color:var(--rule-2);background:var(--rubric-wash);}
+#cc .cx-swatch[aria-selected="true"]{border-color:var(--rubric);}
+#cc .cx-swatch-name{font-size:11px;line-height:1.2;text-align:center;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#cc .cx-chip{position:relative;display:block;width:40px;height:28px;border:1px solid var(--rule);}
+#cc .cx-chip-accent{position:absolute;left:5px;top:5px;width:16px;height:16px;border-radius:50%;}
+#cc .cx-chip-text{position:absolute;right:5px;bottom:6px;width:12px;height:4px;}
+#cc .cx-aa{display:block;font-size:20px;line-height:28px;color:var(--ink);}
+#cc .cx-box{display:block;width:28px;height:22px;margin:3px 0;border:1px solid var(--ink-3);color:var(--rule-2);background:var(--ground);}
+#cc .cx-style-own{display:flex;gap:6px;flex:0 0 auto;}
+#cc .cx-style-well{display:inline-flex;align-items:center;gap:6px;cursor:pointer;}
+#cc .cx-style-well input[type="color"]{width:18px;height:18px;padding:0;border:1px solid var(--rule-2);background:none;cursor:pointer;}
+#cc .cx-style-logo.over{border-color:var(--rubric);color:var(--rubric);}

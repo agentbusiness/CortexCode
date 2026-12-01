@@ -1,0 +1,32 @@
+{
+  "name": "host-dokploy",
+  "type": "registry:item",
+  "title": "Dokploy",
+  "description": "A panel on your own server that deploys apps and databases.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "containers"
+    ],
+    "keywords": [
+      "dokploy",
+      "self-hosted",
+      "panel"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "containers"
+    ],
+    "verified": "",
+    "free": "Free on your own server."
+  }
+}

@@ -215,6 +215,57 @@ pub fn look_spec() -> ToolSpec {
     }
 }
 
+/// `image`: make a picture, or change one. Run by [`crate::image`] through the image plugin; offered
+/// only while this computer makes pictures ([`with_image_tool`]).
+pub fn image_spec() -> ToolSpec {
+    ToolSpec {
+        name: "image".to_owned(),
+        description: "Make or change a picture (use mockup for screens)".to_owned(),
+        parameters: json!({
+            "type": "object",
+            "properties": {
+                "intent": intent(),
+                "prompt": {"type": "string", "description": "What the picture shows, or with `edit` what should change: the person's words first, then subject, place, light, kind of picture. Colours and mood of the project are added for you."},
+                "size": {"type": "string", "enum": ["square", "wide", "tall", "banner", "icon"], "description": "The place it fills: wide for a hero, banner for a thin band, square for a card, tall for a phone or poster, icon for an app icon. Default square."},
+                "count": {"type": "integer", "description": "1 to 4 variants; 2 to 4 when the person should choose. Default 1."},
+                "edit": {"type": "string", "description": "The picture to change: its key from an earlier result (picture:pic-…). Leave out to make a new picture."},
+                "region": {
+                    "type": "object",
+                    "description": "With `edit`: only this part changes, as fractions of the width and height from the top left, e.g. {\"x\":0.6,\"y\":0.1,\"w\":0.3,\"h\":0.3}.",
+                    "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}}
+                }
+            },
+            "required": ["intent", "prompt"]
+        }),
+    }
+}
+
+/// The guide's line for `image` in the "which tool" list, and how its result reads.
+const IMAGE_WHICH: &str = "image: to make a picture for the work (a hero, an illustration, a product shot, an icon) or to change one by its key. Screens are drawn with mockup; icons in the interface are SVG or the project's icon set.";
+const IMAGE_READS: &str = "- image: one line naming each picture (picture:pic-…) and the next step; the pictures themselves come with the result, several as one sheet left to right, then top to bottom.\n";
+/// Where the "how results read" list ends, in [`guide`].
+const BEFORE_FAILURE_LINE: &str = "- A failure says what went wrong; its last sentence is the next step.\n";
+
+/// Add the `image` tool to `result`: its spec, its version and its lines in the guide (the next
+/// number of the "which tool" list, and how its result reads).
+pub fn with_image_tool(result: &mut SchemasResult) {
+    if result.tools.iter().any(|spec| spec.name == "image") {
+        return;
+    }
+    result.tools.push(image_spec());
+    result.versions["image"] = json!("image@1");
+    let guide = &mut result.guide;
+    if let Some(at) = guide.find(AFTER_WHICH_TOOL) {
+        // The next number after the list's last numbered line.
+        let list_start = guide.find("Which tool:\n").unwrap_or(0);
+        let next = guide[list_start..at].lines().filter_map(|line| line.split_once(". ").and_then(|(number, _)| number.trim().parse::<u32>().ok())).max().unwrap_or(0) + 1;
+        guide.insert_str(at, &format!("{next}. {IMAGE_WHICH}\n"));
+    }
+    if let Some(at) = guide.find(BEFORE_FAILURE_LINE) {
+        guide.insert_str(at, IMAGE_READS);
+    }
+}
+
 /// `form`: a small form the person fills in; its answers are the result. Run by [`crate::design`]
 /// (the check and repair of the fields) and shown by the chat flow.
 pub fn form_spec() -> ToolSpec {

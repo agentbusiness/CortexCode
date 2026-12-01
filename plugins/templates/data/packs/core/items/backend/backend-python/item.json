@@ -1,0 +1,284 @@
+{
+  "name": "backend-python",
+  "type": "registry:item",
+  "title": "Python",
+  "description": "Accounts, data and uploads for a FastAPI app: SQLModel, Alembic migrations, session sign-in.",
+  "files": [
+    {
+      "path": "files/requirements.txt",
+      "type": "registry:file",
+      "role": "append",
+      "target": "requirements.txt"
+    },
+    {
+      "path": "files/app/settings.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/settings.py"
+    },
+    {
+      "path": "files/app/db.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/db.py"
+    },
+    {
+      "path": "files/app/models.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/models.py"
+    },
+    {
+      "path": "files/app/auth.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/auth.py"
+    },
+    {
+      "path": "files/app/mail.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/mail.py"
+    },
+    {
+      "path": "files/app/storage.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/storage.py"
+    },
+    {
+      "path": "files/app/routers/__init__.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/routers/__init__.py"
+    },
+    {
+      "path": "files/app/routers/auth.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/routers/auth.py"
+    },
+    {
+      "path": "files/app/routers/notes.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/routers/notes.py"
+    },
+    {
+      "path": "files/app/routers/files.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/routers/files.py"
+    },
+    {
+      "path": "files/app/routers/uploads.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/routers/uploads.py"
+    },
+    {
+      "path": "files/app/main.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "app/main.py"
+    },
+    {
+      "path": "files/alembic.ini",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "alembic.ini"
+    },
+    {
+      "path": "files/migrations/env.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "migrations/env.py"
+    },
+    {
+      "path": "files/migrations/script.py.mako",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "migrations/script.py.mako"
+    },
+    {
+      "path": "files/migrations/versions/gitkeep",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "migrations/versions/.gitkeep"
+    },
+    {
+      "path": "files/scripts/__init__.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "scripts/__init__.py"
+    },
+    {
+      "path": "files/scripts/seed.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "scripts/seed.py"
+    },
+    {
+      "path": "files/scripts/backup.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "scripts/backup.py"
+    },
+    {
+      "path": "files/scripts/restore.py",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "scripts/restore.py"
+    },
+    {
+      "path": "files/Dockerfile",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "Dockerfile"
+    },
+    {
+      "path": "files/dockerignore",
+      "type": "registry:file",
+      "role": "append",
+      "target": ".dockerignore"
+    },
+    {
+      "path": "files/compose.yaml",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "compose.yaml"
+    },
+    {
+      "path": "files/fly.toml",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "fly.toml"
+    },
+    {
+      "path": "files/render.yaml",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "render.yaml"
+    },
+    {
+      "path": "files/railway.json",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "railway.json"
+    },
+    {
+      "path": "files/env.example",
+      "type": "registry:file",
+      "role": "append",
+      "target": ".env.example"
+    },
+    {
+      "path": "files/gitignore",
+      "type": "registry:file",
+      "role": "append",
+      "target": ".gitignore"
+    },
+    {
+      "path": "files/AGENTS.md",
+      "type": "registry:file",
+      "role": "append",
+      "target": "AGENTS.md"
+    }
+  ],
+  "categories": [
+    "backend"
+  ],
+  "variables": [
+    {
+      "name": "title",
+      "type": "text",
+      "label": "API name",
+      "default": "My API"
+    }
+  ],
+  "steps": [
+    {
+      "title": "Install the backend's packages",
+      "run": ".venv/bin/python -m pip install -r requirements.txt"
+    },
+    {
+      "title": "Write the first migration",
+      "with_secrets": true,
+      "run": ".venv/bin/alembic revision --autogenerate -m \"first tables\""
+    },
+    {
+      "title": "Make the development database",
+      "with_secrets": true,
+      "run": ".venv/bin/alembic upgrade head"
+    },
+    {
+      "title": "Add the development data",
+      "with_secrets": true,
+      "run": ".venv/bin/python -m scripts.seed"
+    }
+  ],
+  "secrets": [
+    {
+      "name": "SESSION_SECRET",
+      "generate": "random-64",
+      "note": "Signs the session cookie, sign-in links and upload addresses"
+    }
+  ],
+  "meta": {
+    "kind": "backend",
+    "tags": [
+      "backend",
+      "python",
+      "sqlite",
+      "accounts",
+      "uploads"
+    ],
+    "keywords": [
+      "python backend",
+      "fastapi",
+      "sqlmodel",
+      "alembic",
+      "accounts",
+      "sign in",
+      "saved data",
+      "uploads"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; FastAPI (MIT), SQLModel (MIT), Alembic (MIT), pwdlib (MIT), itsdangerous (BSD-3-Clause), boto3 (Apache-2.0), psycopg (LGPL-3.0), Mailpit (MIT).",
+    "preview": "",
+    "hosts": [
+      "local",
+      "own-server",
+      "fly",
+      "render",
+      "railway",
+      "northflank",
+      "koyeb",
+      "digitalocean",
+      "coolify",
+      "dokploy"
+    ],
+    "frameworks": [
+      "fastapi"
+    ],
+    "pins": [
+      "alembic==1.16.5",
+      "pwdlib[argon2]==0.2.1",
+      "itsdangerous==2.2.0",
+      "boto3==1.40.40",
+      "psycopg[binary]==3.2.10",
+      "python:3.13-slim",
+      "axllent/mailpit:v1.27.9"
+    ],
+    "commands": {
+      "dev": ".venv/bin/fastapi dev app/main.py",
+      "migrate": ".venv/bin/alembic upgrade head",
+      "generate": ".venv/bin/alembic revision --autogenerate -m \"<what changed>\"",
+      "seed": ".venv/bin/python -m scripts.seed",
+      "backup": ".venv/bin/python -m scripts.backup",
+      "restore": ".venv/bin/python -m scripts.restore"
+    },
+    "verified": ""
+  }
+}

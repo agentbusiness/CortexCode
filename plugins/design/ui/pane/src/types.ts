@@ -98,6 +98,8 @@ export interface Difference {
   /** One plain sentence. */
   text: string;
   source?: string | null;
+  /** The page width it shows at, when several widths were compared. */
+  width?: number | null;
 }
 
 /** `design.compare.run`. */
@@ -158,7 +160,38 @@ export type ToBoard =
   | { type: 'comment_focus'; comment_id: string | null }
   /** The comment being written was saved or dropped: its pending pin goes. */
   | { type: 'comment_cancel' }
-  | { type: 'refresh' };
+  /** The device bar's width (null: Fit): the board may show each screen's version at that width. */
+  | { type: 'width'; width: number | null }
+  /** A style tried on every screen without saving (the Style strip); null puts the stored values back. */
+  | { type: 'preview_vars'; vars: Array<{ name: string; value: string }> | null }
+  | { type: 'refresh' }
+  /** Who else looks at this board now, and where (presence.js draws them). */
+  | { type: 'presence'; people: PeerMark[] }
+  /** Show what the followed person sees: the centre of their view (board px) and their zoom. */
+  | { type: 'follow_view'; cx: number; cy: number; zoom: number };
+
+/** Someone looking at the same board, as the board draws them. */
+export interface PeerMark {
+  node: string;
+  name: string;
+  x: number;
+  y: number;
+  screen_id?: string | null;
+  part?: string | null;
+  part_screen?: string | null;
+  /** Which of the four marks' tones (0-3). */
+  tone: number;
+}
+
+/** Our pointer on the board, as presence.js reports it (board px; never stored). */
+export interface PointerData {
+  x: number;
+  y: number;
+  screen_id?: string | null;
+  part?: string | null;
+  part_screen?: string | null;
+  view?: { cx: number; cy: number; zoom: number };
+}
 
 /** What the pane tells the compare page. */
 export type ToCompare =
@@ -201,7 +234,8 @@ export type FromBoard =
   | { type: 'outline'; screen_id: string; nodes: OutlineNode[] }
   | { type: 'edited'; screen_id: string; version: number; summary: string }
   | { type: 'ask'; screen_id: string; part: string; text: string }
-  | { type: 'history'; can_undo: boolean; can_redo: boolean };
+  | { type: 'history'; can_undo: boolean; can_redo: boolean }
+  | { type: 'pointer'; data: PointerData };
 
 /** What the compare page tells the pane. */
 export type FromCompare =
@@ -287,6 +321,22 @@ export function fromBoard(data: unknown): FromBoard | null {
       return text(message.text).trim() ? { type: 'ask', screen_id: text(message.screen_id), part: text(message.part), text: text(message.text).trim() } : null;
     case 'history':
       return { type: 'history', can_undo: message.can_undo === true, can_redo: message.can_redo === true };
+    case 'pointer': {
+      const data = record(message.data);
+      if (!data || typeof data.x !== 'number' || typeof data.y !== 'number') return null;
+      const view = record(data.view);
+      return {
+        type: 'pointer',
+        data: {
+          x: number(data.x),
+          y: number(data.y),
+          screen_id: text(data.screen_id) || null,
+          part: text(data.part) || null,
+          part_screen: text(data.part_screen) || null,
+          ...(view ? { view: { cx: number(view.cx), cy: number(view.cy), zoom: number(view.zoom) || 1 } } : {}),
+        },
+      };
+    }
     default:
       return null;
   }
@@ -318,6 +368,7 @@ export function fromCompare(data: unknown): FromCompare | null {
                 actual: text(difference.actual),
                 text: text(difference.text),
                 source: text(difference.source) || null,
+                width: typeof difference.width === 'number' ? difference.width : null,
               }]
               : [];
           }),
@@ -353,3 +404,81 @@ export function localOrigin(baseUrl: string | undefined): string | null {
     return null;
   }
 }
+
+// ─── the running app (Live) ────────────────────────────────────────────────────────────────────
+
+/** Where an element of the running page comes from in the source. */
+export interface LiveSource {
+  file: string;
+  line: number;
+  col: number;
+  tier?: string;
+}
+
+/** `design.live.comment.*`: a comment pinned to an element of a running page. */
+export interface LiveComment {
+  id: string;
+  project_id: string;
+  preview_id: string;
+  route: string;
+  device?: string | null;
+  landscape: boolean;
+  selector: string;
+  text_hash: string;
+  tag: string;
+  source?: LiveSource | null;
+  box: Box;
+  area?: Box | null;
+  text: string;
+  /** open | sent | resolved */
+  state: string;
+  crop_path?: string | null;
+  steps?: string[];
+  created_ms: number;
+}
+
+/** `design.live.edit`: one hand edit as a change to the source, not yet saved. */
+export interface LiveEditResult {
+  applied: boolean;
+  path: string;
+  content?: string | null;
+  before_sha256: string;
+  /** element | component | list | rule | token */
+  reach?: string | null;
+  places?: Array<{ path: string; line: number }>;
+  /** dynamic_text | repeated | computed_class | style_in_code | crosses_component | not_found | unsupported | no_writer */
+  reason?: string | null;
+  note?: string | null;
+}
+
+// ─── the mesh ──────────────────────────────────────────────────────────────────────────────────
+
+/** A running app a member shares with this computer (`mesh.preview.list`). */
+export interface MemberApp {
+  member: string;
+  computer: string;
+  preview_id: string;
+  project_id: string;
+  project?: string;
+  name: string;
+  status: string;
+  role: string;
+  /** lan | direct | relay */
+  path?: string;
+  port?: number;
+}
+
+/** A member's board shared with this computer (`design.boards.list` there). */
+export interface MemberBoard {
+  member: string;
+  computer: string;
+  mockup: Mockup;
+}
+
+/**
+ * What the Design view shows from another computer (shared state `design.remote`): a member's
+ * board (read and comment) or a member's running app on the Live surface.
+ */
+export type RemoteShown =
+  | { kind: 'board'; member: string; computer: string; mockup_id: string; title: string }
+  | { kind: 'app'; member: string; computer: string; preview_id: string; project_id: string; name: string; role: string };

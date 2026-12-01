@@ -1,0 +1,82 @@
+.features-bento {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-5);
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+.features-bento__title {
+  margin: 0 0 var(--space-6);
+  max-width: 20em;
+  font-family: var(--font-heading);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-heading);
+}
+.features-bento__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-4);
+}
+.features-bento__tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.features-bento__tile--large {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+.features-bento__tile--wide {
+  grid-column: span 3;
+}
+.features-bento__tile--accent {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.features-bento__name {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-heading);
+}
+.features-bento__text {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+.features-bento__art {
+  display: grid;
+  gap: var(--space-3);
+  flex: 1;
+  margin-top: var(--space-4);
+  padding: var(--space-5);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  align-content: start;
+}
+.features-bento__bar {
+  height: var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--border);
+}
+.features-bento__bar:nth-child(2) {
+  width: 70%;
+  background: var(--accent);
+}
+.features-bento__bar:nth-child(3) {
+  width: 45%;
+}
+@media (max-width: 720px) {
+  .features-bento__grid { grid-template-columns: 1fr; }
+  .features-bento__tile--large,
+  .features-bento__tile--wide { grid-column: auto; grid-row: auto; }
+  .features-bento__title { font-size: var(--text-2xl); }
+}

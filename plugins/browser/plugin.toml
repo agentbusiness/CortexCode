@@ -28,3 +28,8 @@ slot = "pane.browser@1"
 dir = "shell"
 id = "browser.shell-module"
 serves = "browser"
+
+# The plugin's data: the devices a tab can be laid out as (`data/devices.toml`), packed at the same
+# path; the shell module reads it live from the live folder (<home>/live/plugins/browser/data).
+[data]
+dirs = ["data"]

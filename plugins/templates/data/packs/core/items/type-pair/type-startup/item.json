@@ -1,0 +1,91 @@
+{
+  "name": "type-startup",
+  "type": "registry:style",
+  "title": "Startup",
+  "description": "Plus Jakarta Sans, heavy headings and light text: confident and modern for launches.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"Plus Jakarta Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "font-heading": "\"Plus Jakarta Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "font-mono": "\"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.6",
+      "leading-tight": "1.15",
+      "text-2xl": "1.953rem",
+      "text-3xl": "2.441rem",
+      "text-4xl": "3.052rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.25rem",
+      "text-sm": "0.8rem",
+      "text-xl": "1.562rem",
+      "text-xs": "0.64rem",
+      "tracking-heading": "-0.025em",
+      "weight-body": "400",
+      "weight-heading": "750"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "Plus Jakarta Sans",
+      "fallback": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "weights": [
+        700,
+        800
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "Plus Jakarta Sans",
+      "fallback": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "weights": [
+        400,
+        500
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "JetBrains Mono",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "sans",
+      "startup",
+      "saas",
+      "marketing"
+    ],
+    "keywords": [
+      "startup",
+      "bold",
+      "saas",
+      "product launch",
+      "modern"
+    ],
+    "mood": [
+      "confident",
+      "modern"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-friendly-geometric",
+      "type-bold-grotesque",
+      "type-clear-modern"
+    ]
+  }
+}

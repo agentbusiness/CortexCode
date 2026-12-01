@@ -1,0 +1,73 @@
+{
+  "name": "palette-cherry",
+  "type": "registry:theme",
+  "title": "Cherry",
+  "description": "Bold cherry red on bright whites: energetic and loud, for sport, news and retail.",
+  "cssVars": {
+    "light": {
+      "accent": "#d73337",
+      "accent-soft": "#fee9e6",
+      "accent-text": "#ffffff",
+      "background": "#fef9f8",
+      "border": "#e6dddd",
+      "danger": "#d4302e",
+      "muted": "#726565",
+      "shadow-color": "#201818",
+      "success": "#11813c",
+      "surface": "#fffefe",
+      "surface-2": "#f8f0f0",
+      "text": "#1c1313",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#ff726b",
+      "accent-soft": "#4b1d1b",
+      "accent-text": "#140e0e",
+      "background": "#150d0d",
+      "border": "#3c3333",
+      "danger": "#e8605b",
+      "muted": "#989090",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1f1717",
+      "surface-2": "#2a2221",
+      "text": "#f2eded",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "sports",
+      "news",
+      "retail"
+    ],
+    "keywords": [
+      "red",
+      "bold",
+      "sport",
+      "sale",
+      "news"
+    ],
+    "mood": [
+      "bold",
+      "energetic"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-coral-reef",
+      "palette-ember",
+      "palette-rosewood"
+    ]
+  }
+}

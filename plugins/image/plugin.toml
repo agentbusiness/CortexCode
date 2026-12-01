@@ -1,0 +1,70 @@
+# CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
+# data, UI package and README together, separable into its own repository (only cc-protocol,
+# cc-lang-kit, cc-shared-models, cc-stats-kit and @cortex/sdk come from outside). `cortex-pack`
+# builds the folder and packs it into a portable .ccplugin; the frame runs it only as an installed
+# package. Paths are relative to this folder.
+
+[plugin]
+id = "image"
+name = "Pictures"
+version = "0.1.0"
+description = "Pictures made and changed on this computer: FLUX.2 klein 4B (or Z-Image Turbo on smaller machines) on stable-diffusion.cpp beside the language model, staged so one part is in memory at a time; variants with live previews, edits in a region, versions, cut-outs, larger copies, SVG tracing, saving into a project with its sizes for phones and alternative text, favicon and app icons from one picture, content credentials on every picture made."
+license = "UNLICENSED"
+platforms = ["macos", "linux"]
+
+# The logic plugin: a supervised process speaking CPP/1 to the frame (its own Cargo workspace).
+# backend/build.rs builds the vendored stable-diffusion.cpp (backend/vendor, see its REVISION) with
+# CMake into one shared library per graphics backend (Metal on macOS; CUDA and Vulkan on Linux),
+# shipped in sd/ beside the executable; the backend loads the first that this machine can run.
+# ONNX Runtime (cut-outs) ships in ort/ beside it, copied from backend/vendor/onnxruntime (build.rs).
+[backend]
+category = "image"
+contract = "image@1"
+dir = "backend"
+build = ["cargo", "build", "--release"]
+exec = "backend/target/release/cc-image"
+assets = ["backend/target/release/sd", "backend/target/release/ort"]
+swap = "drain_first"
+provides = [
+  "image.generate.run", "image.edit.run", "image.cutout.run", "image.upscale.run", "image.vector.run",
+  "image.job.get", "image.job.stop",
+  "image.save", "image.icons.run",
+  "image.list", "image.get", "image.read", "image.version.restore", "image.reference.edit",
+  "image.machine.get", "image.skills", "image.skill",
+]
+publishes = ["image.progress", "image.changed", "skills.changed"]
+subscribes = ["project.deleted"]
+# model.*: how much room the language model takes, and resting it while a picture is made.
+# design.styles.read: the project's palette and mood for the style line. tools.save.many: files
+# written into a project as one step that can be undone. mesh.*: a member makes the pictures when
+# this computer cannot (src/lend.rs).
+uses = [
+  "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append",
+  "frame.project.get",
+  "model.info", "model.slots", "model.hibernate",
+  "design.styles.read",
+  "tools.save.many",
+  "mesh.peers", "mesh.call", "mesh.file.send",
+]
+
+# Defaults for the frame config's [plugin.config] table (the frame config's values win).
+[backend.config]
+idle_release_s = 300    # the picture model leaves memory after this long without a job
+
+# UI packages: one npm workspace rooted at ui/ (own package-lock.json); each package builds
+# <dir>/dist with manifest.json {id, version, slot, entry, css}, which the frame serves.
+[ui]
+dir = "ui"
+build = ["npm", "run", "build"]
+
+# The picture entry of the conversation: variants as they are made, keep, more like this, change a
+# region, versions.
+[[ui.package]]
+dir = "ui/entry"
+id = "image.entry"
+slot = "chat.entry.image@1"
+
+# The plugin's data (models.toml, skills): packed at the same path; the app reads it live in the
+# live folder (<home>/live/plugins/image/data).
+[data]
+dirs = ["data"]

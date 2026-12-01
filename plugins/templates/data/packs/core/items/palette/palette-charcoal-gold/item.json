@@ -1,0 +1,74 @@
+{
+  "name": "palette-charcoal-gold",
+  "type": "registry:theme",
+  "title": "Charcoal gold",
+  "description": "Gold on charcoal, dark first: luxurious and dramatic, for premium brands and events.",
+  "cssVars": {
+    "light": {
+      "accent": "#f8ca65",
+      "accent-soft": "#fbedd2",
+      "accent-text": "#13110e",
+      "background": "#fcfaf7",
+      "border": "#e2dfda",
+      "danger": "#d4302e",
+      "muted": "#6d6861",
+      "shadow-color": "#1d1a16",
+      "success": "#11813c",
+      "surface": "#fefefe",
+      "surface-2": "#f5f2ee",
+      "text": "#191610",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#ca9d33",
+      "accent-soft": "#382c11",
+      "accent-text": "#110f0c",
+      "background": "#120f0a",
+      "border": "#38352f",
+      "danger": "#e8605b",
+      "muted": "#95928d",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1c1914",
+      "surface-2": "#27241e",
+      "text": "#f0eeeb",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "dark-first",
+      "light",
+      "dark",
+      "luxury",
+      "jewellery",
+      "events"
+    ],
+    "keywords": [
+      "gold",
+      "black",
+      "luxury",
+      "premium",
+      "jewellery"
+    ],
+    "mood": [
+      "luxurious",
+      "dramatic"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-paper",
+      "palette-terminal",
+      "palette-copper"
+    ]
+  }
+}

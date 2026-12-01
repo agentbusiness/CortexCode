@@ -1,0 +1,35 @@
+{
+  "name": "html-slides",
+  "type": "registry:item",
+  "title": "Slides",
+  "description": "A slide deck as one HTML page: arrow keys to move, full screen, prints to PDF. No build step.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/index.html", "type": "registry:file", "role": "overlay", "target": "index.html" },
+    { "path": "overlay/slides.css", "type": "registry:file", "role": "overlay", "target": "slides.css" },
+    { "path": "overlay/slides.js", "type": "registry:file", "role": "overlay", "target": "slides.js" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-slides" },
+    { "name": "title", "type": "text", "label": "Talk title", "default": "My talk" }
+  ],
+  "steps": [],
+  "categories": ["slides"],
+  "meta": {
+    "kind": "starter",
+    "framework": "html",
+    "tags": ["slides", "presentation", "talk", "static"],
+    "keywords": ["slides", "presentation", "slide deck", "talk", "pitch deck", "keynote", "lecture"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; plain HTML, CSS and JavaScript with no framework.",
+    "preview": "",
+    "hosts": ["static"],
+    "pins": [],
+    "commands": { "dev": "python3 -m http.server 8080" },
+    "verified": "",
+    "backend": "none"
+  }
+}

@@ -1,0 +1,62 @@
+# CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
+# data, UI packages and README together, separable into its own repository (only cc-protocol,
+# cc-lang-kit, cc-stats-kit and @cortex/sdk come from outside). `cortex-pack` builds the folder and
+# packs it into a portable .ccplugin; the frame runs it only as an installed package.
+# Paths are relative to this folder.
+
+[plugin]
+id = "publish"
+name = "Publish"
+version = "0.1.0"
+description = "The project's app on a phone, on the person's own account, on a server, on a domain: the running preview on the local network with a QR code; a static build uploaded to Cloudflare, GitHub Pages, Netlify or Vercel; an image run behind Caddy on the person's own server over SSH, or through Fly.io, Render, Railway, Coolify or Dokploy; who may see it (anyone, a password, invited people) at our own gate; a check before it goes out; earlier versions with Roll back; the person's own domain."
+license = "UNLICENSED"
+platforms = ["macos", "linux"]
+
+# The logic plugin: a supervised process speaking CPP/1 to the frame (its own Cargo workspace).
+[backend]
+category = "publish"
+contract = "publish@1"
+dir = "backend"
+build = ["cargo", "build", "--release"]
+exec = "backend/target/release/cc-publish"
+provides = [
+  "publish.targets.list", "publish.target.add", "publish.target.remove",
+  "publish.check.run", "publish.run", "publish.job.get", "publish.list",
+  "publish.rollback.run", "publish.unpublish.run",
+  "publish.access.set", "publish.invite.revoke",
+  "publish.domain.add", "publish.domain.check.run", "publish.domain.setup.run",
+  "publish.phone", "publish.phone.stop",
+  "publish.skills", "publish.skill",
+  "publish.node.list", "publish.node.deploy.run", "publish.node.rollback.run", "publish.node.remove.run",
+]
+publishes = ["publish.changed", "skills.changed"]
+subscribes = ["project.deleted"]
+uses = [
+  "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append",
+  "frame.project.get", "frame.session.get", "frame.session.create",
+  "chatflow-coding.state", "chatflow-coding.turn", "chatflow-coding.steer", "agents.steer", "browser.open",
+  "tools.run", "tools.job.status", "tools.job.kill", "tools.artifact",
+  "preview.list", "preview.start.run", "preview.secret.list", "preview.secret.values",
+  "mesh.site.publish", "mesh.site.unpublish", "mesh.image.push", "mesh.file.send", "mesh.call", "mesh.peers", "mesh.status", "mesh.pair.start",
+  "templates.get",
+  "vcs.github.credential", "vcs.push",
+]
+
+# UI packages: one npm workspace rooted at ui/ (own package-lock.json); each package builds
+# <dir>/dist with manifest.json {id, version, slot, entry, css}, which the frame serves.
+[ui]
+dir = "ui"
+build = ["npm", "run", "build"]
+
+# The Publish card: opens over the window when workbench state `publish.open` is set (the Design
+# view's Publish button); in the project card, the site's address and Publish again.
+[[ui.package]]
+dir = "ui/card"
+id = "publish.card"
+slot = "card.publish@1"
+
+# The plugin's data (skills, the hosts it knows, the gate's Linux binaries the release script puts
+# in data/gate/): packed at the same path; the app reads it live in the live folder
+# (<home>/live/plugins/publish/data).
+[data]
+dirs = ["data"]

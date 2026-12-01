@@ -1,0 +1,126 @@
+# The sources the full pack is built from (`node build.mjs`). Each is cloned at `commit` and
+# converted to the item format and the mockup rules by its `converter`. `commit`, `licence` and
+# `verified` are facts a person checks before a release: an empty `commit` is refused unless the
+# build runs with `--head` (the hash it took is then written into the pack's NOTICE), and
+# `verified` stays empty until someone read the licence file at that commit.
+
+[[source]]
+id = "hyperui"
+url = "https://github.com/markmead/hyperui"
+commit = ""
+licence = "MIT"
+attribution = "HyperUI by Mark Mead and contributors"
+converter = "tailwind-html"
+paths = ["public/components"]
+kinds = ["section"]
+verified = ""
+
+[[source]]
+id = "shadcn-themes"
+url = "https://github.com/shadcn-ui/ui"
+commit = ""
+licence = "MIT"
+attribution = "shadcn/ui by shadcn and contributors"
+converter = "shadcn-theme"
+paths = ["apps/v4/registry/themes.ts", "apps/www/registry/themes.ts"]
+kinds = ["palette"]
+verified = ""
+
+[[source]]
+id = "shadcn-blocks"
+url = "https://github.com/shadcn-ui/ui"
+commit = ""
+licence = "MIT"
+attribution = "shadcn/ui blocks by shadcn and contributors"
+converter = "rendered-react"
+paths = ["apps/v4/registry/new-york-v4/blocks"]
+kinds = ["section"]
+verified = ""
+
+[[source]]
+id = "tweakcn"
+url = "https://github.com/jnsahaj/tweakcn"
+commit = ""
+licence = "Apache-2.0"
+attribution = "tweakcn by Sahaj Jain and contributors"
+converter = "shadcn-theme"
+paths = ["utils/theme-presets.ts"]
+kinds = ["palette"]
+verified = ""
+
+[[source]]
+id = "daisyui-themes"
+url = "https://github.com/saadeghi/daisyui"
+commit = ""
+licence = "MIT"
+attribution = "daisyUI by Pouya Saadeghi and contributors"
+converter = "daisyui-theme"
+paths = ["packages/daisyui/src/themes"]
+kinds = ["palette"]
+verified = ""
+
+[[source]]
+id = "radix-colors"
+url = "https://github.com/radix-ui/colors"
+commit = ""
+licence = "MIT"
+attribution = "Radix Colors by WorkOS"
+converter = "radix-scales"
+paths = ["src/light.ts", "src/dark.ts"]
+kinds = ["palette"]
+verified = ""
+
+[[source]]
+id = "open-props"
+url = "https://github.com/argyleink/open-props"
+commit = ""
+licence = "MIT"
+attribution = "Open Props by Adam Argyle"
+converter = "open-props"
+paths = ["src/props.sizes.js", "src/props.borders.js", "src/props.shadows.js", "src/props.easing.js"]
+kinds = ["scale"]
+verified = ""
+
+[[source]]
+id = "fonttrio"
+url = "https://github.com/kapishdima/fonttrio"
+commit = ""
+licence = "MIT"
+attribution = "fonttrio by Dmytro Kapish"
+converter = "fonttrio"
+paths = ["registry"]
+kinds = ["type-pair"]
+verified = ""
+
+[[source]]
+id = "fontsource"
+url = "https://github.com/fontsource/font-files"
+commit = ""
+licence = "MIT (repository); each font under its own licence, kept beside its files"
+attribution = "Fontsource and each font's designers"
+converter = "fontsource-files"
+paths = ["fonts/google"]
+kinds = ["font"]
+verified = ""
+
+[[source]]
+id = "tabler"
+url = "https://github.com/tabler/tabler"
+commit = ""
+licence = "MIT"
+attribution = "Tabler by codecalm and contributors"
+converter = "rendered-html"
+paths = ["preview/pages"]
+kinds = ["section", "page"]
+verified = ""
+
+[[source]]
+id = "tailark"
+url = "https://github.com/tailark/blocks"
+commit = ""
+licence = "MIT"
+attribution = "Tailark by Méschac Irung"
+converter = "rendered-react"
+paths = ["apps/www/components"]
+kinds = ["section"]
+verified = ""

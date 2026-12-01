@@ -1,0 +1,51 @@
+{
+  "name": "steps-row",
+  "type": "registry:block",
+  "title": "How it works steps",
+  "description": "Three numbered steps in a row joined by a dashed line, each with name and text; explains a process.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "steps",
+    "tags": [
+      "steps",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "services",
+      "consumer"
+    ],
+    "keywords": [
+      "how it works",
+      "steps",
+      "process",
+      "onboarding",
+      "numbered",
+      "three steps"
+    ],
+    "mood": [
+      "clear",
+      "reassuring"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

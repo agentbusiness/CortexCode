@@ -1,0 +1,20 @@
+<section class="blog-post">
+  <article class="blog-post__article">
+    <header class="blog-post__header">
+      <p class="blog-post__meta"><a class="blog-post__category" href="#guides" data-fill="category">Guides</a> · <time datetime="2026-11-12" data-fill="date">12 November 2026</time> · <span data-fill="reading time">6 min read</span></p>
+      <h1 class="blog-post__title" data-fill="post title">How we cut our cloud bill in half without moving a server</h1>
+      <p class="blog-post__byline"><span class="blog-post__avatar" role="img" aria-label="Author portrait"></span><span data-fill="author">Ravi Castellano, platform lead</span></p>
+    </header>
+    <p class="blog-post__lead" data-fill="lead">Most of the money was not going where we thought. Here is what a week of reading invoices taught us.</p>
+    <h2 class="blog-post__h2" data-fill="subheading">Start with the boring line items</h2>
+    <p class="blog-post__p" data-fill="paragraph">Storage snapshots, idle load balancers and logs kept for years made up a third of the bill. None of it served a single customer request.</p>
+    <blockquote class="blog-post__quote" data-fill="pull quote">The cheapest machine is the one you remember to turn off.</blockquote>
+    <h2 class="blog-post__h2" data-fill="subheading">Then size what is left</h2>
+    <p class="blog-post__p" data-fill="paragraph">We looked at a month of real load and found most workers sat under a fifth of their capacity. Smaller instances and a nightly scale-down did the rest.</p>
+    <figure class="blog-post__figure">
+      <div class="blog-post__picture" role="img" aria-label="Bar chart of monthly costs falling" data-fill="picture"></div>
+      <figcaption class="blog-post__caption" data-fill="caption">Monthly spend, March to October.</figcaption>
+    </figure>
+    <p class="blog-post__p" data-fill="paragraph">Run <code class="blog-post__code">usage-report --since 30d</code> on your own account before changing anything; the numbers usually surprise people.</p>
+  </article>
+</section>

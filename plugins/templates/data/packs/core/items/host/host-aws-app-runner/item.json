@@ -1,0 +1,30 @@
+{
+  "name": "host-aws-app-runner",
+  "type": "registry:item",
+  "title": "AWS App Runner",
+  "description": "Not offered for new projects.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "avoid",
+      "containers"
+    ],
+    "keywords": [
+      "aws",
+      "app runner"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "avoid": "Closed to new customers."
+  }
+}

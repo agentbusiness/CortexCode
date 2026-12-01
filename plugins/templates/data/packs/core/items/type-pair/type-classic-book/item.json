@@ -1,0 +1,91 @@
+{
+  "name": "type-classic-book",
+  "type": "registry:style",
+  "title": "Classic book",
+  "description": "High-contrast Playfair Display over Lora: classic and elegant, for stories and invitations.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"Lora\", ui-serif, Georgia, \"Times New Roman\", serif",
+      "font-heading": "\"Playfair Display\", ui-serif, Georgia, \"Times New Roman\", serif",
+      "font-mono": "\"Fira Code\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.7",
+      "leading-tight": "1.15",
+      "text-2xl": "2.369rem",
+      "text-3xl": "3.157rem",
+      "text-4xl": "4.209rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.333rem",
+      "text-sm": "0.75rem",
+      "text-xl": "1.777rem",
+      "text-xs": "0.563rem",
+      "tracking-heading": "0em",
+      "weight-body": "400",
+      "weight-heading": "700"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "Playfair Display",
+      "fallback": "ui-serif, Georgia, \"Times New Roman\", serif",
+      "weights": [
+        600,
+        700
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "Lora",
+      "fallback": "ui-serif, Georgia, \"Times New Roman\", serif",
+      "weights": [
+        400,
+        600
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "Fira Code",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "serif",
+      "editorial",
+      "luxury",
+      "wedding"
+    ],
+    "keywords": [
+      "classic",
+      "book",
+      "elegant",
+      "high contrast serif",
+      "invitation"
+    ],
+    "mood": [
+      "classic",
+      "elegant"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-editorial-serif",
+      "type-literary",
+      "type-instrument"
+    ]
+  }
+}

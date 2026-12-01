@@ -319,6 +319,55 @@ export interface BrowserTab {
   session_id?: string | null;
   /** True while the element picker is on in this tab (`browser.pick`). */
   picking?: boolean;
+  /** Why the last load failed (an owned tab tries again by itself). */
+  load_error?: string | null;
+  /** Who keeps the tab (`preview:<id>`): owned tabs stay out of the Browser view's tab strip. */
+  owner?: string | null;
+  /** The device the tab is laid out as (`browser.emulate`), and whether it is on its side. */
+  device?: string | null;
+  landscape?: boolean;
+}
+
+/** A device a tab can be laid out as (`browser.devices`; shipped data, `verified` empty until checked). */
+export interface BrowserDevice {
+  key: string;
+  label: string;
+  group: 'phone' | 'tablet' | 'laptop' | 'desktop' | string;
+  width: number;
+  height: number;
+  dpr: number;
+  touch: boolean;
+  mobile: boolean;
+  user_agent: string;
+  /** The device the bar's button of its group stands for. */
+  bar?: boolean;
+  verified?: string;
+}
+
+/** Where an element comes from in the source (`browser.picked`); line and col 0 when unknown. */
+export interface SourcePlace {
+  file: string;
+  line: number;
+  col: number;
+  tier: 'stamped' | 'runtime' | string;
+}
+
+/** One element of a pick. */
+export interface PickedElement {
+  selector: string;
+  box: { x: number; y: number; w: number; h: number };
+  tag: string;
+  text: string;
+  component?: string | null;
+  source?: SourcePlace | null;
+}
+
+/** Topic `browser.picked`: the element (the first of `elements`), and a drawn `area` when there was one. */
+export interface BrowserPicked extends PickedElement {
+  tab_id: string;
+  session_id?: string | null;
+  elements?: PickedElement[];
+  area?: { x: number; y: number; w: number; h: number } | null;
 }
 
 export interface BrowserTabsEvent {

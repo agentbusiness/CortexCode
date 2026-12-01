@@ -1,0 +1,40 @@
+{
+  "name": "phaser-game",
+  "type": "registry:item",
+  "title": "Game",
+  "description": "A 2D game that runs in the browser, with scenes, sprites and physics from Phaser, built with Vite.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/index.html", "type": "registry:file", "role": "overlay", "target": "index.html" },
+    { "path": "overlay/src/main.ts", "type": "registry:file", "role": "overlay", "target": "src/main.ts" },
+    { "path": "overlay/src/style.css", "type": "registry:file", "role": "overlay", "target": "src/style.css" },
+    { "path": "overlay/src/scenes/Play.ts", "type": "registry:file", "role": "overlay", "target": "src/scenes/Play.ts" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-game" },
+    { "name": "title", "type": "text", "label": "Game title", "default": "My game" }
+  ],
+  "steps": [
+    { "title": "Create the Vite project", "run": "npm create vite@7.1.3 -- . --template vanilla-ts --no-interactive" },
+    { "title": "Install its packages", "run": "npm install" },
+    { "title": "Add Phaser", "run": "npm install phaser@3.90.0" }
+  ],
+  "categories": ["game"],
+  "meta": {
+    "kind": "starter",
+    "framework": "phaser",
+    "tags": ["game", "2d", "browser", "canvas", "phaser"],
+    "keywords": ["game", "browser game", "2d game", "arcade game", "platformer", "puzzle game", "kids game"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay holds the game files; the project is made by Vite's creator (create-vite, MIT), with Phaser (MIT).",
+    "preview": "",
+    "hosts": ["static"],
+    "pins": ["create-vite@7.1.3", "phaser@3.90.0"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "preview": "npm run preview" },
+    "verified": "",
+    "backend": "none"
+  }
+}

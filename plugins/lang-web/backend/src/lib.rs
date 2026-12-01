@@ -6,10 +6,14 @@
 pub mod css;
 pub mod html;
 pub mod paths;
+pub mod rewrite;
 pub mod router;
 pub mod server;
+pub mod sheet;
+pub mod tokens;
 
-use cc_lang_kit::cc_protocol::contracts::lang::{FileFacts, LanguageInfo, Server, SourceFile, Verifier};
+use cc_lang_kit::cc_protocol::RpcError;
+use cc_lang_kit::cc_protocol::contracts::lang::{FileFacts, LanguageInfo, RewriteParams, RewriteResult, RewriteTarget, Server, SourceFile, Verifier};
 use cc_lang_kit::install::FoundServer;
 use cc_lang_kit::lsp::ServerSpec;
 use cc_lang_kit::{ExtractContext, LanguagePack, PackEnv, Sample};
@@ -143,6 +147,15 @@ impl LanguagePack for WebPack {
 
     fn server(&self) -> Option<ServerSpec> {
         Some(server::spec())
+    }
+
+    /// Exact edits of pages, custom properties and token files ([`rewrite`]).
+    fn rewrite_targets(&self) -> Vec<RewriteTarget> {
+        rewrite::targets()
+    }
+
+    fn rewrite(&self, params: RewriteParams) -> Result<RewriteResult, RpcError> {
+        rewrite::rewrite(params)
     }
 
     fn locate_server(&self, env: &PackEnv, _root: Option<&Path>) -> Result<FoundServer, String> {

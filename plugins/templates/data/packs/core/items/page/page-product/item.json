@@ -1,0 +1,44 @@
+{
+  "name": "page-product",
+  "type": "registry:page",
+  "title": "Product page",
+  "description": "A product site page: centered hero, feature story, bento grid, a quote, plans and a sign-up call.",
+  "registryDependencies": [
+    "nav-centered",
+    "hero-centered",
+    "features-alternating",
+    "features-bento",
+    "testimonial-quote",
+    "pricing-two-plans",
+    "cta-split",
+    "footer-simple"
+  ],
+  "categories": [
+    "commerce"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "commerce",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "product page",
+      "product site",
+      "features",
+      "shop",
+      "launch"
+    ],
+    "mood": [
+      "warm",
+      "inviting"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

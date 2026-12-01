@@ -1,0 +1,34 @@
+{
+  "name": "host-netlify",
+  "type": "registry:item",
+  "title": "Netlify",
+  "description": "Static sites and server functions, with its own database since 2026.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "functions"
+    ],
+    "keywords": [
+      "netlify",
+      "jamstack",
+      "serverless"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "functions"
+    ],
+    "verified": "",
+    "free": "A free plan with monthly limits.",
+    "cli": "npm i -g netlify-cli@23.7.3",
+    "config_file": "netlify.toml"
+  }
+}

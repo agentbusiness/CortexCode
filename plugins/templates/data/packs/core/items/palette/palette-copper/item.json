@@ -1,0 +1,73 @@
+{
+  "name": "palette-copper",
+  "type": "registry:theme",
+  "title": "Copper",
+  "description": "Copper and coffee browns on cream, warm and handmade, for cafés, crafts and local shops.",
+  "cssVars": {
+    "light": {
+      "accent": "#ac6227",
+      "accent-soft": "#feeadd",
+      "accent-text": "#ffffff",
+      "background": "#fef9f5",
+      "border": "#e8ddd5",
+      "danger": "#d4302e",
+      "muted": "#74665a",
+      "shadow-color": "#211912",
+      "success": "#11813c",
+      "surface": "#fefefe",
+      "surface-2": "#f9f1ea",
+      "text": "#1e130b",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#de8f57",
+      "accent-soft": "#3e2819",
+      "accent-text": "#150e08",
+      "background": "#160d06",
+      "border": "#3e332b",
+      "danger": "#e8605b",
+      "muted": "#9a9089",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#211710",
+      "surface-2": "#2c221a",
+      "text": "#f4ede8",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "coffee",
+      "crafts",
+      "local business"
+    ],
+    "keywords": [
+      "brown",
+      "copper",
+      "coffee",
+      "craft",
+      "shop"
+    ],
+    "mood": [
+      "warm",
+      "handmade"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-sandstone",
+      "palette-ember",
+      "palette-coral-reef"
+    ]
+  }
+}

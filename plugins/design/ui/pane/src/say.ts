@@ -76,3 +76,23 @@ export async function noteEdits(client: Client, edits: HandEdit[]): Promise<void
     await client.call(flowMethod(undefined, 'steer'), { session_id: last.sessionId, text: `I edited the mockup by hand: ${summaries.join(' ')}`, kind: 'steer' });
   }
 }
+
+/**
+ * Write a run of hand edits on the running app into the conversation: one `note` the model reads
+ * as a host message (`purpose: "design_edit"`, drawn as one line per edit, `source: "live"`). The
+ * files are saved already; no run starts.
+ */
+export async function noteLiveEdits(client: Client, sessionId: string, summaries: string[], previewName: string): Promise<void> {
+  if (summaries.length === 0) return;
+  const said = summaries.map(sentence);
+  const text = `The person changed the running app "${previewName}" by hand, and the files are saved: ${said.join(' ')} Keep these changes when you change the app.`;
+  try {
+    await client.call('frame.journal.append', {
+      session_id: sessionId,
+      kind: 'note',
+      data: { text, host_message: true, purpose: 'design_edit', source: 'live', edits: summaries },
+    });
+  } catch {
+    await client.call(flowMethod(undefined, 'steer'), { session_id: sessionId, text: `I changed the running app by hand: ${said.join(' ')}`, kind: 'steer' });
+  }
+}

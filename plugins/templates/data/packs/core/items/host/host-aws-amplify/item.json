@@ -1,0 +1,32 @@
+{
+  "name": "host-aws-amplify",
+  "type": "registry:item",
+  "title": "AWS Amplify",
+  "description": "Static sites and server functions, for people already on AWS.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "functions"
+    ],
+    "keywords": [
+      "aws",
+      "amplify"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "functions"
+    ],
+    "verified": "",
+    "free": "A free allowance in the first year.",
+    "cli": "npm i -g @aws-amplify/cli"
+  }
+}

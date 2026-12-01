@@ -1,0 +1,50 @@
+{
+  "name": "testimonial-quote",
+  "type": "registry:block",
+  "title": "Single big quote",
+  "description": "One large customer quote with a quote mark, portrait, name and role; a strong single endorsement.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "testimonials",
+    "tags": [
+      "testimonials",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "logistics",
+      "b2b"
+    ],
+    "keywords": [
+      "testimonial",
+      "quote",
+      "endorsement",
+      "customer story",
+      "case study"
+    ],
+    "mood": [
+      "confident",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

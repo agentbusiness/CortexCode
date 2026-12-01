@@ -1132,6 +1132,14 @@ impl Chatflow {
             return Err(RpcError::new(codes::CONFLICT, format!("this conversation has an open plan ({}); implement it or start a new conversation", open.plan_id)));
         }
         let made = crate::runner::plan_of(&params.plan).map_err(RpcError::invalid_params)?;
+        // The requests' own words, before the plan: every stage sees them, and that the plan is advice.
+        let asked: Vec<&str> = params.plan.asked.iter().map(|text| text.trim()).filter(|text| !text.is_empty()).collect();
+        if !asked.is_empty() {
+            let data = self.inner.data.get();
+            let list = asked.iter().enumerate().map(|(index, text)| format!("{}. {text}", index + 1)).collect::<Vec<_>>().join("\n\n");
+            let text = data.text("manager_asked", &[("asked", &list)]);
+            journal.append(kinds::NOTE, json!({"text": text, "purpose": crate::runner::ASKED, "asked": asked, "host_message": true})).await?;
+        }
         let seq = journal.append(chatflow_kinds::PLAN, made.entry("")).await?;
         Ok(json!({"plan_id": made.plan_id, "version": made.version, "seq": seq}))
     }

@@ -1,0 +1,73 @@
+{
+  "name": "palette-mint-cream",
+  "type": "registry:theme",
+  "title": "Mint cream",
+  "description": "Cool mint on creamy whites: light and friendly, for budgeting and everyday apps.",
+  "cssVars": {
+    "light": {
+      "accent": "#228466",
+      "accent-soft": "#dff4eb",
+      "accent-text": "#ffffff",
+      "background": "#f6fcf9",
+      "border": "#d9e2de",
+      "danger": "#d4302e",
+      "muted": "#5f6d66",
+      "shadow-color": "#141d19",
+      "success": "#11813c",
+      "surface": "#fdfffe",
+      "surface-2": "#edf5f1",
+      "text": "#0e1914",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#5eb999",
+      "accent-soft": "#1b342a",
+      "accent-text": "#0b110e",
+      "background": "#09120e",
+      "border": "#2e3833",
+      "danger": "#e8605b",
+      "muted": "#8c9590",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#131c18",
+      "surface-2": "#1d2722",
+      "text": "#eaf0ed",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "fintech",
+      "wellness",
+      "productivity"
+    ],
+    "keywords": [
+      "mint",
+      "pastel green",
+      "fresh",
+      "budget",
+      "calm"
+    ],
+    "mood": [
+      "light",
+      "friendly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-slate-teal",
+      "palette-meadow",
+      "palette-lagoon"
+    ]
+  }
+}

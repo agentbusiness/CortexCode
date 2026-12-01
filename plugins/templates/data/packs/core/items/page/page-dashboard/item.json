@@ -1,0 +1,40 @@
+{
+  "name": "page-dashboard",
+  "type": "registry:page",
+  "title": "Dashboard",
+  "description": "An app's home screen: stat cards, a trend chart and the latest records in a table.",
+  "registryDependencies": [
+    "nav-bar",
+    "stats-cards",
+    "chart-card",
+    "table-toolbar"
+  ],
+  "categories": [
+    "application"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "application",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "dashboard",
+      "admin",
+      "overview",
+      "analytics",
+      "app home"
+    ],
+    "mood": [
+      "efficient",
+      "clear"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

@@ -512,6 +512,168 @@ fn format_design_compare(value: &Value) -> String {
     out
 }
 
+/// One preview: `id  [status]  url  name  tab:<tab_id>`, its note indented under it.
+fn preview_line(preview: &Value) -> String {
+    let mut line = format!("{}  [{}]", s(preview, "preview_id"), s(preview, "status"));
+    for value in [s(preview, "url"), s(preview, "name")] {
+        if !value.is_empty() {
+            let _ = write!(line, "  {value}");
+        }
+    }
+    if let Some(tab) = preview.get("tab_id").and_then(Value::as_str).filter(|tab| !tab.is_empty()) {
+        let _ = write!(line, "  tab:{tab}");
+    }
+    line.push('\n');
+    if let Some(note) = preview.get("note").and_then(Value::as_str).map(str::trim).filter(|note| !note.is_empty()) {
+        for note_line in note.lines() {
+            let _ = writeln!(line, "  {note_line}");
+        }
+    }
+    line
+}
+
+fn format_previews(value: &Value) -> String {
+    let previews = value.get("previews").and_then(Value::as_array).cloned().unwrap_or_default();
+    if previews.is_empty() {
+        return "no app is running for this project; start it with cx preview start\n".to_owned();
+    }
+    previews.iter().map(preview_line).collect()
+}
+
+fn format_preview(value: &Value) -> String {
+    preview_line(value.get("preview").unwrap_or(value))
+}
+
+fn format_preview_logs(value: &Value) -> String {
+    let mut out: String = value.get("lines").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(|line| format!("{line}\n")).collect();
+    let _ = writeln!(out, "next {}", value.get("next").and_then(Value::as_u64).unwrap_or(0));
+    out
+}
+
+fn format_preview_events(value: &Value) -> String {
+    let events = value.get("events").and_then(Value::as_array).cloned().unwrap_or_default();
+    if events.is_empty() {
+        return "no problems\n".to_owned();
+    }
+    let mut out = String::new();
+    for event in &events {
+        let _ = write!(out, "{}. [{}] {}", event.get("seq").and_then(Value::as_u64).unwrap_or(0), s(event, "kind"), s(event, "text").trim_end());
+        if let Some(source) = event.get("source").and_then(Value::as_str).filter(|source| !source.is_empty()) {
+            let _ = write!(out, " at {source}");
+        }
+        if let Some(url) = event.get("url").and_then(Value::as_str).filter(|url| !url.is_empty()) {
+            let _ = write!(out, " {url}");
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// A templates summary: `name  [kind]  title: summary`.
+fn template_line(item: &Value) -> String {
+    let summary = s(item, "summary");
+    if summary.is_empty() {
+        format!("{}  [{}]  {}\n", s(item, "name"), s(item, "kind"), s(item, "title"))
+    } else {
+        format!("{}  [{}]  {}: {summary}\n", s(item, "name"), s(item, "kind"), s(item, "title"))
+    }
+}
+
+fn format_templates(value: &Value) -> String {
+    let items = value.get("items").or_else(|| value.get("hits")).and_then(Value::as_array).cloned().unwrap_or_default();
+    if items.is_empty() {
+        return "nothing found; try fewer words or another kind\n".to_owned();
+    }
+    items.iter().map(template_line).collect()
+}
+
+fn format_template(value: &Value) -> String {
+    let kind = value.pointer("/meta/kind").and_then(Value::as_str).unwrap_or_else(|| s(value, "type"));
+    let mut out = format!("{}  [{kind}]  {}\n", s(value, "name"), s(value, "title"));
+    let description = s(value, "description").trim();
+    if !description.is_empty() {
+        let _ = writeln!(out, "{description}");
+    }
+    for file in value.get("files").and_then(Value::as_array).into_iter().flatten() {
+        let target = s(file, "target");
+        let _ = writeln!(out, "\n--- {}", if target.is_empty() { s(file, "path") } else { target });
+        let content = s(file, "content").trim_end();
+        if !content.is_empty() {
+            let _ = writeln!(out, "{content}");
+        }
+    }
+    out
+}
+
+fn token_lines(tokens: Option<&Value>, out: &mut String) {
+    for token in tokens.and_then(Value::as_array).into_iter().flatten() {
+        let _ = writeln!(out, "{}: {};", s(token, "name"), s(token, "value"));
+    }
+}
+
+fn format_template_mix(value: &Value) -> String {
+    let mut out = format!("palette {}  type pair {}  scale {}\n", s(value, "palette"), s(value, "type_pair"), s(value, "scale"));
+    token_lines(value.get("tokens"), &mut out);
+    out
+}
+
+fn format_template_palette(value: &Value) -> String {
+    let mut out = "light\n".to_owned();
+    token_lines(value.get("light"), &mut out);
+    out.push_str("dark\n");
+    token_lines(value.get("dark"), &mut out);
+    out
+}
+
+fn format_publish_check(value: &Value) -> String {
+    let findings = value.get("findings").and_then(Value::as_array).cloned().unwrap_or_default();
+    let mut out = String::new();
+    if findings.is_empty() {
+        out.push_str("nothing to fix\n");
+    }
+    for finding in &findings {
+        let _ = writeln!(out, "[{}] {}", s(finding, "severity"), s(finding, "text").trim_end());
+        if let Some(path) = finding.get("path").and_then(Value::as_str).filter(|path| !path.is_empty()) {
+            match finding.get("line").and_then(Value::as_u64) {
+                Some(line) => {
+                    let _ = writeln!(out, "  {path}:{line}");
+                }
+                None => {
+                    let _ = writeln!(out, "  {path}");
+                }
+            }
+        }
+        if let Some(fix) = finding.get("fix").and_then(Value::as_str).filter(|fix| !fix.is_empty()) {
+            let _ = writeln!(out, "  fix: {fix}");
+        }
+    }
+    for skipped in value.get("skipped").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        let _ = writeln!(out, "not checked: {skipped}");
+    }
+    out
+}
+
+fn format_publish_list(value: &Value) -> String {
+    let deployments = value.get("deployments").and_then(Value::as_array).cloned().unwrap_or_default();
+    if deployments.is_empty() {
+        return "nothing published yet\n".to_owned();
+    }
+    let mut out = String::new();
+    for deployment in &deployments {
+        let version = deployment.get("version").and_then(Value::as_u64).unwrap_or(0);
+        let _ = writeln!(
+            out,
+            "v{version}  [{}]  {}  {}  {}  target:{}",
+            s(deployment, "status"),
+            s(deployment, "url"),
+            s(deployment, "access_mode"),
+            s(deployment, "target_label"),
+            s(deployment, "target_id")
+        );
+    }
+    out
+}
+
 fn format_snapshot(value: &Value) -> String {
     format!("{}  {}\n{}\n", s(value, "url"), s(value, "title"), s(value, "tree").trim_end())
 }
@@ -1335,6 +1497,188 @@ pub fn commands() -> Vec<Command> {
             prepare: Prepare::None,
             build: project_args,
             format: format_design_serve,
+        },
+        Command {
+            path: "preview list",
+            method: "preview.list",
+            summary: "The project's running app, per service: id, state, address, name, tab.",
+            positional: &[],
+            schema: schema(json!({}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_previews,
+        },
+        Command {
+            path: "preview start",
+            method: "preview.start.run",
+            summary: "Start the project's app (every service, or the one named); --wait answers once it is up.",
+            positional: &["name"],
+            schema: schema(json!({"name": name("Only the service of this name (cx preview list)."), "wait": boolean("Answer once it is ready or failed.")}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_previews,
+        },
+        Command {
+            path: "preview restart",
+            method: "preview.restart.run",
+            summary: "Stop and start one service of the app again.",
+            positional: &["preview_id"],
+            schema: schema(json!({"preview_id": name("The preview's id (cx preview list).")}), &["preview_id"]),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_preview,
+        },
+        Command {
+            path: "preview logs",
+            method: "preview.logs.read",
+            summary: "What the running app printed; --after <next> shows only newer lines.",
+            positional: &["preview_id"],
+            schema: schema(
+                json!({"preview_id": name("The preview's id (cx preview list)."), "after": integer("The `next` of an earlier read.")}),
+                &["preview_id"],
+            ),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_preview_logs,
+        },
+        Command {
+            path: "preview events",
+            method: "preview.events.read",
+            summary: "What went wrong in the running app: build errors, exceptions, failed requests.",
+            positional: &["preview_id"],
+            schema: schema(
+                json!({"preview_id": name("The preview's id (cx preview list)."), "after": integer("The last number of an earlier read.")}),
+                &["preview_id"],
+            ),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_preview_events,
+        },
+        Command {
+            path: "preview command",
+            method: "preview.command.set",
+            summary: "How a service of the app runs: cx preview command web -- npm run dev.",
+            positional: &["name", "command"],
+            schema: schema(
+                json!({
+                    "name": name("The service's name (web, api)."),
+                    "command": strings("The command line, after --."),
+                    "url": string("Where it answers, when the person said so."),
+                }),
+                &["name", "command"],
+            ),
+            prepare: Prepare::None,
+            build: |context, mut args| {
+                let words: Vec<String> =
+                    args.remove("command").and_then(|words| words.as_array().cloned()).unwrap_or_default().iter().filter_map(Value::as_str).map(str::to_owned).collect();
+                let command = words.join(" ");
+                if command.trim().is_empty() {
+                    return Err("no command: write it after --, e.g. cx preview command web -- npm run dev".to_owned());
+                }
+                args.insert("command".to_owned(), json!(command));
+                Ok(with(args, json!({"project_id": context.project()?})))
+            },
+            format: format_preview,
+        },
+        Command {
+            path: "templates search",
+            method: "templates.search",
+            summary: "Library items of one kind (palette, section, starter ...) that fit a request.",
+            positional: &["query"],
+            schema: schema(
+                json!({
+                    "kind": name("palette, type-pair, scale, section, page, starter, backend or host."),
+                    "query": string("The request in its own words."),
+                    "framework": name("Only starters of this framework, and backends that fit it."),
+                    "dark": boolean("Only palettes made dark first."),
+                    "limit": integer("At most this many (default 8)."),
+                }),
+                &["kind"],
+            ),
+            prepare: Prepare::None,
+            build: |_context, mut args| {
+                let mut facts = Map::new();
+                if let Some(framework) = args.remove("framework") {
+                    facts.insert("framework".to_owned(), framework);
+                }
+                if let Some(dark) = args.remove("dark") {
+                    facts.insert("dark".to_owned(), dark);
+                }
+                if !facts.is_empty() {
+                    args.insert("facts".to_owned(), Value::Object(facts));
+                }
+                Ok(Value::Object(args))
+            },
+            format: format_templates,
+        },
+        Command {
+            path: "templates list",
+            method: "templates.list",
+            summary: "Library items by kind and tags: name, kind, title, summary.",
+            positional: &["kind"],
+            schema: schema(json!({"kind": name("palette, type-pair, scale, section, page, starter, backend or host."), "tags": strings("Only items with every one of these tags.")}), &[]),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_templates,
+        },
+        Command {
+            path: "templates get",
+            method: "templates.get",
+            summary: "One library item: its description, then each file whole.",
+            positional: &["name"],
+            schema: schema(json!({"name": name("The item's name (cx templates search).")}), &["name"]),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_template,
+        },
+        Command {
+            path: "templates mix",
+            method: "templates.mix",
+            summary: "The tokens of a palette, a type pair and a scale together; another --seed varies them.",
+            positional: &["palette", "type_pair", "scale"],
+            schema: schema(
+                json!({
+                    "palette": name("The palette's name."),
+                    "type_pair": name("The type pair's name."),
+                    "scale": name("The scale's name."),
+                    "seed": integer("0 keeps the items as named; another number may take a neighbour."),
+                    "dark": boolean("The palette's dark values."),
+                }),
+                &["palette", "type_pair", "scale"],
+            ),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_template_mix,
+        },
+        Command {
+            path: "templates palette",
+            method: "templates.palette.from_color",
+            summary: "A whole palette, light and dark, from one colour (#rrggbb).",
+            positional: &["color"],
+            schema: schema(json!({"color": name("The colour, #rrggbb.")}), &["color"]),
+            prepare: Prepare::None,
+            build: plain_args,
+            format: format_template_palette,
+        },
+        Command {
+            path: "publish check",
+            method: "publish.check.run",
+            summary: "What to fix before the app goes out; --build checks the built files too.",
+            positional: &[],
+            schema: schema(json!({"build": boolean("Build first and check the built files too."), "target_id": name("Check for this place (cx publish list).")}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_publish_check,
+        },
+        Command {
+            path: "publish list",
+            method: "publish.list",
+            summary: "Where the app is published: version, state, address, who may see it, place.",
+            positional: &[],
+            schema: schema(json!({}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_publish_list,
         },
         Command {
             path: "research search",

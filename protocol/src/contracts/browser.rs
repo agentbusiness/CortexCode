@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub mod methods {
-    /// Open a tab (shown in the right pane, unless [`OpenParams::background`]) and navigate.
+    /// Open a tab (shown in the right pane, unless [`OpenParams::background`] or
+    /// [`OpenParams::owner`]) and navigate.
     pub const OPEN: &str = "browser.open";
     pub const NAVIGATE: &str = "browser.navigate";
     pub const TABS: &str = "browser.tabs";
@@ -50,14 +51,22 @@ pub mod methods {
     /// attribute (`data-cx`), with its box, text and comparison styles, and what overflows or
     /// overlaps.
     pub const MEASURE: &str = "browser.measure";
+    /// [`super::EmulateParams`] -> [`super::EmulateResult`]: lay a tab out as a device (size,
+    /// pixel density, touch, user agent), or as itself again with `device: null`. A shown tab is
+    /// drawn at the device's size, scaled down where it shows when it does not fit.
+    pub const EMULATE: &str = "browser.emulate";
+    /// `{}` -> [`super::DevicesResult`]: the devices [`EMULATE`] knows (shipped data,
+    /// `plugins/browser/data/devices.toml`), in their order.
+    pub const DEVICES: &str = "browser.devices";
 }
 
 pub mod topics {
     /// [`super::TabsResult`] whenever a tab opens, closes, navigates, loads or is shown, and when
     /// picking starts or ends in one ([`super::Tab::picking`]).
     pub const TABS: &str = "browser.tabs";
-    /// [`super::Picked`]: the person clicked an element while [`super::methods::PICK`] was on.
-    /// Picking is off again when this arrives.
+    /// [`super::Picked`]: the person clicked an element (or drew a box, or ended a Shift
+    /// selection with Enter) while [`super::methods::PICK`] was on. Picking is off again when this
+    /// arrives.
     pub const PICKED: &str = "browser.picked";
 }
 
@@ -66,8 +75,9 @@ pub struct OpenParams {
     pub url: String,
     #[serde(default)]
     pub session_id: Option<String>,
-    /// A background tab: never shown in the pane nor listed by `browser.tabs`, addressed by its
-    /// `tab_id` only (for plugins that read pages, e.g. research's web search). Close it when done.
+    /// A background tab: never the Browser view's tab nor listed by `browser.tabs` (unless it has
+    /// an [`Self::owner`]), addressed by its `tab_id` only (for plugins that read pages, e.g.
+    /// research's web search; a view may still show it by id). Close it when done.
     #[serde(default)]
     pub background: bool,
     /// Page size in CSS pixels, at device scale factor 1, for a background tab (a shown tab is as
@@ -77,6 +87,10 @@ pub struct OpenParams {
     pub width: Option<u32>,
     #[serde(default)]
     pub height: Option<u32>,
+    /// Who keeps the tab (`preview:<id>`): an owned tab is never the Browser view's tab, is left
+    /// out of its tab strip, and after a failed load tries again quietly until its server answers.
+    #[serde(default)]
+    pub owner: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -94,6 +108,15 @@ pub struct Tab {
     /// The element picker is on in this tab ([`methods::PICK`]).
     #[serde(default)]
     pub picking: bool,
+    /// Who keeps the tab ([`OpenParams::owner`]).
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The device the tab is laid out as ([`methods::EMULATE`]); none: the size it is shown at.
+    #[serde(default)]
+    pub device: Option<String>,
+    /// The device is turned on its side.
+    #[serde(default)]
+    pub landscape: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -354,6 +377,42 @@ pub struct PickParams {
     /// for a command). Without it the pick carries the session that opened the tab.
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Hold the page still while picking: its CSS animations and transitions pause, and run
+    /// again when picking ends.
+    #[serde(default)]
+    pub hold: bool,
+    /// `point` (the default: click an element; a drag draws a box anyway) or `box` (drag a box
+    /// over an area).
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+/// Where an element comes from in the project's source. `line` and `col` count from 1; 0 when
+/// only the file is known.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SourcePlace {
+    /// Relative to the project when the page says so (a stamp, a dev server's path), else as the
+    /// page names it (an absolute path).
+    pub file: String,
+    pub line: u32,
+    pub col: u32,
+    /// `stamped` (a `data-cx-src` attribute the dev server put on the element or one above it)
+    /// or `runtime` (the framework's development data, through the page's source maps).
+    pub tier: String,
+}
+
+/// One element of a pick.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PickedElement {
+    pub selector: String,
+    #[serde(rename = "box")]
+    pub rect: PageBox,
+    pub tag: String,
+    pub text: String,
+    #[serde(default)]
+    pub component: Option<String>,
+    #[serde(default)]
+    pub source: Option<SourcePlace>,
 }
 
 /// Topic `browser.picked`.
@@ -374,6 +433,66 @@ pub struct Picked {
     pub component: Option<String>,
     #[serde(default)]
     pub session_id: Option<String>,
+    /// Where the element comes from in the source, when the page can say.
+    #[serde(default)]
+    pub source: Option<SourcePlace>,
+    /// Every element picked, the one above first: more than one when the person added elements
+    /// with Shift, or drew a box (then the elements the box covers, largest first).
+    #[serde(default)]
+    pub elements: Vec<PickedElement>,
+    /// The box the person drew; the element above is then the smallest one holding all it covers.
+    #[serde(default)]
+    pub area: Option<PageBox>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EmulateParams {
+    pub tab_id: String,
+    /// A key of [`DevicesResult::devices`]; none: the tab is laid out at the size it is shown at.
+    #[serde(default)]
+    pub device: Option<String>,
+    /// The device turned on its side (width and height swapped).
+    #[serde(default)]
+    pub landscape: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct EmulateResult {
+    pub tab_id: String,
+    #[serde(default)]
+    pub device: Option<Device>,
+    #[serde(default)]
+    pub landscape: bool,
+    /// The page's size in CSS pixels as laid out now (0 when the tab follows where it is shown).
+    pub width: u32,
+    pub height: u32,
+}
+
+/// One device, as shipped in `devices.toml`. Numbers and user agents are data; `verified` names
+/// where they were checked, empty until someone has.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Device {
+    pub key: String,
+    pub label: String,
+    /// `phone` | `tablet` | `laptop` | `desktop`.
+    pub group: String,
+    /// CSS pixels, upright.
+    pub width: u32,
+    pub height: u32,
+    pub dpr: f64,
+    pub touch: bool,
+    pub mobile: bool,
+    pub user_agent: String,
+    /// The device the Design view's bar button of its group stands for (Phone, Tablet, Desktop).
+    #[serde(default)]
+    pub bar: bool,
+    #[serde(default)]
+    pub verified: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DevicesResult {
+    pub devices: Vec<Device>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

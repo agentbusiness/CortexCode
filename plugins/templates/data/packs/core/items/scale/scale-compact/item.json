@@ -1,0 +1,58 @@
+{
+  "name": "scale-compact",
+  "type": "registry:style",
+  "title": "Compact",
+  "description": "Tight spacing and small corners: more on screen, for dashboards, tables and admin tools.",
+  "cssVars": {
+    "theme": {
+      "container": "68rem",
+      "duration": "120ms",
+      "ease": "cubic-bezier(0.2, 0, 0, 1)",
+      "radius-full": "999px",
+      "radius-lg": "8px",
+      "radius-md": "5px",
+      "radius-sm": "3px",
+      "shadow-lg": "0 4px 8px color-mix(in srgb, var(--shadow-color) 8%, transparent), 0 18px 40px color-mix(in srgb, var(--shadow-color) 12%, transparent)",
+      "shadow-md": "0 2px 4px color-mix(in srgb, var(--shadow-color) 8%, transparent), 0 6px 16px color-mix(in srgb, var(--shadow-color) 8%, transparent)",
+      "shadow-sm": "0 1px 2px color-mix(in srgb, var(--shadow-color) 8%, transparent)",
+      "space-1": "0.25rem",
+      "space-2": "0.5rem",
+      "space-3": "0.75rem",
+      "space-4": "1rem",
+      "space-5": "1.25rem",
+      "space-6": "1.5rem",
+      "space-7": "2rem",
+      "space-8": "3rem"
+    }
+  },
+  "categories": [
+    "scale"
+  ],
+  "meta": {
+    "kind": "scale",
+    "tags": [
+      "scale",
+      "compact",
+      "high-density",
+      "dashboard",
+      "tables"
+    ],
+    "keywords": [
+      "compact",
+      "spacing",
+      "corners",
+      "shadows",
+      "compact",
+      "high-density"
+    ],
+    "mood": [],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "scale-cozy"
+    ]
+  }
+}

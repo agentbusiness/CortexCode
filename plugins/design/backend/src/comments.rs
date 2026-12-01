@@ -113,9 +113,7 @@ impl Core {
         if open.is_empty() {
             return Ok(CommentSendResult { sent: 0 });
         }
-        let session = self.frame.call("frame.session.get", json!({ "id": p.session_id })).await?;
-        let flow = session.get("flow").and_then(Value::as_str).filter(|flow| !flow.is_empty()).unwrap_or(flows::CODING).to_owned();
-        let project_id = session.get("project_id").and_then(Value::as_str).unwrap_or(&record.mockup.project_id).to_owned();
+        let (flow, project_id) = self.session_flow(&p.session_id, &record.mockup.project_id).await?;
 
         // Each screen is read and parsed once.
         let screens = self.store.screens(&p.mockup_id, false).await?;
@@ -153,21 +151,7 @@ impl Core {
             record.mockup.id
         ));
 
-        let state = self.frame.call(&flows::method(&flow, "state"), json!({ "session_id": p.session_id })).await;
-        let running = state.as_ref().ok().and_then(|state| state.get("running")).and_then(Value::as_bool).unwrap_or(false);
-        let mut message = json!({ "session_id": p.session_id, "text": text });
-        if !pictures.is_empty() {
-            message["attachments"] = Value::Array(pictures);
-        }
-        if running {
-            // A steer goes into the turn that is running and keeps that turn's mode.
-            message["kind"] = json!("steer");
-            self.frame.call(&flows::method(&flow, "steer"), message).await?;
-        } else {
-            // The turn the comments start runs in the mode the session's composer is in.
-            message["mode"] = json!(mode);
-            self.frame.call(&flows::method(&flow, "turn"), message).await?;
-        }
+        self.deliver(&flow, &p.session_id, mode, text, pictures).await?;
 
         let sent: Vec<DesignComment> = items
             .into_iter()
@@ -221,37 +205,74 @@ impl Core {
                 }
             };
             let name = format!("comment-{}-{}.jpg", index + 1, item.comment.part);
-            let put = self
-                .frame
-                .call(&flows::method(flow, "attachment.put"), json!({ "path": path, "name": name, "mime": "image/jpeg", "session_id": p.session_id, "project_id": project_id }))
-                .await;
-            item.picture = Some(match put {
-                // The chat flow's own attachment: stored by content, with its size and dimensions.
-                Ok(stored) => {
-                    let mut attachment = json!({
-                        "kind": stored.get("kind").and_then(Value::as_str).unwrap_or("image"),
-                        "path": stored.get("path").and_then(Value::as_str).unwrap_or(&path),
-                        "name": stored.get("name").and_then(Value::as_str).unwrap_or(&name),
-                        "mime": stored.get("mime").and_then(Value::as_str).unwrap_or("image/jpeg"),
-                        "bytes": stored.get("size").and_then(Value::as_u64).unwrap_or(0),
-                        "stored": stored.get("stored").and_then(Value::as_bool).unwrap_or(false),
-                    });
-                    for key in ["sha256", "width", "height"] {
-                        if let Some(value) = stored.get(key).filter(|value| !value.is_null()) {
-                            attachment[key] = value.clone();
-                        }
-                    }
-                    attachment
-                }
-                Err(error) => {
-                    tracing::info!("design: the picture of part {} is attached by its path ({})", item.comment.part, error.message);
-                    let bytes = std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0);
-                    json!({ "kind": "image", "path": path, "name": name, "mime": "image/jpeg", "bytes": bytes, "stored": false, "width": width, "height": height })
-                }
-            });
+            item.picture = Some(self.attachment(flow, &p.session_id, project_id, &path, &name, Some((width, height))).await);
         }
         for tab_id in tabs.values() {
             browser::close(&self.frame, tab_id).await;
+        }
+    }
+
+    /// The chat flow a session runs in, and the project it belongs to (`fallback` when it says none).
+    pub(crate) async fn session_flow(&self, session_id: &str, fallback: &str) -> Result<(String, String), RpcError> {
+        let session = self.frame.call("frame.session.get", json!({ "id": session_id })).await?;
+        let flow = session.get("flow").and_then(Value::as_str).filter(|flow| !flow.is_empty()).unwrap_or(flows::CODING).to_owned();
+        let project_id = session.get("project_id").and_then(Value::as_str).filter(|project| !project.is_empty()).unwrap_or(fallback).to_owned();
+        Ok((flow, project_id))
+    }
+
+    /// One message to a session as the person's: a steer when a run is going there (it keeps that
+    /// turn's mode), else a turn in `mode` (the mode the session's composer is in).
+    pub(crate) async fn deliver(&self, flow: &str, session_id: &str, mode: &str, text: String, pictures: Vec<Value>) -> Result<(), RpcError> {
+        let state = self.frame.call(&flows::method(flow, "state"), json!({ "session_id": session_id })).await;
+        let running = state.as_ref().ok().and_then(|state| state.get("running")).and_then(Value::as_bool).unwrap_or(false);
+        let mut message = json!({ "session_id": session_id, "text": text });
+        if !pictures.is_empty() {
+            message["attachments"] = Value::Array(pictures);
+        }
+        if running {
+            message["kind"] = json!("steer");
+            self.frame.call(&flows::method(flow, "steer"), message).await?;
+        } else {
+            message["mode"] = json!(mode);
+            self.frame.call(&flows::method(flow, "turn"), message).await?;
+        }
+        Ok(())
+    }
+
+    /// A picture file as a chat attachment: the chat flow's own (stored by content, with its size
+    /// and dimensions), else the file by its path.
+    pub(crate) async fn attachment(&self, flow: &str, session_id: &str, project_id: &str, path: &str, name: &str, size: Option<(u32, u32)>) -> Value {
+        let put = self
+            .frame
+            .call(&flows::method(flow, "attachment.put"), json!({ "path": path, "name": name, "mime": "image/jpeg", "session_id": session_id, "project_id": project_id }))
+            .await;
+        match put {
+            Ok(stored) => {
+                let mut attachment = json!({
+                    "kind": stored.get("kind").and_then(Value::as_str).unwrap_or("image"),
+                    "path": stored.get("path").and_then(Value::as_str).unwrap_or(path),
+                    "name": stored.get("name").and_then(Value::as_str).unwrap_or(name),
+                    "mime": stored.get("mime").and_then(Value::as_str).unwrap_or("image/jpeg"),
+                    "bytes": stored.get("size").and_then(Value::as_u64).unwrap_or(0),
+                    "stored": stored.get("stored").and_then(Value::as_bool).unwrap_or(false),
+                });
+                for key in ["sha256", "width", "height"] {
+                    if let Some(value) = stored.get(key).filter(|value| !value.is_null()) {
+                        attachment[key] = value.clone();
+                    }
+                }
+                attachment
+            }
+            Err(error) => {
+                tracing::info!("design: the picture {name} is attached by its path ({})", error.message);
+                let bytes = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+                let mut attachment = json!({ "kind": "image", "path": path, "name": name, "mime": "image/jpeg", "bytes": bytes, "stored": false });
+                if let Some((width, height)) = size {
+                    attachment["width"] = json!(width);
+                    attachment["height"] = json!(height);
+                }
+                attachment
+            }
         }
     }
 }

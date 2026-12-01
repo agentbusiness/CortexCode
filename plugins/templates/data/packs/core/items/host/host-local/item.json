@@ -1,0 +1,27 @@
+{
+  "name": "host-local",
+  "type": "registry:item",
+  "title": "On this computer",
+  "description": "Runs only here, for you: nothing goes online.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host"
+    ],
+    "keywords": [
+      "local",
+      "private",
+      "offline"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [],
+    "verified": "",
+    "free": "Free: it is your computer."
+  }
+}

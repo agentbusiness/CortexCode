@@ -84,20 +84,22 @@ function useBackends(client: Client, watching: boolean): Backends {
   return backends;
 }
 
-/** Every slot on screen has its plugin mounted, failed or known to be missing; the conversation
- * and the sidebar are among them (before the theme they are not drawn yet). */
-function useSlotsSettled(): boolean {
+/** Every slot on screen has its plugin mounted, failed or known to be missing; the `required`
+ * slots (the conversation and the sidebar; a view's own window, its view) are among them (before
+ * the theme they are not drawn yet). */
+function useSlotsSettled(required: readonly string[]): boolean {
   const [settled, setSettled] = useState(false);
+  const names = required.join('\n');
   useEffect(() => {
     const check = () => {
-      const drawn = document.querySelector('#cc [data-slot="workbench.chat@1"]') && document.querySelector('#cc [data-slot="workbench.sidebar@1"]');
+      const drawn = names.split('\n').every((name) => document.querySelector(`#cc [data-slot="${name}"]`));
       setSettled(Boolean(drawn) && !document.querySelector('#cc .cx-slot[data-settled="false"]'));
     };
     check();
     const observer = new MutationObserver(check);
     observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-settled'] });
     return () => observer.disconnect();
-  }, []);
+  }, [names]);
   return settled;
 }
 
@@ -107,14 +109,14 @@ function useSlotsSettled(): boolean {
  * so nothing is seen moving into place. The bar follows the frame's backends coming up, then the
  * saved state, then the drawing; the line under it names what is being waited for.
  */
-export function Splash({ registry, themeReady }: { registry: PluginRegistry; themeReady: boolean }) {
+export function Splash({ registry, themeReady, required = ['workbench.chat@1', 'workbench.sidebar@1'] }: { registry: PluginRegistry; themeReady: boolean; required?: readonly string[] }) {
   const client = useClient();
   const [revealed, setRevealed] = useState(false);
   const [gone, setGone] = useState(false);
   const stateSettled = useSyncExternalStore(subscribeBoot, isStateSettled);
   const registryLoaded = useSyncExternalStore((listener) => registry.subscribe(listener), () => registry.isLoaded());
   const backends = useBackends(client, !revealed);
-  const slotsSettled = useSlotsSettled();
+  const slotsSettled = useSlotsSettled(required);
 
   const drawn = registryLoaded && themeReady && slotsSettled;
   // The saved state comes through the memory plugin; when a backend crashed it may never come, and

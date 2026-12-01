@@ -1,0 +1,90 @@
+{
+  "name": "type-newspaper",
+  "type": "registry:style",
+  "title": "Newspaper",
+  "description": "Baskerville headlines with Franklin text: the serious, classic look of a newspaper.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"Libre Franklin\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "font-heading": "\"Libre Baskerville\", ui-serif, Georgia, \"Times New Roman\", serif",
+      "font-mono": "\"IBM Plex Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.6",
+      "leading-tight": "1.15",
+      "text-2xl": "1.953rem",
+      "text-3xl": "2.441rem",
+      "text-4xl": "3.052rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.25rem",
+      "text-sm": "0.8rem",
+      "text-xl": "1.562rem",
+      "text-xs": "0.64rem",
+      "tracking-heading": "0em",
+      "weight-body": "400",
+      "weight-heading": "700"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "Libre Baskerville",
+      "fallback": "ui-serif, Georgia, \"Times New Roman\", serif",
+      "weights": [
+        700
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "Libre Franklin",
+      "fallback": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "weights": [
+        400,
+        500
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "IBM Plex Mono",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "mixed",
+      "news",
+      "editorial",
+      "publishing"
+    ],
+    "keywords": [
+      "newspaper",
+      "news",
+      "headline",
+      "journal",
+      "publishing"
+    ],
+    "mood": [
+      "serious",
+      "classic"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-instrument",
+      "type-elegant-display",
+      "type-classic-book"
+    ]
+  }
+}

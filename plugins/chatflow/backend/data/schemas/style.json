@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "page": { "enum": ["@pages"] },
+    "palette": { "enum": ["@palettes"] },
+    "type_pair": { "enum": ["@type_pairs"] },
+    "scale": { "enum": ["@scales"] }
+  },
+  "required": ["page", "palette", "type_pair", "scale"],
+  "additionalProperties": false
+}

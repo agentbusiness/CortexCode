@@ -1,0 +1,51 @@
+{
+  "name": "gallery-grid",
+  "type": "registry:block",
+  "title": "Picture gallery grid",
+  "description": "Grid of captioned pictures with tall and wide tiles; for portfolios, venues and makers.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "gallery",
+    "tags": [
+      "gallery",
+      "content",
+      "medium-density",
+      "light",
+      "dark",
+      "craft",
+      "portfolio"
+    ],
+    "keywords": [
+      "gallery",
+      "portfolio",
+      "images",
+      "photos",
+      "grid",
+      "work"
+    ],
+    "mood": [
+      "crafted",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

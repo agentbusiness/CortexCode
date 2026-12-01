@@ -1,0 +1,51 @@
+{
+  "name": "pricing-tiers",
+  "type": "registry:block",
+  "title": "Three pricing tiers",
+  "description": "Three plan cards with price, summary, features and action; the middle plan is highlighted.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "commerce"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "pricing",
+    "tags": [
+      "pricing",
+      "commerce",
+      "medium-density",
+      "light",
+      "dark",
+      "saas",
+      "commerce"
+    ],
+    "keywords": [
+      "pricing",
+      "plans",
+      "tiers",
+      "subscription",
+      "most popular",
+      "cost"
+    ],
+    "mood": [
+      "clear",
+      "confident"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

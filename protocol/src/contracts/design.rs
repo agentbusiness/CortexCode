@@ -52,6 +52,10 @@ pub mod methods {
     /// [`super::ScreenEditParams`] -> [`super::ScreenEditResult`]: apply [`super::Op`]s to a screen,
     /// all or none; a new version results.
     pub const SCREEN_EDIT: &str = "design.screen.edit";
+    /// [`super::ScreensEditParams`] -> [`super::ScreensEditResult`]: apply the same [`super::Op`]s
+    /// to every screen of the mockup (a whole-mockup restyle, in practice `set_var`), all or
+    /// none, as one new version.
+    pub const SCREENS_EDIT: &str = "design.screens.edit";
     /// [`super::ScreenParams`] -> `{}`: retires the screen (a new version without it results).
     pub const SCREEN_DELETE: &str = "design.screen.delete";
     /// [`super::VersionRestoreParams`] -> [`super::VersionResult`]: a new version with the content
@@ -121,11 +125,64 @@ pub mod methods {
     pub const SKILLS: &str = "design.skills";
     /// `{name}` -> `{name, text}`: one of the plugin's skills (`skill://design/<name>`).
     pub const SKILL: &str = "design.skill";
+
+    // ---- the running app (Live): comments and hand edits written back to the source ----
+
+    /// [`super::LiveCommentCreateParams`] -> [`super::LiveCommentResult`]: a comment pinned to an
+    /// element of a running page (a preview's route at a device size), with a crop of it.
+    pub const LIVE_COMMENT_CREATE: &str = "design.live.comment.create";
+    /// [`super::LiveCommentListParams`] -> [`super::LiveCommentListResult`]: a project's comments
+    /// on its running app, oldest first (their pins' numbers are their places in this order,
+    /// resolved ones left out).
+    pub const LIVE_COMMENT_LIST: &str = "design.live.comment.list";
+    /// [`super::CommentEditParams`] -> [`super::LiveCommentResult`]: change a live comment's text or
+    /// state.
+    pub const LIVE_COMMENT_EDIT: &str = "design.live.comment.edit";
+    /// [`super::CommentParams`] -> `{}`: retires the live comment.
+    pub const LIVE_COMMENT_DELETE: &str = "design.live.comment.delete";
+    /// [`super::LiveCommentSendParams`] -> [`super::CommentSendResult`]: the open live comments as
+    /// one message to the session, numbered like their pins, each with its source place, the
+    /// element's source lines and its crop; they become `sent`.
+    pub const LIVE_COMMENT_SEND: &str = "design.live.comment.send";
+    /// [`super::LiveEditParams`] -> [`super::LiveEditResult`]: one hand edit of an element of the
+    /// running page as an exact change to its source (`lang@1` `rewrite` of the plugin that edits
+    /// the file), with the project's tokens. Nothing is saved: the answer carries the new text and
+    /// how far it reaches, for the person to keep.
+    pub const LIVE_EDIT: &str = "design.live.edit";
+    /// [`super::LiveKeepParams`] -> [`super::LiveKeepResult`]: save a kept hand edit
+    /// (`tools.save.many`, author `host`): one undoable step.
+    pub const LIVE_KEEP: &str = "design.live.keep";
+    /// [`super::LiveUndoParams`] -> [`super::LiveUndoResult`]: put a kept hand edit's step back
+    /// (`tools.undo`).
+    pub const LIVE_UNDO: &str = "design.live.undo";
+    /// [`super::LiveRedoParams`] -> [`super::LiveUndoResult`]: the step undone last again
+    /// (`tools.redo`).
+    pub const LIVE_REDO: &str = "design.live.redo";
+    /// [`super::LiveHandoffParams`] -> [`super::LiveHandoffResult`]: one element and the change the
+    /// person wants, as one small step for the model (its source lines, the intended change in
+    /// words and values, a crop).
+    pub const LIVE_HANDOFF: &str = "design.live.handoff";
+    /// [`super::CommentParams`] -> [`super::AssetReadResult`]: a live comment's crop as base64
+    /// (the rail shows it beside a comment that lost its place).
+    pub const LIVE_CROP_READ: &str = "design.live.crop.read";
 }
+
+/// The stream every kept hand edit of a running page is appended to, one [`LiveEditRecord`] each.
+pub const LIVE_EDITS_STREAM: &str = "design.live.edits";
+
+/// The attribute a stamped development build puts on every element: `<file>:<line>:<col>`
+/// (`preview@1`'s `SOURCE_ATTR`; read again here so this contract needs no other).
+pub const SOURCE_ATTR: &str = "data-cx-src";
 
 pub mod topics {
     /// [`super::Changed`]: a mockup, a screen or a comment changed.
     pub const CHANGED: &str = "design.changed";
+    /// `{project_id, preview_id}`: a comment on the running app was made, changed, sent or
+    /// deleted.
+    pub const LIVE_CHANGED: &str = "design.live.changed";
+    /// [`super::Changed`] with `scope: "board:<mockup id>"`: every `design.changed` again, the
+    /// topic members follow (`mesh.follow {topics: ["design.boards."]}`).
+    pub const BOARDS_CHANGED: &str = "design.boards.changed";
 }
 
 /// The shared service ([`super::service`]): a member of the mesh opens a mockup and comments on it.
@@ -158,8 +215,8 @@ pub mod shared {
 }
 
 /// The second shared service: what another computer's design plugin needs to show a mockup on
-/// its own board and to comment on it. For apps that share it themselves
-/// ([`super::service::Audience::Peers`]), never a model tool.
+/// its own board and to comment on it, and a guest's browser to load the board. For apps' own
+/// code ([`super::service::Audience::Apps`]), never a model tool.
 pub const BOARDS_SERVICE: &str = "design.boards";
 
 /// The methods of [`BOARDS_SERVICE`].
@@ -179,6 +236,12 @@ pub mod boards {
     /// member's own, pinned to a part (`send`: the one change a member on another computer may
     /// make).
     pub const COMMENT_SEND: &str = "design.boards.comment.send";
+    /// `{mockup_id, path}` -> `service::PageFile`: one file of the board's
+    /// read-only page for a guest's browser (`service::PAGE_READ`).
+    pub const PAGE_READ: &str = "design.boards.page.read";
+    /// `{preview_id, comments}` -> `{sent, kept}`: comments on a running app of the provider's
+    /// computer, made on another computer's view of it; kept there and sent to its conversation.
+    pub const LIVE_COMMENT_SEND: &str = "design.boards.live.comment.send";
 }
 
 /// A note's `tone` (its colour on the board, by name).
@@ -430,7 +493,9 @@ pub struct Difference {
     pub actual: String,
     /// One plain sentence ("The Export button sits 8 px lower than approved.").
     pub text: String,
-    /// Where the part is in the project's source (`src/Export.tsx:41`), when found.
+    /// Where the part is in the project's source, when found: `src/Export.tsx:41:7` when the built
+    /// page carries [`SOURCE_ATTR`] (the element's exact place), else `src/Export.tsx:41` (the
+    /// line that writes its `data-cx`, or its component's).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
     /// The page width it shows at, when the comparison ran at more than one width.
@@ -631,6 +696,25 @@ pub struct ScreenEditResult {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ScreensEditParams {
+    pub mockup_id: String,
+    /// Applied to each screen in turn; an operation that fails on any screen changes nothing.
+    pub ops: Vec<Op>,
+    #[serde(default = "default_by")]
+    pub by: String,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ScreensEditResult {
+    /// The one version every screen's change is in.
+    pub version: MockupVersion,
+    /// The screens changed, in board order.
+    pub screens: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct VersionRestoreParams {
     pub mockup_id: String,
     pub n: u32,
@@ -732,6 +816,12 @@ pub struct StylesReadParams {
 pub struct StylesReadResult {
     pub tokens: Vec<Token>,
     pub parts: Vec<Part>,
+    /// When the project's look was mixed from the template library (`templates.apply_style`):
+    /// the moods its items name ("calm", "playful"), and their tags, each once, in item order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mood: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub template_tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -969,6 +1059,319 @@ pub struct AssetReadResult {
     pub mime: String,
     /// The file's bytes as standard base64.
     pub data: String,
+}
+
+// ---- the running app (Live) ----
+
+/// Where an element of a running page comes from in the project's source (the browser's pick).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveSource {
+    /// Relative to the project's root when the page says so; else as the page names it.
+    pub file: String,
+    /// From 1; 0 when only the file is known.
+    #[serde(default)]
+    pub line: u32,
+    #[serde(default)]
+    pub col: u32,
+    /// `stamped` ([`SOURCE_ATTR`]) or `runtime` (the framework's development data).
+    #[serde(default)]
+    pub tier: String,
+}
+
+/// A comment pinned to an element of a running page: one comment model with the mockup's
+/// ([`DesignComment`], the same record), anchored to a page instead of a screen. It is found again
+/// after a reload by its source place, then its selector, then the hash of its text.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveComment {
+    pub id: String,
+    pub project_id: String,
+    pub preview_id: String,
+    /// The page's path (and a hash route), as the person saw it: `/settings`, `/#/reports`.
+    pub route: String,
+    /// The device the page was laid out as (`browser.devices` key); none: Fit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default)]
+    pub landscape: bool,
+    /// The element's selector, for when its source place is not on the page.
+    #[serde(default)]
+    pub selector: String,
+    /// FNV-1a (32 bits, 8 hex digits) of the element's text with white space collapsed.
+    #[serde(default)]
+    pub text_hash: String,
+    #[serde(default)]
+    pub tag: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<LiveSource>,
+    /// The element's box when the comment was written (page CSS pixels).
+    #[serde(rename = "box", default)]
+    pub part_box: PartBox,
+    /// A box the person drew ("this whole area"); the element is then the one holding it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<PartBox>,
+    pub text: String,
+    /// open | sent | resolved ([`comment_states`]).
+    pub state: String,
+    /// A picture of the element (a file under `<home>/designs/live/`), when the browser took one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_path: Option<String>,
+    /// What the person did to bring the page into the state commented on ("click <selector>"),
+    /// in order, when the comment was pinned after opening something.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+    pub created_ms: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveCommentCreateParams {
+    pub project_id: String,
+    pub preview_id: String,
+    /// The tab showing the page: the crop is taken from it.
+    #[serde(default)]
+    pub tab_id: Option<String>,
+    pub route: String,
+    #[serde(default)]
+    pub device: Option<String>,
+    #[serde(default)]
+    pub landscape: bool,
+    #[serde(default)]
+    pub selector: String,
+    #[serde(default)]
+    pub text_hash: String,
+    #[serde(default)]
+    pub tag: String,
+    #[serde(default)]
+    pub source: Option<LiveSource>,
+    #[serde(rename = "box", default)]
+    pub part_box: PartBox,
+    #[serde(default)]
+    pub area: Option<PartBox>,
+    pub text: String,
+    #[serde(default)]
+    pub steps: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveCommentResult {
+    pub comment: LiveComment,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveCommentListParams {
+    pub project_id: String,
+    /// Only this preview's.
+    #[serde(default)]
+    pub preview_id: Option<String>,
+    /// Only this route's.
+    #[serde(default)]
+    pub route: Option<String>,
+    /// Only comments in this state.
+    #[serde(default)]
+    pub state: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveCommentListResult {
+    /// Oldest first.
+    pub comments: Vec<LiveComment>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveCommentSendParams {
+    pub project_id: String,
+    /// Only this preview's open comments.
+    #[serde(default)]
+    pub preview_id: Option<String>,
+    pub session_id: String,
+    /// ask | auto, as [`CommentSendParams::mode`].
+    #[serde(default)]
+    pub mode: Option<String>,
+}
+
+/// A place a change reaches (`lang@1`'s `Place`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LivePlace {
+    pub path: String,
+    #[serde(default)]
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveEditParams {
+    pub project_id: String,
+    /// The preview the page is: its folder is the one edited (an agent's copy of the tree runs
+    /// in its own); the project's root when absent.
+    #[serde(default)]
+    pub preview_id: Option<String>,
+    /// The element (element operations), or the file a token is defined in (`set_var`,
+    /// `set_token`, line 0 allowed).
+    pub source: LiveSource,
+    /// One `lang@1` `RewriteOp`: `{op: "set_style", prop, value}`, `{op: "set_text", text}`,
+    /// `{op: "move", before_sibling?|after_sibling?|into_parent_end?}`, `{op: "remove"}`,
+    /// `{op: "duplicate"}`, `{op: "set_class", add, remove}`, `{op: "set_var", name, value}`,
+    /// `{op: "set_token", name, value}`, `{op: "set_attr", name, value}`.
+    pub op: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveEditResult {
+    /// The edit is what was asked and may be kept as it is.
+    pub applied: bool,
+    /// The file `content` is for, relative to the root (may be a stylesheet or a token file).
+    #[serde(default)]
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    /// SHA-256 (hex) of `path` as it was read; [`methods::LIVE_KEEP`] refuses a file that changed
+    /// since. Empty for a file that did not exist.
+    #[serde(default)]
+    pub before_sha256: String,
+    /// element | component | list | rule | token (`lang@1` reaches).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<LivePlace>,
+    /// `lang@1` reasons: dynamic_text, repeated (with `content`, kept only when the person agrees
+    /// to change every item), computed_class, style_in_code, crosses_component, not_found,
+    /// unsupported; `no_writer` when no language plugin edits the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// One plain sentence for the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+/// One file of a kept hand edit.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveFile {
+    pub path: String,
+    pub content: String,
+    /// [`LiveEditResult::before_sha256`].
+    #[serde(default)]
+    pub before_sha256: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveKeepParams {
+    pub project_id: String,
+    #[serde(default)]
+    pub preview_id: Option<String>,
+    pub files: Vec<LiveFile>,
+    /// The step's name in the timeline, in a few words ("Space inside the Export button").
+    #[serde(default)]
+    pub detail: String,
+    /// What the edit was, for the history: the route, the operation's name and how far it reached.
+    #[serde(default)]
+    pub route: Option<String>,
+    #[serde(default)]
+    pub op: Option<String>,
+    #[serde(default)]
+    pub reach: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveKeepResult {
+    /// The step the files were saved as (`design.live.undo {step}` puts them back); absent when
+    /// nothing changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<u64>,
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveUndoParams {
+    pub project_id: String,
+    #[serde(default)]
+    pub preview_id: Option<String>,
+    pub step: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveRedoParams {
+    pub project_id: String,
+    #[serde(default)]
+    pub preview_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveUndoResult {
+    /// The files put back.
+    pub restored: Vec<String>,
+    /// A later step of another hand that touched the same files, when the undo was refused for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked_by: Vec<u64>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveHandoffParams {
+    pub project_id: String,
+    #[serde(default)]
+    pub preview_id: Option<String>,
+    pub session_id: String,
+    /// ask | auto, as [`CommentSendParams::mode`].
+    #[serde(default)]
+    pub mode: Option<String>,
+    /// The tab showing the page: the crop is taken from it.
+    #[serde(default)]
+    pub tab_id: Option<String>,
+    #[serde(default)]
+    pub route: String,
+    /// The device's label as the person reads it ("iPhone"), when not Fit.
+    #[serde(default)]
+    pub device: Option<String>,
+    #[serde(default)]
+    pub selector: String,
+    #[serde(default)]
+    pub tag: String,
+    /// The element's text.
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub source: Option<LiveSource>,
+    #[serde(rename = "box", default)]
+    pub part_box: PartBox,
+    /// The change in words ("Space inside: Roomy"), or the person's own words.
+    pub intent: String,
+    /// The values the change means, as CSS property -> value (`padding` -> `24px`).
+    #[serde(default)]
+    pub values: std::collections::BTreeMap<String, String>,
+    /// The element's computed values of those properties now.
+    #[serde(default)]
+    pub computed: std::collections::BTreeMap<String, String>,
+    /// Why the host did not write it (`lang@1` reason), and its sentence.
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveHandoffResult {
+    /// The step went to the session (a steer when a run is going, else a turn).
+    pub sent: bool,
+}
+
+/// One record of [`LIVE_EDITS_STREAM`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LiveEditRecord {
+    pub project_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<String>,
+    pub paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub op: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
+    #[serde(default)]
+    pub detail: String,
+    /// The tools plugin's step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<u64>,
+    /// `kept` (saved by the host), `undone`, `redone`, `handed` (given to the model).
+    pub kind: String,
+    pub ts_ms: u64,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]

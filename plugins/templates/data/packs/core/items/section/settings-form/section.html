@@ -1,0 +1,33 @@
+<section class="settings-form">
+  <h1 class="settings-form__title" data-fill="headline">Workspace settings</h1>
+  <form class="settings-form__form">
+    <fieldset class="settings-form__group">
+      <legend class="settings-form__legend" data-fill="group title">General</legend>
+      <p class="settings-form__help" data-fill="group help">How your workspace appears to members and guests.</p>
+      <div class="settings-form__fields">
+        <label class="settings-form__label" for="settings-form-name" data-fill="field label">Workspace name</label>
+        <input class="settings-form__input" id="settings-form-name" type="text" value="Harbor Design Co.">
+        <label class="settings-form__label" for="settings-form-zone" data-fill="field label">Time zone</label>
+        <select class="settings-form__input" id="settings-form-zone"><option>Europe, Central time</option><option>US, Eastern time</option></select>
+      </div>
+    </fieldset>
+    <fieldset class="settings-form__group">
+      <legend class="settings-form__legend" data-fill="group title">Notifications</legend>
+      <p class="settings-form__help" data-fill="group help">Choose what reaches your inbox.</p>
+      <div class="settings-form__fields">
+        <label class="settings-form__toggle" for="settings-form-digest"><input id="settings-form-digest" type="checkbox" checked> <span data-fill="option">Weekly summary every Monday</span></label>
+        <label class="settings-form__toggle" for="settings-form-mentions"><input id="settings-form-mentions" type="checkbox" checked> <span data-fill="option">When someone mentions me</span></label>
+        <label class="settings-form__toggle" for="settings-form-billing"><input id="settings-form-billing" type="checkbox"> <span data-fill="option">Billing receipts</span></label>
+      </div>
+    </fieldset>
+    <fieldset class="settings-form__group settings-form__group--danger">
+      <legend class="settings-form__legend" data-fill="group title">Delete workspace</legend>
+      <p class="settings-form__help" data-fill="group help">Removes every project and file after 30 days.</p>
+      <div class="settings-form__fields"><button class="settings-form__danger" type="button" data-fill="danger action">Delete workspace</button></div>
+    </fieldset>
+    <div class="settings-form__actions">
+      <button class="settings-form__secondary" type="button" data-fill="secondary action">Cancel</button>
+      <button class="settings-form__primary" type="button" data-fill="primary action">Save changes</button>
+    </div>
+  </form>
+</section>

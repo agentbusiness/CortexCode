@@ -1,0 +1,17 @@
+# A server node's frame configuration (node/README.md): CortexCode without a window on a Linux
+# server, a member of the person's mesh. Installed as /opt/cortexcode-node/cortex.toml; the frame
+# runs with `--headless --config /opt/cortexcode-node/cortex.toml --home /var/lib/cortexcode-node`.
+# Relative paths resolve against this file. The schema is scripts/app/cortex.toml's.
+
+[frame]
+port = 0
+ui = false
+# The node's plugin set: the .ccplugin files the install put here (node/plugins.txt), installed at
+# the first start; the updater keeps them current after that.
+packages = "packages"
+
+# The mesh: the invitation it joins with (written by the install, used once), and what the
+# person's own computers may do here as its window would: deploy (publish) and run containers.
+[plugin.mesh.config]
+join = ""
+serve_members = ["publish.", "container."]

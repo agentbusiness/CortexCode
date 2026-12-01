@@ -1,0 +1,51 @@
+{
+  "name": "features-alternating",
+  "type": "registry:block",
+  "title": "Alternating feature rows",
+  "description": "Feature rows with text and a picture that swap sides; for telling a product story step by step.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "features",
+    "tags": [
+      "features",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "commerce",
+      "food"
+    ],
+    "keywords": [
+      "features",
+      "alternating",
+      "zigzag",
+      "story",
+      "image and text",
+      "rows"
+    ],
+    "mood": [
+      "warm",
+      "inviting"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

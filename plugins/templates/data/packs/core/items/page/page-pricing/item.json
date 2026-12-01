@@ -1,0 +1,42 @@
+{
+  "name": "page-pricing",
+  "type": "registry:page",
+  "title": "Pricing page",
+  "description": "Plans, a feature comparison, questions and a call to act; for a product's pricing page.",
+  "registryDependencies": [
+    "nav-bar",
+    "pricing-tiers",
+    "comparison-table",
+    "faq-list",
+    "cta-banner",
+    "footer-columns"
+  ],
+  "categories": [
+    "commerce"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "commerce",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "pricing page",
+      "plans",
+      "compare plans",
+      "subscription",
+      "cost"
+    ],
+    "mood": [
+      "clear",
+      "confident"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

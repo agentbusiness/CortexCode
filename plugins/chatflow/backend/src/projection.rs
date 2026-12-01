@@ -12,7 +12,9 @@
 //!   model gets the text and each picture's file. A picture leaves the prompt only where the result
 //!   is rewritten in place anyway (a later look at the same target, the notebook, a fold: all at a
 //!   settle or a compaction), as one line naming its file; between those points it never moves.
-//! - `mockup`, `ui` and `resumed` entries are the person's view (the conversation draws them): the
+//! - An `image` result's pictures leave the prompt once a later `image` result is settled, as one
+//!   line after its text (the pictures' names stay).
+//! - `mockup`, `image`, `ui` and `resumed` entries are the person's view (the conversation draws them): the
 //!   model reads what happened in its tool results and host notes.
 //! - Host reads (`tool_call`/`tool_result` with `host: true`) -> one host message per consecutive
 //!   group, numbered.
@@ -435,6 +437,9 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
     let mut read_at: HashMap<String, u64> = HashMap::new();
     let mut run_at: HashMap<String, u64> = HashMap::new();
     let mut look_at: HashMap<String, u64> = HashMap::new();
+    // The newest settled `image` result: the pictures of earlier ones leave the prompt as a look's
+    // do; their text (the pictures' names) stays.
+    let mut image_at: u64 = 0;
     for result in settled.iter().filter(|entry| entry.kind == kinds::TOOL_RESULT) {
         let Some(call) = calls.get(str_field(&result.data, "call_id")) else { continue };
         let ok = bool_field(&result.data, "ok");
@@ -464,6 +469,7 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
                     *at = (*at).max(result.seq);
                 }
             }
+            "image" if ok => image_at = image_at.max(result.seq),
             _ => {}
         }
     }
@@ -524,6 +530,11 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
             "look" => {
                 let target = look_of(call)?;
                 later(&look_at, &target, result.seq).then(|| attachments::picture_stub(ds, &attachments::of_entry(&result.data)))
+            }
+            "image" => {
+                let pictures = attachments::of_entry(&result.data);
+                (image_at > result.seq && !pictures.is_empty())
+                    .then(|| format!("{}\n{}", str_field(&result.data, "output").trim_end(), attachments::picture_stub(ds, &pictures)))
             }
             _ => None,
         }
@@ -638,7 +649,10 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
         if pictures.is_empty() {
             ChatMessage::new("tool", rendered)
         } else if rendered != str_field(&result.data, "output") {
-            ChatMessage::new("tool", attachments::picture_stub(ds, &pictures))
+            // A rewrite that already names the pictures' files (an earlier `image` result keeps
+            // its text with the line) stands as it is.
+            let stub = attachments::picture_stub(ds, &pictures);
+            ChatMessage::new("tool", if rendered.ends_with(&stub) { rendered } else { stub })
         } else {
             attachments::tool_message(ds, rendered, &pictures, image_input)
         }

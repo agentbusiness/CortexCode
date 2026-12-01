@@ -1,0 +1,35 @@
+{
+  "name": "@cortex-ui/publish-card",
+  "version": "0.1.0",
+  "description": "The Publish card: on my phone with a QR code, put it online (each place asks only for what it needs), the check with Fix this, the steps live, then the address, who may see it, versions with Roll back, Unpublish and the person's own domain.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "cortex": {
+    "id": "publish.card",
+    "slot": "card.publish@1",
+    "label": "Publish",
+    "order": 56
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json && vite build"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "@cortex/sdk": "^0.1.0"
+  },
+  "devDependencies": {
+    "@cortex/sdk": "file:../../../../ui/sdk",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "7.0.2",
+    "vite": "8.3.8"
+  }
+}

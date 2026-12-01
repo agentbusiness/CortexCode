@@ -1,0 +1,59 @@
+{
+  "name": "scale-airy",
+  "type": "registry:style",
+  "title": "Airy",
+  "description": "Generous space and soft corners: calm, spacious pages for marketing and reading.",
+  "cssVars": {
+    "theme": {
+      "container": "76rem",
+      "duration": "220ms",
+      "ease": "cubic-bezier(0.16, 1, 0.3, 1)",
+      "radius-full": "999px",
+      "radius-lg": "16px",
+      "radius-md": "10px",
+      "radius-sm": "6px",
+      "shadow-lg": "0 4px 8px color-mix(in srgb, var(--shadow-color) 6%, transparent), 0 18px 40px color-mix(in srgb, var(--shadow-color) 10%, transparent)",
+      "shadow-md": "0 2px 4px color-mix(in srgb, var(--shadow-color) 6%, transparent), 0 6px 16px color-mix(in srgb, var(--shadow-color) 6%, transparent)",
+      "shadow-sm": "0 1px 2px color-mix(in srgb, var(--shadow-color) 6%, transparent)",
+      "space-1": "0.5rem",
+      "space-2": "0.75rem",
+      "space-3": "1rem",
+      "space-4": "1.5rem",
+      "space-5": "2rem",
+      "space-6": "3rem",
+      "space-7": "4rem",
+      "space-8": "6rem"
+    }
+  },
+  "categories": [
+    "scale"
+  ],
+  "meta": {
+    "kind": "scale",
+    "tags": [
+      "scale",
+      "airy",
+      "low-density",
+      "marketing",
+      "editorial"
+    ],
+    "keywords": [
+      "airy",
+      "spacing",
+      "corners",
+      "shadows",
+      "airy",
+      "low-density"
+    ],
+    "mood": [],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "scale-cozy",
+      "scale-sharp"
+    ]
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "name": "palette-forest-ink",
+  "type": "registry:theme",
+  "title": "Forest ink",
+  "description": "Deep forest greens made dark first, for outdoor, adventure and nature brands.",
+  "cssVars": {
+    "light": {
+      "accent": "#098356",
+      "accent-soft": "#def5e8",
+      "accent-text": "#ffffff",
+      "background": "#f5fcf9",
+      "border": "#d8e3dd",
+      "danger": "#d4302e",
+      "muted": "#5d6d66",
+      "shadow-color": "#131d19",
+      "success": "#11813c",
+      "surface": "#fdfffe",
+      "surface-2": "#ecf5f0",
+      "text": "#0d1914",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#57bc8a",
+      "accent-soft": "#193426",
+      "accent-text": "#0a110e",
+      "background": "#08120d",
+      "border": "#2d3833",
+      "danger": "#e8605b",
+      "muted": "#8b9590",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#111c17",
+      "surface-2": "#1c2722",
+      "text": "#eaf0ed",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "dark-first",
+      "light",
+      "dark",
+      "outdoors",
+      "nature",
+      "adventure"
+    ],
+    "keywords": [
+      "dark green",
+      "forest",
+      "outdoor",
+      "hiking",
+      "night"
+    ],
+    "mood": [
+      "deep",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-terminal",
+      "palette-mint-cream",
+      "palette-meadow"
+    ]
+  }
+}

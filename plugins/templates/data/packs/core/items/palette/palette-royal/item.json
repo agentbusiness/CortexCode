@@ -1,0 +1,73 @@
+{
+  "name": "palette-royal",
+  "type": "registry:theme",
+  "title": "Royal",
+  "description": "Confident blue violet on clean greys, for education, courses and communities.",
+  "cssVars": {
+    "light": {
+      "accent": "#486be5",
+      "accent-soft": "#e8eeff",
+      "accent-text": "#ffffff",
+      "background": "#f8fafe",
+      "border": "#dce0e8",
+      "danger": "#d4302e",
+      "muted": "#636974",
+      "shadow-color": "#171b21",
+      "success": "#11813c",
+      "surface": "#fefeff",
+      "surface-2": "#eff2f9",
+      "text": "#12161e",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#7e9fff",
+      "accent-soft": "#1f2c4f",
+      "accent-text": "#0d0f15",
+      "background": "#0c0f16",
+      "border": "#31353e",
+      "danger": "#e8605b",
+      "muted": "#8f929a",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#161921",
+      "surface-2": "#20242c",
+      "text": "#eceef3",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "education",
+      "nonprofit",
+      "community"
+    ],
+    "keywords": [
+      "blue violet",
+      "royal",
+      "school",
+      "community",
+      "course"
+    ],
+    "mood": [
+      "confident",
+      "bright"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-harbor",
+      "palette-graphite",
+      "palette-lavender-mist"
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "name": "blog-list",
+  "type": "registry:block",
+  "title": "Blog post list",
+  "description": "Three post cards with picture, category, date, title and excerpt under a heading; for a blog index.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "blog-list",
+    "tags": [
+      "blog-list",
+      "content",
+      "medium-density",
+      "light",
+      "dark",
+      "editorial",
+      "smallbusiness"
+    ],
+    "keywords": [
+      "blog",
+      "articles",
+      "posts",
+      "news",
+      "journal",
+      "index"
+    ],
+    "mood": [
+      "friendly",
+      "editorial"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

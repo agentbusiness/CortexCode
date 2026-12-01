@@ -1,0 +1,59 @@
+{
+  "name": "scale-sharp",
+  "type": "registry:style",
+  "title": "Sharp",
+  "description": "Square corners and crisp lines: precise and serious, for editorial and technical work.",
+  "cssVars": {
+    "theme": {
+      "container": "72rem",
+      "duration": "140ms",
+      "ease": "cubic-bezier(0.4, 0, 0.2, 1)",
+      "radius-full": "999px",
+      "radius-lg": "3px",
+      "radius-md": "2px",
+      "radius-sm": "0px",
+      "shadow-lg": "0 4px 8px color-mix(in srgb, var(--shadow-color) 10%, transparent), 0 18px 40px color-mix(in srgb, var(--shadow-color) 8%, transparent)",
+      "shadow-md": "0 2px 4px color-mix(in srgb, var(--shadow-color) 10%, transparent), 0 6px 16px color-mix(in srgb, var(--shadow-color) 6%, transparent)",
+      "shadow-sm": "0 1px 2px color-mix(in srgb, var(--shadow-color) 10%, transparent)",
+      "space-1": "0.25rem",
+      "space-2": "0.5rem",
+      "space-3": "0.75rem",
+      "space-4": "1rem",
+      "space-5": "1.5rem",
+      "space-6": "2rem",
+      "space-7": "3rem",
+      "space-8": "4rem"
+    }
+  },
+  "categories": [
+    "scale"
+  ],
+  "meta": {
+    "kind": "scale",
+    "tags": [
+      "scale",
+      "sharp",
+      "medium-density",
+      "editorial",
+      "technical"
+    ],
+    "keywords": [
+      "sharp",
+      "spacing",
+      "corners",
+      "shadows",
+      "sharp",
+      "medium-density"
+    ],
+    "mood": [],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "scale-airy",
+      "scale-rounded"
+    ]
+  }
+}

@@ -10,7 +10,7 @@ label = "chatflow-data 1"
 
 # Stage rules in each role's byte-stable system prompt, in order: only what that role's calls need.
 # A stage outside its role's list carries its rules in its own trailing stage message: the one-shot
-# grammar stages (ROUTE, DECIDE, CHECKS, PLAN, PLAN_EDIT, REVIEW, ACCEPT, MOCKUP) run once per occurrence, so
+# grammar stages (ROUTE, DECIDE, CHECKS, PLAN, PLAN_EDIT, REVIEW, ACCEPT, MOCKUP, STYLE, NEW) run once per occurrence, so
 # their rules cost about 100-300 uncached prefill tokens there instead of context on every call.
 [protocol]
 # Chat sessions: the stages whose calls repeat within a turn (the work loop's steps, a question's
@@ -289,6 +289,41 @@ sampling = "auto"
 [stage.MOCKUP]
 rules = "mockup"
 schema = "schemas/mockup.json"
+effort = "none"
+sampling = "decision"
+
+# Before a new mockup is drawn in a project with no look of its own (no tokens in its code): the
+# host shortlists pages, palettes, type pairs and scales from the template library
+# (`templates.search`), and the model picks one name per part from each list. The host then mixes
+# three variants and draws the first screen from the page's sections (SECTION), as three options.
+[stage.STYLE]
+rules = "style"
+schema = "schemas/style.json"
+effort = "none"
+sampling = "decision"
+
+# One section of a first draft: the section's markup from the library is the last thing before the
+# answer; the model writes the real words into it. No tools, no thinking.
+[stage.SECTION]
+rules = "section"
+effort = "none"
+sampling = "plain"
+
+# A request for a new project (route NEW): the host shortlists starters, the model picks one name
+# and says whether what is made keeps records or has accounts (`needs_data`) and what setup of
+# their own the person named (`own_setup`); a form asks the starter's variables, and where it runs
+# when a backend comes; the host makes the project (`templates.project.create.run`).
+[stage.NEW]
+rules = "new"
+schema = "schemas/new.json"
+effort = "none"
+sampling = "decision"
+
+# Route NEW's backend pick, only when several backends fit the starter and the place: the host
+# shortlists them by `meta.hosts` and the starter's framework, the model picks one name.
+[stage.NEW_BACKEND]
+rules = "new_backend"
+schema = "schemas/new_backend.json"
 effort = "none"
 sampling = "decision"
 

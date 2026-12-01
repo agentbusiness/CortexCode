@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "starter": { "enum": ["@starters"] },
+    "needs_data": { "enum": ["no", "yes"] },
+    "own_setup": { "type": "string", "maxLength": 200, "x-when": { "needs_data": ["yes"] } }
+  },
+  "required": ["starter", "needs_data", "own_setup"],
+  "additionalProperties": false
+}

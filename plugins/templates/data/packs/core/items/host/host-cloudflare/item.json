@@ -1,0 +1,37 @@
+{
+  "name": "host-cloudflare",
+  "type": "registry:item",
+  "title": "Cloudflare",
+  "description": "Static sites and Workers; containers on paid plans.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "workers",
+      "containers"
+    ],
+    "keywords": [
+      "cloudflare",
+      "workers",
+      "pages",
+      "edge"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "workers",
+      "containers"
+    ],
+    "verified": "",
+    "free": "Generous free static hosting and Workers.",
+    "cli": "npm i -g wrangler@4.40.2",
+    "config_file": "wrangler.toml"
+  }
+}

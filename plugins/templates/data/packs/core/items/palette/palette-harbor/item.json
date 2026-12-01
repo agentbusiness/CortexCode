@@ -1,0 +1,74 @@
+{
+  "name": "palette-harbor",
+  "type": "registry:theme",
+  "title": "Harbor",
+  "description": "Calm navy blue on cool greys: steady and trustworthy, for business tools and finance.",
+  "cssVars": {
+    "light": {
+      "accent": "#2d74ca",
+      "accent-soft": "#e4f0ff",
+      "accent-text": "#ffffff",
+      "background": "#f7fbff",
+      "border": "#dae0e7",
+      "danger": "#d4302e",
+      "muted": "#616a74",
+      "shadow-color": "#161b21",
+      "success": "#11813c",
+      "surface": "#fefeff",
+      "surface-2": "#eef3f9",
+      "text": "#10171e",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#60a7ff",
+      "accent-soft": "#1b2f48",
+      "accent-text": "#0b1015",
+      "background": "#0a1016",
+      "border": "#2f363d",
+      "danger": "#e8605b",
+      "muted": "#8d9399",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#141a20",
+      "surface-2": "#1e252b",
+      "text": "#ebeff3",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "corporate",
+      "finance",
+      "saas",
+      "trust"
+    ],
+    "keywords": [
+      "navy",
+      "blue",
+      "business",
+      "bank",
+      "professional"
+    ],
+    "mood": [
+      "calm",
+      "trustworthy"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-royal",
+      "palette-graphite",
+      "palette-nordic"
+    ]
+  }
+}

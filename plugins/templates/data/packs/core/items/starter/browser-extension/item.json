@@ -1,0 +1,42 @@
+{
+  "name": "browser-extension",
+  "type": "registry:item",
+  "title": "Browser extension",
+  "description": "A Chrome or Edge extension (Manifest V3) with a popup and a background worker, built with Vite.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/public/manifest.json", "type": "registry:file", "role": "overlay", "target": "public/manifest.json" },
+    { "path": "overlay/index.html", "type": "registry:file", "role": "overlay", "target": "index.html" },
+    { "path": "overlay/src/main.ts", "type": "registry:file", "role": "overlay", "target": "src/main.ts" },
+    { "path": "overlay/src/style.css", "type": "registry:file", "role": "overlay", "target": "src/style.css" },
+    { "path": "overlay/src/background.ts", "type": "registry:file", "role": "overlay", "target": "src/background.ts" },
+    { "path": "overlay/vite.config.ts", "type": "registry:file", "role": "overlay", "target": "vite.config.ts" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-extension" },
+    { "name": "title", "type": "text", "label": "Extension name", "default": "My extension" }
+  ],
+  "steps": [
+    { "title": "Create the Vite project", "run": "npm create vite@7.1.3 -- . --template vanilla-ts --no-interactive" },
+    { "title": "Install its packages", "run": "npm install" },
+    { "title": "Add the browser's types", "run": "npm install -D @types/chrome@0.1.12" }
+  ],
+  "categories": ["extension"],
+  "meta": {
+    "kind": "starter",
+    "framework": "vite",
+    "tags": ["extension", "browser", "chrome", "manifest-v3"],
+    "keywords": ["browser extension", "chrome extension", "edge add-on", "browser plugin", "popup", "page helper"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay holds the extension files; the project is made by Vite's creator (create-vite, MIT).",
+    "preview": "",
+    "hosts": ["store"],
+    "pins": ["create-vite@7.1.3", "@types/chrome@0.1.12"],
+    "commands": { "dev": "npm run dev", "build": "npm run build" },
+    "verified": "",
+    "backend": "none"
+  }
+}

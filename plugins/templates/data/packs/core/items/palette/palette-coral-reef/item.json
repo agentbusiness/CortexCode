@@ -1,0 +1,73 @@
+{
+  "name": "palette-coral-reef",
+  "type": "registry:theme",
+  "title": "Coral reef",
+  "description": "Friendly coral on warm sand whites, for social, lifestyle and consumer products.",
+  "cssVars": {
+    "light": {
+      "accent": "#c35045",
+      "accent-soft": "#fee9e6",
+      "accent-text": "#ffffff",
+      "background": "#fef9f7",
+      "border": "#e6dddb",
+      "danger": "#d4302e",
+      "muted": "#726663",
+      "shadow-color": "#201917",
+      "success": "#11813c",
+      "surface": "#fffefe",
+      "surface-2": "#f8f1ef",
+      "text": "#1c1411",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#f47c6e",
+      "accent-soft": "#45231f",
+      "accent-text": "#130e0c",
+      "background": "#150d0c",
+      "border": "#3c3331",
+      "danger": "#e8605b",
+      "muted": "#98908e",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1f1715",
+      "surface-2": "#2a2220",
+      "text": "#f2edec",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "consumer",
+      "social",
+      "travel"
+    ],
+    "keywords": [
+      "coral",
+      "pink",
+      "friendly",
+      "social",
+      "lifestyle"
+    ],
+    "mood": [
+      "friendly",
+      "warm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-cherry",
+      "palette-ember",
+      "palette-sandstone"
+    ]
+  }
+}

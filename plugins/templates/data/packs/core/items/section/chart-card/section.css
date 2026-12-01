@@ -1,0 +1,99 @@
+.chart-card {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-5);
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+.chart-card__card {
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.chart-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+.chart-card__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-heading);
+}
+.chart-card__sub {
+  margin: var(--space-1) 0 0;
+  color: var(--success);
+  font-size: var(--text-sm);
+}
+.chart-card__legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.chart-card__key {
+  width: var(--space-3);
+  height: var(--space-1);
+  border-radius: var(--radius-full);
+}
+.chart-card__key--a { background: var(--accent); }
+.chart-card__key--b { background: var(--muted); }
+.chart-card__plot {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: 1fr auto;
+  gap: var(--space-2);
+  margin: 0;
+}
+.chart-card__y,
+.chart-card__x {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.chart-card__y {
+  flex-direction: column;
+  text-align: right;
+}
+.chart-card__x {
+  grid-column: 2;
+}
+.chart-card__svg {
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  border-left: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.chart-card__grid {
+  stroke: var(--border);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+.chart-card__area {
+  fill: var(--accent-soft);
+}
+.chart-card__line {
+  fill: none;
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+}
+.chart-card__line--a { stroke: var(--accent); }
+.chart-card__line--b { stroke: var(--muted); }
+@media (max-width: 720px) {
+  .chart-card__svg { aspect-ratio: 4 / 3; }
+  .chart-card__x { font-size: var(--text-xs); letter-spacing: var(--tracking-heading); }
+}

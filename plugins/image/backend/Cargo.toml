@@ -1,0 +1,59 @@
+[package]
+name = "cc-image"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.94"
+publish = false
+description = "CortexCode image@1 plugin: pictures made and changed on this computer with stable-diffusion.cpp (Metal, CUDA or Vulkan) beside the language model; cut-outs, larger copies, SVG tracing, saving into a project, icon sets, content credentials."
+build = "build.rs"
+
+# Own workspace: every plugin directory builds independently.
+[workspace]
+
+[[bin]]
+name = "cc-image"
+path = "src/main.rs"
+
+[dependencies]
+cc-protocol = { path = "../../../protocol", features = ["image", "lang", "memory", "model", "skills"] }
+cc-stats-kit = { path = "../../../stats-kit" }
+# The skills format (data/skills) the language and skills plugins share.
+cc-lang-kit = { path = "../../../lang-kit" }
+# The models folder the Cortex apps share (~/.cortex-models).
+cc-shared-models = { path = "../../../shared-models" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.53", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+futures-util = "0.3"
+tracing = "0.1.44"
+uuid = { version = "1.29.3", features = ["v4"] }
+toml = "1.2.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream"] }
+sha2 = "0.11.1"
+base64 = "0.23.1"
+libc = "0.2.182"
+# The engine library (one per graphics backend, beside the executable) is opened at run time, so a
+# machine without that backend's driver still starts.
+libloading = "0.9.0"
+# Pixels in and out: PNG, JPEG, WebP reading, ICO writing, resizing.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp", "ico"] }
+# Lossy WebP for the files saved into a project (`image` writes WebP lossless only).
+webp = { version = "0.3.1", default-features = false }
+# Cut-outs: BiRefNet as ONNX on the processor. ONNX Runtime is opened at run time from the
+# library shipped in ort/ beside the executable (`load-dynamic`, like the picture engine's
+# library); nothing is downloaded while building (no `download-binaries`, no `tls-*`). `api-22`:
+# ONNX Runtime 1.22 or newer.
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "load-dynamic", "api-22"] }
+# Tracing a picture as SVG.
+vtracer = "1.0.0"
+# Content credentials (C2PA) on every picture made.
+c2pa = { version = "0.92.3", default-features = false, features = ["rust_native_crypto"] }
+
+[build-dependencies]
+cmake = "0.1.58"
+
+[profile.release]
+debug = false
+lto = "thin"

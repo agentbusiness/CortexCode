@@ -1,0 +1,91 @@
+{
+  "name": "type-playful-round",
+  "type": "registry:style",
+  "title": "Playful round",
+  "description": "Rounded Nunito with heavy headings: soft and playful, for kids, games and learning.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"Nunito\", ui-rounded, system-ui, -apple-system, sans-serif",
+      "font-heading": "\"Nunito\", ui-rounded, system-ui, -apple-system, sans-serif",
+      "font-mono": "\"Fira Code\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.6",
+      "leading-tight": "1.15",
+      "text-2xl": "1.953rem",
+      "text-3xl": "2.441rem",
+      "text-4xl": "3.052rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.25rem",
+      "text-sm": "0.8rem",
+      "text-xl": "1.562rem",
+      "text-xs": "0.64rem",
+      "tracking-heading": "-0.01em",
+      "weight-body": "400",
+      "weight-heading": "800"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "Nunito",
+      "fallback": "ui-rounded, system-ui, -apple-system, sans-serif",
+      "weights": [
+        800,
+        900
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "Nunito",
+      "fallback": "ui-rounded, system-ui, -apple-system, sans-serif",
+      "weights": [
+        400,
+        600
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "Fira Code",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "sans",
+      "kids",
+      "education",
+      "games"
+    ],
+    "keywords": [
+      "rounded",
+      "kids",
+      "playful",
+      "game",
+      "soft"
+    ],
+    "mood": [
+      "playful",
+      "soft"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-calm-sans",
+      "type-readable",
+      "type-avant-garde"
+    ]
+  }
+}

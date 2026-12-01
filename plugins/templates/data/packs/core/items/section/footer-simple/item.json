@@ -1,0 +1,50 @@
+{
+  "name": "footer-simple",
+  "type": "registry:block",
+  "title": "Simple footer",
+  "description": "Brand, one row of links and a copyright line; for small sites and shops.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "footer",
+    "tags": [
+      "footer",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "smallbusiness",
+      "food"
+    ],
+    "keywords": [
+      "footer",
+      "simple",
+      "links",
+      "copyright",
+      "small site"
+    ],
+    "mood": [
+      "simple",
+      "warm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

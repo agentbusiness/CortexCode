@@ -92,4 +92,33 @@ export interface SharedState {
   'design.mode': 'look' | 'comment' | 'edit';
   /** A built page to compare with an approved screen in the Design view (null: the board). */
   'design.compare': { mockup_id: string; screen_id: string; url: string } | null;
+  /** The Design view's surface: the mockups' board, or the project's app running. */
+  'design.surface': 'board' | 'live';
+  /** The device size chosen in the Design view (a `browser.devices` key; null: Fit). */
+  'design.device': string | null;
+  /** That device on its side. */
+  'design.landscape': boolean;
+  /** Live: phone, tablet and desktop side by side. */
+  'design.allSizes': boolean;
+  /** The preview Live shows when the project has several (null: the first running). */
+  'design.preview': string | null;
+  /** The last part of the running page picked in Live (topic `browser.picked` with its page's
+   * `url`, `device`, `landscape`, `preview_id` and `at`); null while the picker runs. */
+  'design.pick': (import('./types').BrowserPicked & { url: string; device: string | null; landscape: boolean; preview_id: string | null; at: number }) | null;
+  /** The live comment rail holds the picker off (a comment is being written). */
+  'design.pickPaused': boolean;
+  /** A preview to bring into view (its card's Show): the tab it runs in, where it answers. */
+  'preview.show': { preview_id: string; tab_id: string | null; url: string; at: number } | null;
+  /** The Publish card is open over the window for this project (the Design view's Publish button). */
+  'publish.open': { project_id: string } | null;
+  /** The Stage: the right pane over the whole window (the conversation a bar at its foot). */
+  'layout.stage': boolean;
+  /** The Stage's conversation is open above its bar. */
+  'layout.talk': boolean;
+  /** This window is in the system's full screen (each window its own). */
+  'layout.fullScreen': boolean;
+  /** The Stage came with full screen; leaving full screen leaves it too. */
+  'layout.stageFromFullScreen': boolean;
+  /** The views open in a window of their own (main window only). */
+  'layout.windows': string[];
 }

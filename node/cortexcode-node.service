@@ -1,0 +1,29 @@
+# systemd unit of a CortexCode server node (node/README.md): /etc/systemd/system/cortexcode-node.service
+[Unit]
+Description=CortexCode server node (a member of the person's mesh)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=cortexcode
+Group=cortexcode
+# Docker for the containers it runs (publish, container plugins).
+SupplementaryGroups=docker
+ExecStart=/opt/cortexcode-node/CortexCode --headless --config /opt/cortexcode-node/cortex.toml --home /var/lib/cortexcode-node
+Restart=on-failure
+RestartSec=5
+# The frame stops its plugins on SIGTERM; give it time.
+TimeoutStopSec=30
+# The proxy in front of published apps listens on 80 and 443.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/cortexcode-node /opt/cortexcode-node /opt/cortex
+Environment=CORTEX_LOG=info
+# The mesh keeps the computer's network files under $HOME/.cortex-network; the node's user lives here.
+Environment=HOME=/var/lib/cortexcode-node
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,30 @@
+{
+  "name": "host-cloud-run",
+  "type": "registry:item",
+  "title": "Google Cloud Run",
+  "description": "Containers that scale to zero, for people already on Google Cloud.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "containers"
+    ],
+    "keywords": [
+      "google cloud",
+      "cloud run"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "free": "A monthly free allowance.",
+    "cli": "gcloud"
+  }
+}

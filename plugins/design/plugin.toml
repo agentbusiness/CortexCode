@@ -22,7 +22,7 @@ build = ["cargo", "build", "--release"]
 exec = "backend/target/release/cc-design"
 provides = [
   "design.mockup.create", "design.mockup.list", "design.mockup.get", "design.mockup.delete",
-  "design.screen.read", "design.screen.write", "design.screen.edit", "design.screen.delete",
+  "design.screen.read", "design.screen.write", "design.screen.edit", "design.screens.edit", "design.screen.delete",
   "design.version.restore",
   "design.comment.create", "design.comment.list", "design.comment.edit", "design.comment.delete", "design.comment.send",
   "design.option.create", "design.option.use", "design.approve",
@@ -35,16 +35,21 @@ provides = [
   "design.mockups.create", "design.mockups.screen.create", "design.mockups.comment.create",
   "design.mockups.screen.edit", "design.mockups.comment.edit", "design.mockups.compare.run", "design.mockups.export.run",
   "design.boards.list", "design.boards.get", "design.boards.screen.read", "design.boards.asset.read",
-  "design.boards.comment.list", "design.boards.comment.send",
+  "design.boards.comment.list", "design.boards.comment.send", "design.boards.page.read", "design.boards.live.comment.send",
+  "design.live.comment.create", "design.live.comment.list", "design.live.comment.edit", "design.live.comment.delete", "design.live.comment.send",
+  "design.live.edit", "design.live.keep", "design.live.undo", "design.live.redo", "design.live.handoff", "design.live.crop.read",
 ]
-publishes = ["design.changed", "skills.changed"]
-# `lang-*.describe`: the language plugins are found with frame.plugins.list (contract lang@1) and
-# asked how the project is served.
+publishes = ["design.changed", "design.boards.changed", "design.live.changed", "skills.changed"]
+subscribes = ["project.deleted"]
+# `lang-*.describe` and `lang-*.rewrite`: the language plugins are found with frame.plugins.list
+# (contract lang@1), asked how the project is served, and which of them writes a hand edit's file.
 uses = [
   "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append", "memory.files",
   "memory.outline", "memory.search", "memory.symbol",
-  "frame.project.get", "frame.session.get", "frame.plugins.list",
-  "tools.save",
+  "frame.project.get", "frame.session.get", "frame.session.list", "frame.session.create", "frame.plugins.list",
+  "mesh.service.call", "mesh.share.list",
+  "tools.save", "tools.save.many", "tools.undo", "tools.redo",
+  "preview.get", "templates.get",
   "chatflow-coding.state", "chatflow-coding.turn", "chatflow-coding.steer", "chatflow-coding.attachment.put",
   "browser.open", "browser.close", "browser.eval", "browser.cdp", "browser.view", "browser.screenshot", "browser.capture", "browser.measure",
 ]

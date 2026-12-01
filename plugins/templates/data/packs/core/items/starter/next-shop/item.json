@@ -1,0 +1,39 @@
+{
+  "name": "next-shop",
+  "type": "registry:item",
+  "title": "Online shop",
+  "description": "An online shop with product pages, a cart and checkout in Stripe test mode, built with Next.js.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/src/lib/products.ts", "type": "registry:file", "role": "overlay", "target": "src/lib/products.ts" },
+    { "path": "overlay/src/lib/cart.tsx", "type": "registry:file", "role": "overlay", "target": "src/lib/cart.tsx" },
+    { "path": "overlay/env.example", "type": "registry:file", "role": "overlay", "target": ".env.example" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-shop" },
+    { "name": "title", "type": "text", "label": "Shop name", "default": "My shop" },
+    { "name": "currency", "type": "choice", "label": "Currency", "default": "eur", "choices": ["eur", "usd", "gbp", "huf", "chf"] }
+  ],
+  "steps": [
+    { "title": "Create the Next.js project", "run": "npx create-next-app@16.0.3 . --ts --app --tailwind --eslint --src-dir --import-alias \"@/*\" --use-npm --disable-git --yes" },
+    { "title": "Add the Stripe library", "run": "npm install stripe@19.1.0" }
+  ],
+  "categories": ["web-app", "shop"],
+  "meta": {
+    "kind": "starter",
+    "framework": "next",
+    "tags": ["shop", "ecommerce", "cart", "checkout", "payments"],
+    "keywords": ["online shop", "online store", "ecommerce", "sell products", "webshop", "shopping cart", "checkout"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project is made by the framework's own creator (create-next-app, MIT), with Stripe's Node library (MIT).",
+    "preview": "",
+    "hosts": ["functions", "containers"],
+    "pins": ["create-next-app@16.0.3", "stripe@19.1.0"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "test": "npm run lint", "preview": "npm run start" },
+    "verified": "",
+    "backend": "optional"
+  }
+}

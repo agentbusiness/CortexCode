@@ -16,6 +16,7 @@ pub mod graph;
 pub mod guard;
 pub mod hashedit;
 pub mod host;
+pub mod image;
 pub mod jobs;
 pub mod lang;
 #[cfg(target_os = "linux")]

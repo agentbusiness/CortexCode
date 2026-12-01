@@ -1,0 +1,35 @@
+{
+  "name": "react-email",
+  "type": "registry:item",
+  "title": "Emails",
+  "description": "Email templates written as React components, previewed live and exported to HTML for any sender.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-emails" },
+    { "name": "title", "type": "text", "label": "Sender or brand name", "default": "My company" }
+  ],
+  "steps": [
+    { "title": "Create the React Email project", "run": "npx create-email@4.3.0 ." },
+    { "title": "Install its packages", "run": "npm install" }
+  ],
+  "categories": ["email"],
+  "meta": {
+    "kind": "starter",
+    "framework": "react-email",
+    "tags": ["email", "newsletter", "transactional", "react"],
+    "keywords": ["email template", "newsletter", "welcome email", "receipt email", "html email", "transactional email"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by React Email's creator (create-email, MIT).",
+    "preview": "",
+    "hosts": ["none"],
+    "pins": ["create-email@4.3.0"],
+    "commands": { "dev": "npm run dev", "build": "npm run export" },
+    "verified": "",
+    "backend": "none"
+  }
+}

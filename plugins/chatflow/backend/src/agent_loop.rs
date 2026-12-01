@@ -1001,7 +1001,7 @@ async fn wait_while(env: &RunEnv, seq: u64, waiting: &str) -> Result<Option<Jour
 }
 
 /// What became of a form the model asked the person with.
-enum FormAnswer {
+pub(crate) enum FormAnswer {
     /// The text the model gets as the call's result: the answers, or why there are none.
     Answered { ok: bool, text: String },
     /// The run was cancelled or parked while waiting (a parked run's form stays open for the
@@ -1046,7 +1046,7 @@ fn form_answers(data: &Dataset, entry: &Value) -> String {
 /// Show a form the model asked with (`ui`: the `form` tool's `display.ui`) as a `ui` entry and wait
 /// for the person (`chatflow.ui.answer`), the way an ask-mode call waits for its approval. With
 /// `existing`, the entry a stopped predecessor wrote is waited for instead of a new one.
-async fn await_form(env: &RunEnv, journal: &mut Journal, call_id: &str, ui: &Value, existing: Option<u64>) -> Result<FormAnswer, RpcError> {
+pub(crate) async fn await_form(env: &RunEnv, journal: &mut Journal, call_id: &str, ui: &Value, existing: Option<u64>) -> Result<FormAnswer, RpcError> {
     let seq = match existing {
         Some(seq) => seq,
         None => {
@@ -2258,6 +2258,12 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
         // A step that saved a mockup screen: the conversation's mockup entry, and the options the
         // user asked for, follow from it.
         crate::mockups::after_calls(env, journal, step_start).await?;
+        // Pictures an `image` call made: the conversation's picture entry.
+        crate::pictures::after_calls(env, journal, step_start).await?;
+        // What went wrong meanwhile in the project's running app: the next step's evidence.
+        if !stopped {
+            crate::previews::after_calls(env, journal).await?;
+        }
         if stopped {
             continue;
         }

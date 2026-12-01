@@ -15,15 +15,22 @@
 //! - [`skills_plugin`]: a whole skills plugin (the `skills` family, contract `skills@1`), served by
 //!   [`run_skills_plugin`] from a skills directory;
 //! - [`syntax`]: tree-sitter helpers shared by the extractors, and [`manifest`] helpers shared by
-//!   manifest extractors.
+//!   manifest extractors;
+//! - [`rewrite`]: the writing side (`rewrite`): byte-range splices that change only one node,
+//!   literals, inline declarations and where a component, class or custom property is used;
+//!   [`markup`]: element edits in HTML and in Vue, Svelte and Astro templates;
+//!   [`utility`]: utility classes (Tailwind): detection, conflicts, values as classes.
 
 pub mod install;
 pub mod lsp;
 pub mod manifest;
+pub mod markup;
 pub mod pack;
+pub mod rewrite;
 pub mod skills;
 pub mod skills_plugin;
 pub mod syntax;
+pub mod utility;
 
 pub use cc_protocol;
 pub use install::FoundServer;

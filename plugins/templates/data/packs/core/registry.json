@@ -1,0 +1,593 @@
+{
+  "name": "core",
+  "version": "1.0.0",
+  "title": "Core library",
+  "licence": "Apache-2.0",
+  "homepage": "",
+  "items": [
+    {
+      "name": "astro-blog",
+      "kind": "starter"
+    },
+    {
+      "name": "astro-docs",
+      "kind": "starter"
+    },
+    {
+      "name": "astro-site",
+      "kind": "starter"
+    },
+    {
+      "name": "backend-next-fullstack",
+      "kind": "backend"
+    },
+    {
+      "name": "backend-none",
+      "kind": "backend"
+    },
+    {
+      "name": "backend-one-container",
+      "kind": "backend"
+    },
+    {
+      "name": "backend-postgres-set",
+      "kind": "backend"
+    },
+    {
+      "name": "backend-python",
+      "kind": "backend"
+    },
+    {
+      "name": "blog-list",
+      "kind": "section"
+    },
+    {
+      "name": "blog-post",
+      "kind": "section"
+    },
+    {
+      "name": "browser-extension",
+      "kind": "starter"
+    },
+    {
+      "name": "chart-card",
+      "kind": "section"
+    },
+    {
+      "name": "comparison-table",
+      "kind": "section"
+    },
+    {
+      "name": "contact-details",
+      "kind": "section"
+    },
+    {
+      "name": "cta-banner",
+      "kind": "section"
+    },
+    {
+      "name": "cta-split",
+      "kind": "section"
+    },
+    {
+      "name": "docs-layout",
+      "kind": "section"
+    },
+    {
+      "name": "empty-state",
+      "kind": "section"
+    },
+    {
+      "name": "error-not-found",
+      "kind": "section"
+    },
+    {
+      "name": "expo-app",
+      "kind": "starter"
+    },
+    {
+      "name": "faq-list",
+      "kind": "section"
+    },
+    {
+      "name": "fastapi-api",
+      "kind": "starter"
+    },
+    {
+      "name": "features-alternating",
+      "kind": "section"
+    },
+    {
+      "name": "features-bento",
+      "kind": "section"
+    },
+    {
+      "name": "features-icon-cards",
+      "kind": "section"
+    },
+    {
+      "name": "footer-columns",
+      "kind": "section"
+    },
+    {
+      "name": "footer-simple",
+      "kind": "section"
+    },
+    {
+      "name": "form-contact",
+      "kind": "section"
+    },
+    {
+      "name": "gallery-grid",
+      "kind": "section"
+    },
+    {
+      "name": "hero-centered",
+      "kind": "section"
+    },
+    {
+      "name": "hero-minimal",
+      "kind": "section"
+    },
+    {
+      "name": "hero-signup",
+      "kind": "section"
+    },
+    {
+      "name": "hero-split",
+      "kind": "section"
+    },
+    {
+      "name": "hono-api",
+      "kind": "starter"
+    },
+    {
+      "name": "host-aws-amplify",
+      "kind": "host"
+    },
+    {
+      "name": "host-aws-app-runner",
+      "kind": "host"
+    },
+    {
+      "name": "host-aws-lightsail",
+      "kind": "host"
+    },
+    {
+      "name": "host-azure-container-apps",
+      "kind": "host"
+    },
+    {
+      "name": "host-cloud-run",
+      "kind": "host"
+    },
+    {
+      "name": "host-cloudflare",
+      "kind": "host"
+    },
+    {
+      "name": "host-codeberg-pages",
+      "kind": "host"
+    },
+    {
+      "name": "host-coolify",
+      "kind": "host"
+    },
+    {
+      "name": "host-deno-deploy",
+      "kind": "host"
+    },
+    {
+      "name": "host-digitalocean",
+      "kind": "host"
+    },
+    {
+      "name": "host-dokploy",
+      "kind": "host"
+    },
+    {
+      "name": "host-fly",
+      "kind": "host"
+    },
+    {
+      "name": "host-github-pages",
+      "kind": "host"
+    },
+    {
+      "name": "host-heroku",
+      "kind": "host"
+    },
+    {
+      "name": "host-koyeb",
+      "kind": "host"
+    },
+    {
+      "name": "host-local",
+      "kind": "host"
+    },
+    {
+      "name": "host-netlify",
+      "kind": "host"
+    },
+    {
+      "name": "host-northflank",
+      "kind": "host"
+    },
+    {
+      "name": "host-own-server",
+      "kind": "host"
+    },
+    {
+      "name": "host-railway",
+      "kind": "host"
+    },
+    {
+      "name": "host-render",
+      "kind": "host"
+    },
+    {
+      "name": "host-sevalla",
+      "kind": "host"
+    },
+    {
+      "name": "host-vercel",
+      "kind": "host"
+    },
+    {
+      "name": "host-zeabur",
+      "kind": "host"
+    },
+    {
+      "name": "html-slides",
+      "kind": "starter"
+    },
+    {
+      "name": "internal-tool",
+      "kind": "starter"
+    },
+    {
+      "name": "list-people",
+      "kind": "section"
+    },
+    {
+      "name": "logos-strip",
+      "kind": "section"
+    },
+    {
+      "name": "nav-bar",
+      "kind": "section"
+    },
+    {
+      "name": "nav-centered",
+      "kind": "section"
+    },
+    {
+      "name": "newsletter-box",
+      "kind": "section"
+    },
+    {
+      "name": "next-app",
+      "kind": "starter"
+    },
+    {
+      "name": "next-shop",
+      "kind": "starter"
+    },
+    {
+      "name": "node-cli",
+      "kind": "starter"
+    },
+    {
+      "name": "nuxt-app",
+      "kind": "starter"
+    },
+    {
+      "name": "page-blog-index",
+      "kind": "page"
+    },
+    {
+      "name": "page-blog-post",
+      "kind": "page"
+    },
+    {
+      "name": "page-dashboard",
+      "kind": "page"
+    },
+    {
+      "name": "page-docs",
+      "kind": "page"
+    },
+    {
+      "name": "page-landing",
+      "kind": "page"
+    },
+    {
+      "name": "page-portfolio",
+      "kind": "page"
+    },
+    {
+      "name": "page-pricing",
+      "kind": "page"
+    },
+    {
+      "name": "page-product",
+      "kind": "page"
+    },
+    {
+      "name": "page-settings",
+      "kind": "page"
+    },
+    {
+      "name": "page-sign-in",
+      "kind": "page"
+    },
+    {
+      "name": "palette-charcoal-gold",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-cherry",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-citrus",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-copper",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-coral-reef",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-ember",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-forest-ink",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-glacier",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-graphite",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-harbor",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-lagoon",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-lavender-mist",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-meadow",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-midnight",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-mint-cream",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-nordic",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-orchid",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-paper",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-rosewood",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-royal",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-sandstone",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-slate-teal",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-sunset",
+      "kind": "palette"
+    },
+    {
+      "name": "palette-terminal",
+      "kind": "palette"
+    },
+    {
+      "name": "pglite-app",
+      "kind": "starter"
+    },
+    {
+      "name": "phaser-game",
+      "kind": "starter"
+    },
+    {
+      "name": "pricing-tiers",
+      "kind": "section"
+    },
+    {
+      "name": "pricing-two-plans",
+      "kind": "section"
+    },
+    {
+      "name": "profile-card",
+      "kind": "section"
+    },
+    {
+      "name": "react-dashboard",
+      "kind": "starter"
+    },
+    {
+      "name": "react-email",
+      "kind": "starter"
+    },
+    {
+      "name": "rust-cli",
+      "kind": "starter"
+    },
+    {
+      "name": "scale-airy",
+      "kind": "scale"
+    },
+    {
+      "name": "scale-compact",
+      "kind": "scale"
+    },
+    {
+      "name": "scale-cozy",
+      "kind": "scale"
+    },
+    {
+      "name": "scale-pill",
+      "kind": "scale"
+    },
+    {
+      "name": "scale-rounded",
+      "kind": "scale"
+    },
+    {
+      "name": "scale-sharp",
+      "kind": "scale"
+    },
+    {
+      "name": "settings-form",
+      "kind": "section"
+    },
+    {
+      "name": "sign-in-card",
+      "kind": "section"
+    },
+    {
+      "name": "sign-up-card",
+      "kind": "section"
+    },
+    {
+      "name": "stats-band",
+      "kind": "section"
+    },
+    {
+      "name": "stats-cards",
+      "kind": "section"
+    },
+    {
+      "name": "steps-row",
+      "kind": "section"
+    },
+    {
+      "name": "sveltekit-app",
+      "kind": "starter"
+    },
+    {
+      "name": "table-toolbar",
+      "kind": "section"
+    },
+    {
+      "name": "tauri-app",
+      "kind": "starter"
+    },
+    {
+      "name": "team-grid",
+      "kind": "section"
+    },
+    {
+      "name": "testimonial-quote",
+      "kind": "section"
+    },
+    {
+      "name": "testimonials-wall",
+      "kind": "section"
+    },
+    {
+      "name": "type-avant-garde",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-bold-grotesque",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-calm-sans",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-classic-book",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-clear-modern",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-editorial-serif",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-elegant-display",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-friendly-geometric",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-humanist",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-instrument",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-literary",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-newspaper",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-playful-round",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-readable",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-startup",
+      "kind": "type-pair"
+    },
+    {
+      "name": "type-technical",
+      "kind": "type-pair"
+    },
+    {
+      "name": "vite-react-app",
+      "kind": "starter"
+    }
+  ]
+}

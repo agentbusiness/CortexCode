@@ -1,0 +1,39 @@
+{
+  "name": "page-docs",
+  "type": "registry:page",
+  "title": "Documentation page",
+  "description": "A docs page: top bar, sidebar navigation with an article, and a simple footer.",
+  "registryDependencies": [
+    "nav-bar",
+    "docs-layout",
+    "footer-simple"
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "content",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "documentation",
+      "docs site",
+      "guide",
+      "help center",
+      "developer docs"
+    ],
+    "mood": [
+      "technical",
+      "orderly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

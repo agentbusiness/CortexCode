@@ -137,6 +137,10 @@ pub async fn execute_in(
     if let Some(outcome) = crate::design::execute(core, host.as_ref(), &context, &call, started, &cancel).await {
         return outcome;
     }
+    // The picture tool: it touches no project file (saving into the project is its own step).
+    if let Some(outcome) = crate::image::execute(host.as_ref(), &context, &call, started, &cancel).await {
+        return outcome;
+    }
     let session = Session { workspace: util::canonical_lenient(&util::expand_home(&context.workspace)), context: &context, python_env, call_id: &call.id };
     let mut canonical = match repair::normalize(&call.name, &call.arguments) {
         Ok(canonical) => canonical,

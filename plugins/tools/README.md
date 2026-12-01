@@ -173,12 +173,26 @@ build), so a hanging test does not read as a slow build.
 
 Every step that changes files is a record in the workspace's step log (`undo.rs`), kept until the
 next commit: the files it changed, their contents before and after (compressed blobs, shared
-between records), who did it (`user`, `session:<id>`, `host`) and what for. Records come from the
+between records), who did it (`user`, `session:<id>`, `host`, or `model` for a model's save without a session) and what for. Records come from the
 edit tool and the editor's save (with the text in hand), from every command's end, the turn's
 cleanup and a quiet moment after a file-system event (`git status` compared with what the log
 knows, so a `sed`, a formatter or an edit by hand is a record too), and from the log's opening (what
 changed while the app was off). On `vcs.changed` with a new HEAD, every path whose content equals
 HEAD leaves the log, so a commit empties it and a partial commit keeps what stays uncommitted.
+Saves from outside the model's tools are steps with the content in hand:
+
+| Method | Params | Result |
+|---|---|---|
+| `tools.save` | `{workspace, path, content \| content_base64, author?, detail?, session_id?}` | `{path, bytes, hash, step?}` |
+| `tools.save.many` | `{workspace, files: [{path, content \| content_base64}], author?, detail?, session_id?}` | `{files: [{path, bytes, hash, step?}], step?}` |
+
+`author` is `user` (the default: the editor's save), `host` (a hand edit on a page written back to
+the source) or `model` (with `session_id`, that session's step); `detail` is the step's few words
+in the timeline. `content_base64` carries bytes (a picture). `tools.save.many` checks every file
+before it writes any and records what it wrote as one step with several files, so one
+`tools.undo {seqs: [step]}` puts all of them back; `step` is absent when the content was already
+what the log knew.
+
 Undo and redo are records too: `tools.undo {workspace, seqs | to_seq, cascade}` puts the
 before-contents back (a step whose files a later step touched is refused with `blocked_by` unless
 `cascade`), `tools.redo` undoes the newest active undo; `tools.timeline` lists the records (newest

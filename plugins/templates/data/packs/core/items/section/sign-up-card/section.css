@@ -1,0 +1,95 @@
+.sign-up-card {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-7);
+  align-items: center;
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-5);
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+.sign-up-card__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-heading);
+}
+.sign-up-card__lead {
+  margin: var(--space-3) 0 0;
+  max-width: 30em;
+  color: var(--muted);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+.sign-up-card__points {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-5) 0 0;
+  padding-left: var(--space-5);
+  font-size: var(--text-base);
+}
+.sign-up-card__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.sign-up-card__label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-heading);
+}
+.sign-up-card__input {
+  margin-bottom: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+}
+.sign-up-card__hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.sign-up-card__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+.sign-up-card__button {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-heading);
+  cursor: pointer;
+}
+.sign-up-card__foot {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.sign-up-card__link {
+  color: var(--accent);
+  text-decoration: none;
+}
+@media (max-width: 720px) {
+  .sign-up-card { grid-template-columns: 1fr; }
+  .sign-up-card__title { font-size: var(--text-2xl); }
+}

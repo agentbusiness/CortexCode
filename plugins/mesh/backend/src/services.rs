@@ -6,7 +6,9 @@
 //!   the card and is all that members may call (besides the model, which has its own sharing).
 //! - A member's call is taken when its method is declared and its verb's access is allowed for
 //!   where the member is (`read` from anywhere; `edit` and `run` only from an app on this
-//!   machine). The mesh stamps who asked into the params as `caller`.
+//!   machine), or, for a call that names a scope the person shared explicitly, when the member's
+//!   role on it allows the verb (`crate::shares`; the one way `edit` crosses computers). The mesh
+//!   stamps who asked into the params as `caller`.
 //! - A service for `peers` (`Share::audience`) is taken only from a member whose card shares the
 //!   same service, and listed to this computer's apps only when this computer shares it too.
 //! - Events: from each app on this machine that shares services, this mesh asks for those
@@ -91,7 +93,10 @@ impl Mesh {
             return Err(refuse(format!("`{method}` is not shared with members")));
         };
         let local = self.is_local(node);
-        if !access.from_anywhere() && !local {
+        // A scope the person shared explicitly is reached by its shares' roles (the one way
+        // `edit` crosses computers); anything else by the rules from before.
+        let by_share = !local && self.check_scoped(node, method, access, &params)?;
+        if !access.from_anywhere() && !local && !by_share {
             return Err(refuse(format!(
                 "`{method}` {}s on this machine only for apps on this machine: work runs where its project is",
                 access.as_str()
@@ -262,7 +267,10 @@ impl Mesh {
             let where_ = if access.from_anywhere() { "on the network" } else { "on this machine" };
             return Err(RpcError::new(codes::UNAVAILABLE, format!("no app {where_} offers `{}` now", params.method)));
         };
-        if !access.from_anywhere() && !offer.local {
+        // An edit of a thing another computer shared (its scope in the params) goes there: that
+        // computer checks the share's role.
+        let shared_edit = access == Access::Edit && svc::scope_of(&params.params).is_some() && !params.node.is_empty();
+        if !access.from_anywhere() && !offer.local && !shared_edit {
             return Err(RpcError::new(codes::CONTRACT_VIOLATION, format!("`{}` runs only on the machine where your work runs; {} is another computer", params.method, offer.name)));
         }
         if offer.node == me {

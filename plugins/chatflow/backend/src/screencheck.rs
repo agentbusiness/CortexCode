@@ -3,15 +3,17 @@
 //! and the worker fixes; nobody judges a picture.
 //!
 //! - **The address.** The check's `spec` names the screen and, when the plan knew it, the address
-//!   of the built page. Without one the host asks how the project is served
-//!   (`design.serve.resolve {project_id}`: the server its language plugins declare), then takes the
+//!   of the built page. The project's running app comes first: the preview plugin
+//!   (`preview.start.run {project_id, workspace, wait: true}`, called by name: it is optional)
+//!   starts it when it is not running and answers where it is served; a plan's address on this
+//!   computer keeps its path on the preview's address. Then the plan's own address, else the
 //!   address an earlier run of this task's check used, then the pages on this computer the task's
 //!   session has open in the browser (`browser.tabs`). With none of them the check fails with the
 //!   step that gives it one.
-//! - **The server.** When the declared server's address does not answer and it names a command,
-//!   the host starts that command as a background job of the tools plugin (`tools.run`
-//!   `background: true`), waits for its `ready` text or for the address to answer (at most
-//!   [`SERVE_WAIT`]), compares, and stops the job after the check (`tools.job.kill`).
+//! - **The server.** The preview plugin runs it and keeps it running for the person. A check in
+//!   a copy of the tree (an agent's workspace) gets the copy's own preview, stopped after the
+//!   check (`preview.stop {project_id, workspace}`). A project whose app does not start fails the
+//!   check with the preview's note: what stops it, in plain words.
 //! - **One difference at a time.** A failed check carries every difference, one line each
 //!   (`output_tail`, `differences`: what a person and a frontier worker read), and one of them
 //!   for the local model (`one`): its sentence, where it is in the source, and the edit as the
@@ -33,25 +35,18 @@ use crate::host::{Effect, Host};
 use cc_protocol::contracts::agents::CheckResult;
 use cc_protocol::contracts::memory::{ContractCheck, StreamReadResult, check_kinds, methods as memory_methods};
 use cc_protocol::contracts::now_ms;
-use cc_protocol::contracts::tools::{JobStatus, RunResult, methods as tools_methods};
 use cc_protocol::{RpcError, codes};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::time::{Duration, Instant};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 const COMPARE: &str = "design.compare.run";
-const RESOLVE: &str = "design.serve.resolve";
 const SERVER: &str = "design.server";
 const MOCKUP_GET: &str = "design.mockup.get";
 const TABS: &str = "browser.tabs";
-/// How long a started server may take before its address answers.
-const SERVE_WAIT: Duration = Duration::from_secs(120);
-/// Between two looks at a starting server.
-const SERVE_POLL: Duration = Duration::from_millis(500);
-/// How long one ask of an address may take.
-const PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+const PREVIEW_START: &str = "preview.start.run";
+const PREVIEW_STOP: &str = "preview.stop";
 /// How long a task's screen-check records are kept.
 const RETENTION_DAYS: u32 = 90;
 /// What a check without an address answers; its last sentence is the step that gives it one.
@@ -259,122 +254,55 @@ async fn project_of(host: &Host, session_id: &str, workspace: &str) -> Option<St
         .map(|project| project.id)
 }
 
-/// How the project is served, as `design.serve.resolve` answers it: `(command words, url, ready
-/// text)`. Empty when the design plugin is absent or the project declares no server.
-async fn declared_server(host: &Host, project_id: &str) -> (Vec<String>, String, Option<String>) {
-    let Ok(answer) = host.ctx().call(RESOLVE, json!({"project_id": project_id})).await else { return (Vec::new(), String::new(), None) };
-    let command: Vec<String> = answer.get("command").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-    let ready = Some(str_field(&answer, "ready")).filter(|ready| !ready.is_empty()).map(str::to_owned);
-    (command, str_field(&answer, "url").to_owned(), ready)
+/// The project's running app as the preview plugin serves it: its address, and the copy of the tree
+/// whose own preview was started for this check (stopped after it).
+struct Served {
+    url: String,
+    copy: Option<String>,
 }
 
-/// Whether an `http://` address answers: an HTTP status line comes back. An `https://` address
-/// answers when its port takes the connection.
-async fn answers(url: &str) -> bool {
-    let (secure, rest) = match (url.strip_prefix("http://"), url.strip_prefix("https://")) {
-        (Some(rest), _) => (false, rest),
-        (_, Some(rest)) => (true, rest),
-        _ => return false,
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit('@').next().unwrap_or("");
-    let (name, port) = match authority.strip_prefix('[') {
-        Some(bracketed) => {
-            let (name, after) = bracketed.split_once(']').unwrap_or((bracketed, ""));
-            (name.to_owned(), after.strip_prefix(':').and_then(|port| port.parse::<u16>().ok()))
-        }
-        None => match authority.rsplit_once(':') {
-            Some((name, port)) => (name.to_owned(), port.parse::<u16>().ok()),
-            None => (authority.to_owned(), None),
-        },
-    };
-    let port = port.unwrap_or(if secure { 443 } else { 80 });
-    // `localhost` may be served on either loopback address (a dev server often takes only ::1).
-    let names: Vec<String> = if name.eq_ignore_ascii_case("localhost") || name.is_empty() { vec!["127.0.0.1".to_owned(), "::1".to_owned()] } else { vec![name] };
-    for name in &names {
-        if answers_at(secure, rest, authority, name, port).await {
-            return true;
-        }
+/// The project's running app, started when it is not running (`preview.start.run` with `wait`).
+/// Ok(None): no preview plugin runs, or the project does not say how its app runs. Err: it does
+/// not start, in one sentence that says why.
+async fn preview(host: &Host, project_id: &str, workspace: &str, cancel: &CancellationToken) -> Result<Option<Served>, String> {
+    let mut params = json!({"project_id": project_id, "wait": true});
+    if !workspace.is_empty() {
+        params["workspace"] = json!(workspace);
     }
-    false
-}
-
-/// [`answers`] at one host name or address.
-async fn answers_at(secure: bool, rest: &str, authority: &str, name: &str, port: u16) -> bool {
-    let ask = async {
-        let mut stream = tokio::net::TcpStream::connect((name, port)).await.ok()?;
-        if secure {
-            return Some(true);
-        }
-        let path = rest.find('/').map(|at| &rest[at..]).unwrap_or("/");
-        let request = format!("GET {path} HTTP/1.0\r\nHost: {authority}\r\nConnection: close\r\n\r\n");
-        stream.write_all(request.as_bytes()).await.ok()?;
-        let mut head = [0u8; 5];
-        stream.read_exact(&mut head).await.ok()?;
-        Some(&head == b"HTTP/")
+    let answer = tokio::select! {
+        answer = host.ctx().call(PREVIEW_START, params) => answer,
+        _ = cancel.cancelled() => return Err("the check was stopped".to_owned()),
     };
-    matches!(tokio::time::timeout(PROBE_TIMEOUT, ask).await, Ok(Some(true)))
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(error) if unserved(&error) || error.code == codes::NOT_FOUND => return Ok(None),
+        Err(error) => return Err(format!("the project's app could not be started ({})", error.message.trim().trim_end_matches('.'))),
+    };
+    let previews: Vec<&Value> = answer.get("previews").and_then(Value::as_array).map(|previews| previews.iter().collect()).unwrap_or_default();
+    let copy = previews.iter().map(|preview| str_field(preview, "workspace")).find(|workspace| !workspace.is_empty()).map(str::to_owned);
+    if let Some(ready) = previews.iter().find(|preview| str_field(preview, "status") == "ready" && !str_field(preview, "url").is_empty()) {
+        return Ok(Some(Served { url: str_field(ready, "url").to_owned(), copy }));
+    }
+    let why = previews.iter().map(|preview| str_field(preview, "note")).find(|note| !note.is_empty()).unwrap_or("it did not answer").to_owned();
+    stop_copy(host, project_id, copy.as_deref()).await;
+    Err(format!("the project's app does not start: {}", why.trim_end_matches('.')))
 }
 
-/// A word as the shell reads it back unchanged.
-fn shell_word(word: &str) -> String {
-    if !word.is_empty() && word.chars().all(|c| c.is_ascii_alphanumeric() || "-_./:=@%+,".contains(c)) {
-        word.to_owned()
-    } else {
-        format!("'{}'", word.replace('\'', "'\\''"))
+/// Stop the preview a check started in a copy of the tree; the project's own stays running.
+async fn stop_copy(host: &Host, project_id: &str, copy: Option<&str>) {
+    let Some(workspace) = copy else { return };
+    if let Err(error) = host.ctx().call(PREVIEW_STOP, json!({"project_id": project_id, "workspace": workspace})).await {
+        tracing::warn!(%error, %workspace, "the preview started for a screen check was not stopped");
     }
 }
 
-/// A server the host started for this check: its job, stopped with [`stop_server`].
-struct Started {
-    job_id: String,
-}
-
-/// Start the declared server's command at `workspace` as a background job and wait for its ready
-/// text or its address, at most [`SERVE_WAIT`]. Err: one sentence that says what happened.
-async fn start_server(host: &Host, workspace: &str, command: &[String], url: &str, ready: Option<&str>, cancel: &CancellationToken) -> Result<Started, String> {
-    let line = command.iter().map(|word| shell_word(word)).collect::<Vec<_>>().join(" ");
-    let params = json!({"workspace": workspace, "command": line, "background": true});
-    let started: RunResult = match host.call_with(tools_methods::RUN, params, Effect::Effect, Some(cancel)).await.and_then(cc_protocol::parse_params) {
-        Ok(started) => started,
-        Err(error) => return Err(format!("the project's server `{line}` could not be started ({})", error.message.trim().trim_end_matches('.'))),
-    };
-    let Some(job_id) = started.job_id.filter(|job_id| !job_id.is_empty()) else { return Err(format!("the project's server `{line}` did not start as a job")) };
-    let server = Started { job_id };
-    let deadline = Instant::now() + SERVE_WAIT;
-    loop {
-        if cancel.is_cancelled() {
-            stop_server(host, &server).await;
-            return Err("the check was stopped".to_owned());
-        }
-        let status: Option<JobStatus> = host.ctx().call(tools_methods::JOB_STATUS, json!({"job_id": server.job_id})).await.ok().and_then(|value| serde_json::from_value(value).ok());
-        if let Some(status) = &status
-            && status.state != "running"
-        {
-            let tail = status.output_tail.trim();
-            let tail: String = tail.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n");
-            return Err(format!("the project's server `{line}` ended before it answered at {url}:\n{tail}"));
-        }
-        let said_ready = ready.is_some_and(|ready| status.as_ref().is_some_and(|status| status.output_tail.contains(ready)));
-        // The server's own word that it is up, or the address answering.
-        if said_ready || answers(url).await {
-            return Ok(server);
-        }
-        if Instant::now() >= deadline {
-            stop_server(host, &server).await;
-            return Err(format!("the project's server `{line}` did not answer at {url} within {} seconds", SERVE_WAIT.as_secs()));
-        }
-        tokio::select! {
-            _ = tokio::time::sleep(SERVE_POLL) => {}
-            _ = cancel.cancelled() => {}
-        }
-    }
-}
-
-/// Stop a server the host started; one that already ended is fine.
-async fn stop_server(host: &Host, server: &Started) {
-    if let Err(error) = host.ctx().call(tools_methods::JOB_KILL, json!({"job_id": server.job_id})).await {
-        tracing::warn!(%error, job = %server.job_id, "the server started for a screen check was not stopped");
+/// The scheme and authority of an address (`http://localhost:5173`) and the rest (`/settings?x=1`).
+fn split_url(url: &str) -> (&str, &str) {
+    let url = url.trim();
+    let after_scheme = url.find("://").map(|at| at + 3).unwrap_or(0);
+    match url[after_scheme..].find(['/', '?', '#']) {
+        Some(at) => url.split_at(after_scheme + at),
+        None => (url, ""),
     }
 }
 
@@ -452,17 +380,8 @@ fn result(check: &ContractCheck, started: Instant, ok: bool, indeterminate: bool
     }
 }
 
-/// Run one screen check for `who`.
-/// The scheme and authority of an address (`http://localhost:5173`), lower case.
-fn origin(url: &str) -> String {
-    let lower = url.trim().to_ascii_lowercase();
-    match lower.split_once("://") {
-        Some((scheme, rest)) => format!("{scheme}://{}", rest.split(['/', '?', '#']).next().unwrap_or("")),
-        None => lower,
-    }
-}
-
-/// Run one screen check for `who`, in `workspace` (where a server the host starts runs).
+/// Run one screen check for `who`, in `workspace` (the folder the work is in: the project's root
+/// or a copy of its tree, whose own app the preview plugin runs for the check).
 pub async fn run(host: &Host, workspace: &str, check: &ContractCheck, who: Who<'_>, cancel: &CancellationToken) -> Result<CheckResult, RpcError> {
     let started = Instant::now();
     let Some((mockup_id, screen_id, version, spec_url)) = check_kinds::parse_screen_spec(&check.spec) else {
@@ -479,18 +398,30 @@ pub async fn run(host: &Host, workspace: &str, check: &ContractCheck, who: Who<'
         .iter()
         .filter(|record| str_field(record, "mockup_id") == mockup_id && str_field(record, "screen_id") == screen_id && record.get("version").and_then(Value::as_u64) == Some(u64::from(version)))
         .collect();
-    // Where the built page is: the plan's address, else where the project's declared server
-    // answers, else the one an earlier run used, then the pages the session has open now.
+    // Where the built page is: the project's running app (at the plan's path when the plan named
+    // an address on this computer), the plan's own address, else the one an earlier run used,
+    // then the pages the session has open now.
     let project_id = project_of(host, who.session_id, workspace).await;
-    let (command, declared_url, ready) = match &project_id {
-        Some(project_id) => declared_server(host, project_id).await,
-        None => (Vec::new(), String::new(), None),
-    };
     let mut addresses: Vec<String> = Vec::new();
-    if spec_url.is_empty() {
-        if !declared_url.is_empty() {
-            addresses.push(declared_url.clone());
+    let mut served: Option<Served> = None;
+    if let Some(project_id) = &project_id
+        && (spec_url.is_empty() || loopback(&spec_url))
+    {
+        match preview(host, project_id, workspace, cancel).await {
+            Ok(Some(found)) => {
+                let url = if spec_url.is_empty() { found.url.clone() } else { format!("{}{}", split_url(&found.url).0, split_url(&spec_url).1) };
+                addresses.push(url);
+                served = Some(found);
+            }
+            Ok(None) => {}
+            Err(_) if cancel.is_cancelled() => return Err(RpcError::cancelled()),
+            Err(why) => {
+                let output = format!("The built page could not be served: {why}. Fix what stops it, then run the check again.");
+                return Ok(result(check, started, false, false, output));
+            }
         }
+    }
+    if spec_url.is_empty() {
         if let Some(url) = past.iter().rev().map(|record| str_field(record, "url")).find(|url| !url.is_empty())
             && !addresses.iter().any(|known| known == url)
         {
@@ -501,28 +432,15 @@ pub async fn run(host: &Host, workspace: &str, check: &ContractCheck, who: Who<'
                 addresses.push(url);
             }
         }
-    } else {
+    } else if !addresses.contains(&spec_url) {
         addresses.push(spec_url);
     }
     if addresses.is_empty() {
         return Ok(result(check, started, false, false, NO_ADDRESS.to_owned()));
     }
-    // The declared server serves the first address and it does not answer: the host starts it for
-    // this check and stops it after.
-    let mut server: Option<Started> = None;
-    if !command.is_empty() && !declared_url.is_empty() && origin(&addresses[0]) == origin(&declared_url) && !answers(&addresses[0]).await {
-        match start_server(host, workspace, &command, &declared_url, ready.as_deref(), cancel).await {
-            Ok(job) => server = Some(job),
-            Err(_) if cancel.is_cancelled() => return Err(RpcError::cancelled()),
-            Err(why) => {
-                let output = format!("The built page could not be served: {why}. Fix what stops the server, then run the check again.");
-                return Ok(result(check, started, false, false, output));
-            }
-        }
-    }
     let outcome = judge(host, check, who, started, (mockup_id.as_str(), screen_id.as_str(), version), &addresses, &past, topic.as_deref(), cancel).await;
-    if let Some(server) = &server {
-        stop_server(host, server).await;
+    if let (Some(project_id), Some(served)) = (&project_id, &served) {
+        stop_copy(host, project_id, served.copy.as_deref()).await;
     }
     outcome
 }

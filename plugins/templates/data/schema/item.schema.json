@@ -1,0 +1,181 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://cortexcode.local/templates/item.schema.json",
+  "title": "CortexCode template item",
+  "description": "One item of a template pack: a superset of the shadcn registry item (name, type, title, description, files, cssVars, font, dependencies, registryDependencies, categories, meta) with variables[] and steps[]. Kinds: palette, type-pair, scale, section, page, starter, backend, host.",
+  "type": "object",
+  "required": ["name", "type", "title", "description", "meta"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "name": {
+      "description": "Unique in the pack and across installed packs: lowercase letters, digits and -.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{1,63}$"
+    },
+    "type": {
+      "description": "The shadcn registry type this kind maps to: palette registry:theme, type-pair and scale registry:style, section registry:block, page registry:page, starter, backend and host registry:item.",
+      "enum": ["registry:theme", "registry:style", "registry:block", "registry:page", "registry:item", "registry:file", "registry:component", "registry:ui", "registry:lib", "registry:hook"]
+    },
+    "title": { "type": "string", "maxLength": 60 },
+    "description": {
+      "description": "The summary a person and the model read: what it is and when it fits, at most 100 characters.",
+      "type": "string",
+      "maxLength": 100
+    },
+    "files": {
+      "description": "Files of the item, beside item.json. `target` (starters and backends) is where the file is written in a new project, relative to its root; `{{variable}}` in a text file is filled in. `role` names a section's markup and style; for a project file, `append` adds the file's text to the end of the target once (made when absent: .gitignore lines, an AGENTS.md fragment, .env.example names) and `launch` adds its `configurations` to the project's .claude/launch.json by name; any other role writes the file in place.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "path": { "type": "string", "pattern": "^[^/][^\\\\]*$" },
+          "type": { "type": "string" },
+          "target": { "type": "string" },
+          "role": { "enum": ["markup", "style", "overlay", "plan", "preview", "font", "licence", "append", "launch"] },
+          "content": { "description": "Filled by templates.get, never stored in a pack.", "type": "string" }
+        }
+      }
+    },
+    "cssVars": {
+      "description": "Custom property values without the leading --. A palette fills light and dark; a type pair and a scale fill theme.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "theme": { "$ref": "#/$defs/vars" },
+        "light": { "$ref": "#/$defs/vars" },
+        "dark": { "$ref": "#/$defs/vars" }
+      }
+    },
+    "font": {
+      "description": "A type pair's fonts: each role with its family, the system fallback the board uses until the font files are installed, its weights and its licence.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "heading": { "$ref": "#/$defs/face" },
+        "body": { "$ref": "#/$defs/face" },
+        "mono": { "$ref": "#/$defs/face" }
+      }
+    },
+    "dependencies": { "description": "Packages a project needs for this item (npm names with versions).", "type": "array", "items": { "type": "string" } },
+    "devDependencies": { "type": "array", "items": { "type": "string" } },
+    "registryDependencies": {
+      "description": "Other items by name. A page names its sections in order; a starter names its base, a style or a backend.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "categories": { "type": "array", "items": { "type": "string" } },
+    "variables": {
+      "description": "What a person is asked before a starter or backend is made: only these, with defaults.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "type", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+          "type": { "enum": ["text", "choice", "toggle"] },
+          "label": { "type": "string", "maxLength": 60 },
+          "default": {},
+          "choices": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "steps": {
+      "description": "Commands the host runs in order in the new project's folder (cwd relative to it), before the overlay files are written. `when`: `<variable>` (a toggle is on) or `<variable> == <value>`.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["run"],
+        "additionalProperties": false,
+        "properties": {
+          "run": { "type": "string" },
+          "cwd": { "type": "string" },
+          "when": { "type": "string" },
+          "title": { "type": "string", "maxLength": 60 },
+          "optional": { "description": "A failure is a line of the job and the creation goes on (a step that needs Docker running).", "type": "boolean" },
+          "with_secrets": { "description": "A backend's step that gets its secrets in its environment (the database it starts, a migration, the development data); no other step does.", "type": "boolean" }
+        }
+      }
+    },
+    "secrets": {
+      "description": "A backend's secrets: the host generates each value when the project is made and keeps it in the Keychain (preview.secret.set), from where the app's processes get it; only the names are written to the project (.env.example).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "generate"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
+          "generate": { "enum": ["random-32", "random-64", "password"] },
+          "note": { "type": "string", "maxLength": 100 }
+        }
+      }
+    },
+    "meta": {
+      "type": "object",
+      "required": ["kind", "tags", "keywords", "licence", "source", "verified"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "enum": ["palette", "type-pair", "scale", "section", "page", "starter", "backend", "host"] },
+        "tags": {
+          "description": "Facets the host filters by: mood, industry, density, light or dark, formality, the section's role.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "keywords": { "type": "array", "items": { "type": "string" } },
+        "mood": { "type": "array", "items": { "type": "string" } },
+        "licence": { "description": "SPDX id of the item's own licence.", "type": "string" },
+        "source": { "description": "Where it comes from: cortexcode-core, or a source of sources.toml.", "type": "string" },
+        "attribution": { "type": "string" },
+        "preview": { "description": "A picture beside item.json, empty when none was drawn.", "type": "string" },
+        "requires": { "type": "array", "items": { "type": "string" } },
+        "conflicts": { "type": "array", "items": { "type": "string" } },
+        "hosts": {
+          "description": "Where it can live. A starter: static, functions, containers, workers, desktop, store, none. A backend: host ids (a host item's name without `host-`: local, own-server, fly, render, railway, vercel, netlify, ...).",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "verified": { "description": "The date a person built and ran it (YYYY-MM-DD), empty until then.", "type": "string" },
+        "neighbours": { "description": "Items a mix may swap this one for (a palette's neighbours, a pair's siblings).", "type": "array", "items": { "type": "string" } },
+        "framework": { "description": "A starter's framework (astro, vite-react, next, ...).", "type": "string" },
+        "pins": { "description": "The versions a starter pins, as name@version.", "type": "array", "items": { "type": "string" } },
+        "commands": {
+          "description": "A starter's own commands, as its AGENTS.md lists them.",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "role": { "description": "A section's role on a page: header, hero, features, pricing, ...", "type": "string" },
+        "backend": { "description": "A starter's backend slot: a backend is added when the request keeps records or has accounts (optional), always (required), or never (none, the default).", "enum": ["optional", "required", "none"] },
+        "frameworks": { "description": "A backend's starters, by their framework; empty: any.", "type": "array", "items": { "type": "string" } },
+        "dir": { "description": "A backend's folder in the project (server); its dependencies are installed there and its steps run there unless they name a cwd. Empty: the root.", "type": "string" },
+        "takes": { "description": "A host's kinds of app.", "type": "array", "items": { "enum": ["static", "functions", "containers", "workers"] } },
+        "free": { "description": "A host's free plan in one plain line.", "type": "string", "maxLength": 140 },
+        "cli": { "description": "A host's command-line tool, as installed.", "type": "string" },
+        "config_file": { "description": "A host's own config file in a project.", "type": "string" },
+        "avoid": { "description": "Why a host is not offered for new projects; absent when it is.", "type": "string", "maxLength": 140 }
+      }
+    }
+  },
+  "$defs": {
+    "vars": {
+      "type": "object",
+      "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+      "additionalProperties": { "type": "string" }
+    },
+    "face": {
+      "type": "object",
+      "required": ["family", "fallback"],
+      "additionalProperties": false,
+      "properties": {
+        "family": { "type": "string" },
+        "fallback": { "type": "string" },
+        "weights": { "type": "array", "items": { "type": "integer" } },
+        "licence": { "type": "string" },
+        "source": { "type": "string" }
+      }
+    }
+  }
+}

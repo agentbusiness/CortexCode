@@ -127,3 +127,86 @@
   #cc .cx-design-region{flex-direction:column;}
   #cc .cx-design-rail{flex:0 0 auto;max-height:45%;border-left:0;border-top:1px solid var(--rule);}
 }
+
+/* The device bar: three drawn devices (pressed: the rubric), More sizes, Rotate, Fit, All sizes. */
+#cc .cx-design-devices{display:inline-flex;align-items:center;flex:none;gap:4px;}
+#cc .cx-design-device{
+  height:22px;min-width:28px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px;
+  border:1px solid var(--rule-2);background:transparent;color:var(--ink-2);cursor:pointer;
+}
+#cc .cx-design-device:hover:not(:disabled){color:var(--ink);border-color:var(--ink-3);}
+#cc .cx-design-device[aria-pressed="true"]{color:var(--rubric);border-color:var(--rubric);}
+#cc .cx-design-device:disabled{color:var(--ink-3);border-color:var(--rule);cursor:default;}
+#cc .cx-design-device:focus-visible{outline:1px solid var(--rubric);outline-offset:2px;}
+#cc .cx-design-devices .detent{white-space:nowrap;}
+/* More sizes: each kind of device under its name. */
+#cc .menu[data-slot="pane.design@1"] [data-menu-group]{
+  display:block;padding:8px 12px 4px 12px;font-family:var(--font-apparatus);font-size:9px;font-weight:650;
+  letter-spacing:.14em;text-transform:uppercase;font-style:normal;color:var(--ink-3);border-top:1px solid var(--rule);
+}
+#cc .menu[data-slot="pane.design@1"] [data-menu-group]:first-child{border-top:0;}
+
+/* Live: the running app on the surface. The page is a native view laid over `.cx-live-view`;
+   nothing is drawn over it, so the outline is drawn around it, never on it. */
+#cc .cx-live{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;}
+#cc .cx-live-surface{flex:1;min-height:0;min-width:0;display:flex;flex-direction:column;background:var(--ground);}
+#cc .cx-live>.inline-error{margin:8px 16px 0 14px;}
+#cc .cx-live-room{flex:1;min-height:0;min-width:0;position:relative;display:flex;align-items:center;justify-content:center;}
+#cc .cx-live-frame{position:relative;flex:none;box-sizing:content-box;}
+#cc .cx-live-frame.device{outline:1px solid var(--rule-2);outline-offset:6px;}
+#cc .cx-live-view{position:absolute;inset:0;}
+/* Fit: the frame's right edge, dragged to try the page at another width. */
+#cc .cx-live-edge{position:absolute;top:0;bottom:0;right:-7px;width:7px;cursor:ew-resize;border-left:1px solid var(--rule-2);}
+#cc .cx-live-edge:hover{border-left-color:var(--rubric);}
+#cc .cx-live-caption{position:absolute;left:14px;bottom:4px;line-height:1.4;}
+/* All sizes: three rooms side by side, each page scaled to its own. */
+#cc .cx-live-all{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));}
+#cc .cx-live-all>.cx-live-room+.cx-live-room{border-left:1px solid var(--rule);}
+#cc .cx-live-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;}
+#cc .cx-live-empty>.empty-line{flex:none;}
+#cc .cx-live-progress{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding:14px 16px 0 14px;}
+#cc .cx-live-lines{
+  flex:1;min-height:0;margin:0;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;
+  font-family:var(--font-mono);font-size:11.5px;line-height:1.5;color:var(--ink-2);
+}
+#cc .cx-live-failed{margin:16px 16px 0 14px;max-height:calc(100% - 32px);display:flex;flex-direction:column;}
+#cc .cx-live-failed .cx-live-lines{max-height:280px;margin-top:8px;}
+#cc .cx-design-rail[data-rail="live-comments"] .cx-design-file{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);overflow-wrap:anywhere;}
+
+/* Live comments: a picture of what a comment that lost its place was on. */
+#cc .cx-live-crop{display:block;max-width:100%;max-height:140px;margin-top:6px;border:1px solid var(--rule);object-fit:contain;background:var(--ground);}
+#cc .cx-design-rail[data-rail="live-comments"] .cx-design-set>.ap{display:block;margin-bottom:8px;overflow-wrap:anywhere;}
+
+/* Live hand edits: the controls under the part selected, one row each, a label then its steps. */
+#cc .cx-design-rail[data-rail="live-edit"] .cx-design-file{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-2);overflow-wrap:anywhere;}
+#cc .cx-live-controls{display:flex;flex-direction:column;gap:8px;}
+#cc .cx-live-row{display:flex;flex-direction:column;gap:4px;}
+#cc .cx-live-row .seg-set{flex-wrap:wrap;}
+#cc .cx-live-row .cx-design-swatches{margin-top:0;}
+#cc .cx-live-proposal p{margin:0;}
+#cc .cx-live-status{display:block;margin:0 12px 12px 0;line-height:1.5;}
+#cc .cx-design-rail[data-rail="live-edit"] input.cx-design-write{width:calc(100% - 12px);margin-top:4px;}
+
+/* The mesh (mesh.tsx): From the mesh, Share, who else is here. Tokens only. */
+#cc .cx-mesh-item{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;text-align:left;font:inherit;color:var(--ink);background:transparent;border:0;cursor:pointer;}
+#cc .cx-mesh-item:disabled{cursor:default;color:var(--ink-3);}
+#cc .cx-mesh-item:hover:not(:disabled) .lbl{color:var(--rubric);}
+#cc .cx-share{position:relative;flex:none;}
+#cc .cx-share-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:300px;max-width:calc(100vw - 32px);padding:12px;background:var(--ground);border:1px solid var(--rule-2);display:flex;flex-direction:column;gap:8px;}
+#cc .cx-share-switch{display:flex;align-items:center;gap:10px;padding:0;background:transparent;border:0;font:inherit;color:var(--ink);cursor:pointer;text-align:left;}
+#cc .cx-share-switch:disabled{cursor:default;color:var(--ink-3);}
+#cc .cx-share-knob{flex:none;width:26px;height:14px;border:1px solid var(--rule-2);position:relative;}
+#cc .cx-share-knob::after{content:"";position:absolute;top:2px;left:2px;width:8px;height:8px;background:var(--ink-3);}
+#cc .cx-share-switch[aria-checked="true"] .cx-share-knob{border-color:var(--rubric);}
+#cc .cx-share-switch[aria-checked="true"] .cx-share-knob::after{left:14px;background:var(--rubric);}
+#cc .cx-share-invite{display:flex;flex-direction:column;gap:6px;padding-top:8px;border-top:1px solid var(--rule);}
+#cc .cx-share-link{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+#cc .cx-share-link .cx-mono{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:11px;}
+#cc .cx-share-link .hint{flex-basis:100%;margin:0;}
+#cc .cx-share-who{display:flex;flex-direction:column;gap:4px;padding-top:8px;border-top:1px solid var(--rule);}
+#cc .cx-share-row{display:flex;align-items:center;gap:8px;}
+#cc .cx-share-row .grow{flex:1;}
+#cc .cx-share-menu .inline-error{margin:0;}
+#cc .cx-presence{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;}
+#cc .cx-badge{padding:0 6px;border:1px solid var(--rule-2);color:var(--ink-2);}
+#cc .cx-badge[data-path="relay"]{border-color:var(--rubric);color:var(--rubric);}

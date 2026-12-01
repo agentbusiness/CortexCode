@@ -1,0 +1,51 @@
+{
+  "name": "features-icon-cards",
+  "type": "registry:block",
+  "title": "Feature cards with icons",
+  "description": "Four feature cards, each with a line icon, name and one sentence; a classic feature overview.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "features",
+    "tags": [
+      "features",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "saas",
+      "health"
+    ],
+    "keywords": [
+      "features",
+      "icons",
+      "cards",
+      "benefits",
+      "grid",
+      "overview"
+    ],
+    "mood": [
+      "clear",
+      "trustworthy"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

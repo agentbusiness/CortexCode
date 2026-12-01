@@ -1,0 +1,51 @@
+{
+  "name": "faq-list",
+  "type": "registry:block",
+  "title": "FAQ list",
+  "description": "Questions that open to answers, with a heading and help note beside them; uses native disclosure.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "faq",
+    "tags": [
+      "faq",
+      "content",
+      "medium-density",
+      "light",
+      "dark",
+      "travel",
+      "outdoor"
+    ],
+    "keywords": [
+      "faq",
+      "questions",
+      "answers",
+      "accordion",
+      "help",
+      "support"
+    ],
+    "mood": [
+      "helpful",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

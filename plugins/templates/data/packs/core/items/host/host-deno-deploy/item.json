@@ -1,0 +1,29 @@
+{
+  "name": "host-deno-deploy",
+  "type": "registry:item",
+  "title": "Deno Deploy",
+  "description": "Not offered for new projects.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "avoid",
+      "functions"
+    ],
+    "keywords": [
+      "deno"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "functions"
+    ],
+    "verified": "",
+    "avoid": "Reported to be shutting down."
+  }
+}

@@ -19,17 +19,35 @@
 //!     -[:IN]->(:StyleSet)   -[:HAS_FILE]->(:Artifact {key: path, path, kind: "part", bytes,
 //!     mime, created_ms})-[:ON]->(:Machine)
 //! stream `design.edits`      every write, edit, restore, option choice, approval and removal
+//!
+//! The running app (Live): comments on its pages and hand edits written back to its source
+//! (`docs/GRAPH-MODEL.md`, "Live comments and hand edits"):
+//! (:DesignComment {key: id, kind: "page", project_id, preview_id, page_key, route, device,
+//!     landscape, selector, text_hash, tag, source, tier, box_x, box_y, box_w, box_h, area_x,
+//!     area_y, area_w, area_h, text, crop_path, steps, created_ms, state*})-[:ON]->(:Page)
+//!     -[:HAS_FILE]->(:Artifact {key: path, path, kind: "live-comment", bytes, mime, created_ms})
+//!     -[:ON]->(:Machine)
+//! (:Page {key: preview_id#route, project_id, preview_id, route})-[:OF]->(:Preview)
+//! stream `design.live.edits` every hand edit kept, undone, redone or handed to the model
 //! ```
 //!
 //! `origin` says who put a token or a part there: `code` (read from the project's files, read
 //! again on refresh), `capture` (a structure a captured page repeats) or `import` (a design or
 //! token file). `sources` are the files the code read looked at, `read_ms` when.
 //!
+//! A page comment's `source` is `<file>:<line>:<col>` and `tier` how it was known (`stamped`,
+//! `runtime`); `box_*` the element's box and `area_*` a box the person drew; `steps` what the
+//! person did to open the state commented on. Its crop is a file under
+//! `<home>/designs/live/<project>/`, removed with the project.
+//!
 //! A thing that is gone is retired, never deleted; reads skip retired nodes.
 
 use crate::files::StoredFile;
 use crate::graph::{self, Graph, edge, gref, node};
-use cc_protocol::contracts::design::{DesignComment, DesignNote, EDITS_STREAM, EditRecord, Mockup, MockupVersion, Part, PartBox, Screen, Token, comment_states, note_tones, status};
+use cc_protocol::contracts::design::{
+    DesignComment, DesignNote, EDITS_STREAM, EditRecord, LIVE_EDITS_STREAM, LiveComment, LiveEditRecord, LiveSource, Mockup, MockupVersion, Part, PartBox, Screen, Token,
+    comment_states, note_tones, status,
+};
 use cc_protocol::contracts::memory::GraphRef;
 use cc_protocol::{RpcError, to_value};
 use serde_json::{Map, Value, json};
@@ -43,7 +61,10 @@ pub const NOTE: &str = "DesignNote";
 pub const STYLE_SET: &str = "StyleSet";
 pub const TOKEN: &str = "Token";
 pub const PART: &str = "Part";
+pub const PAGE: &str = "Page";
 const ARTIFACT: &str = "Artifact";
+/// A [`COMMENT`] on a running page carries `kind` = this; a mockup's carries no `kind`.
+pub const PAGE_COMMENT: &str = "page";
 
 /// Who put a token or a part into a project's styles.
 pub mod origins {
@@ -180,6 +201,48 @@ fn comment_of(props: &Map<String, Value>) -> DesignComment {
         text: graph::text(props, "text"),
         state: graph::opt_text(props, "state").unwrap_or_else(|| comment_states::OPEN.to_owned()),
         version: graph::number(props, "version") as u32,
+        created_ms: graph::number(props, "created_ms"),
+    }
+}
+
+/// A running page's key: its preview and its route.
+pub fn page_key(preview_id: &str, route: &str) -> String {
+    format!("{preview_id}#{route}")
+}
+
+/// `file:line:col` (the file may hold colons; the last two fields are the numbers).
+fn source_of(text: &str, tier: Option<String>) -> Option<LiveSource> {
+    let mut parts = text.rsplitn(3, ':');
+    let col = parts.next()?.parse().ok()?;
+    let line = parts.next()?.parse().ok()?;
+    let file = parts.next().filter(|file| !file.is_empty())?;
+    Some(LiveSource { file: file.to_owned(), line, col, tier: tier.unwrap_or_default() })
+}
+
+fn live_comment_of(props: &Map<String, Value>) -> LiveComment {
+    let area = props.get("area_w").is_some_and(|value| !value.is_null()).then(|| PartBox {
+        x: graph::float(props, "area_x"),
+        y: graph::float(props, "area_y"),
+        w: graph::float(props, "area_w"),
+        h: graph::float(props, "area_h"),
+    });
+    LiveComment {
+        id: graph::text(props, "key"),
+        project_id: graph::text(props, "project_id"),
+        preview_id: graph::text(props, "preview_id"),
+        route: graph::text(props, "route"),
+        device: graph::opt_text(props, "device"),
+        landscape: props.get("landscape").and_then(Value::as_bool).unwrap_or(false),
+        selector: graph::text(props, "selector"),
+        text_hash: graph::text(props, "text_hash"),
+        tag: graph::text(props, "tag"),
+        source: graph::opt_text(props, "source").and_then(|text| source_of(&text, graph::opt_text(props, "tier"))),
+        part_box: PartBox { x: graph::float(props, "box_x"), y: graph::float(props, "box_y"), w: graph::float(props, "box_w"), h: graph::float(props, "box_h") },
+        area,
+        text: graph::text(props, "text"),
+        state: graph::opt_text(props, "state").unwrap_or_else(|| comment_states::OPEN.to_owned()),
+        crop_path: graph::opt_text(props, "crop_path"),
+        steps: graph::texts(props, "steps"),
         created_ms: graph::number(props, "created_ms"),
     }
 }
@@ -376,7 +439,8 @@ impl Store {
     }
 
     pub async fn comment(&self, comment_id: &str) -> Result<DesignComment, RpcError> {
-        let rows = self.graph.query(&format!("MATCH (c:{COMMENT}) WHERE c.key = $id AND c.ended_ms IS NULL RETURN c, c.state"), json!({ "id": comment_id })).await?;
+        // A comment on a running page is not a mockup's (`live_comment`).
+        let rows = self.graph.query(&format!("MATCH (c:{COMMENT}) WHERE c.key = $id AND c.ended_ms IS NULL AND c.kind IS NULL RETURN c, c.state"), json!({ "id": comment_id })).await?;
         let row = rows.first().ok_or_else(|| RpcError::not_found(format!("no comment `{comment_id}`. List them with `cx design comments <mockup>`.")))?;
         Ok(comment_of(&graph::row_props(row, &["state"])))
     }
@@ -604,6 +668,116 @@ impl Store {
     /// Retire the `Artifact` nodes of parts' markup files that were removed.
     pub async fn retire_part_files(&self, paths: &[String]) -> Result<(), RpcError> {
         self.graph.retire(paths.iter().map(|path| gref(ARTIFACT, path)).collect(), "its part has no markup any more").await
+    }
+
+    // ---- comments on a running page ----
+
+    /// A project's live comments, oldest first.
+    pub async fn live_comments(&self, project_id: &str) -> Result<Vec<LiveComment>, RpcError> {
+        let rows = self
+            .graph
+            .query(&format!("MATCH (c:{COMMENT}) WHERE c.project_id = $project AND c.kind = $kind AND c.ended_ms IS NULL RETURN c, c.state"), json!({ "project": project_id, "kind": PAGE_COMMENT }))
+            .await?;
+        let mut comments: Vec<LiveComment> = rows.iter().map(|row| live_comment_of(&graph::row_props(row, &["state"]))).filter(|comment| !comment.id.is_empty()).collect();
+        comments.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then_with(|| a.id.cmp(&b.id)));
+        Ok(comments)
+    }
+
+    pub async fn live_comment(&self, comment_id: &str) -> Result<LiveComment, RpcError> {
+        let rows = self
+            .graph
+            .query(&format!("MATCH (c:{COMMENT}) WHERE c.key = $id AND c.kind = $kind AND c.ended_ms IS NULL RETURN c, c.state"), json!({ "id": comment_id, "kind": PAGE_COMMENT }))
+            .await?;
+        let row = rows.first().ok_or_else(|| RpcError::not_found(format!("no comment `{comment_id}` on the running app. List them with `design.live.comment.list`.")))?;
+        Ok(live_comment_of(&graph::row_props(row, &["state"])))
+    }
+
+    /// Write live comments with their page (made when it is new) and the file of their crop.
+    pub async fn put_live_comments(&self, comments: &[LiveComment]) -> Result<(), RpcError> {
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+        let cropped = comments.iter().any(|comment| comment.crop_path.as_deref().is_some_and(|path| !path.is_empty()));
+        let machine = if cropped { Some(self.graph.machine().await?) } else { None };
+        let mut pages = std::collections::HashSet::new();
+        for comment in comments {
+            let page_key = page_key(&comment.preview_id, &comment.route);
+            let page = gref(PAGE, &page_key);
+            if pages.insert(page_key.clone()) {
+                nodes.push(node(PAGE, &page_key, json!({ "project_id": comment.project_id, "preview_id": comment.preview_id, "route": comment.route }), json!({})));
+                edges.push(edge(page.clone(), "OF", gref("Preview", &comment.preview_id)));
+            }
+            let this = gref(COMMENT, &comment.id);
+            let source = comment.source.as_ref().filter(|source| !source.file.is_empty());
+            let area = comment.area.unwrap_or_default();
+            // A list holds scalars of one type; an empty one is left out.
+            let steps = if comment.steps.is_empty() { Value::Null } else { json!(comment.steps) };
+            let props = json!({
+                "kind": PAGE_COMMENT,
+                "project_id": comment.project_id,
+                "preview_id": comment.preview_id,
+                "page_key": page_key,
+                "route": comment.route,
+                "device": graph::or_null(&comment.device),
+                "landscape": comment.landscape,
+                "selector": comment.selector,
+                "text_hash": comment.text_hash,
+                "tag": comment.tag,
+                "source": source.map(|source| json!(format!("{}:{}:{}", source.file, source.line, source.col))).unwrap_or(Value::Null),
+                "tier": source.map(|source| json!(source.tier)).unwrap_or(Value::Null),
+                "box_x": comment.part_box.x,
+                "box_y": comment.part_box.y,
+                "box_w": comment.part_box.w,
+                "box_h": comment.part_box.h,
+                "area_x": comment.area.map(|_| json!(area.x)).unwrap_or(Value::Null),
+                "area_y": comment.area.map(|_| json!(area.y)).unwrap_or(Value::Null),
+                "area_w": comment.area.map(|_| json!(area.w)).unwrap_or(Value::Null),
+                "area_h": comment.area.map(|_| json!(area.h)).unwrap_or(Value::Null),
+                "text": comment.text,
+                "crop_path": graph::or_null(&comment.crop_path),
+                "steps": steps,
+                "created_ms": comment.created_ms,
+            });
+            nodes.push(node(COMMENT, &comment.id, props, json!({ "state": comment.state })));
+            edges.push(edge(this.clone(), "ON", page));
+            if let (Some(path), Some(machine)) = (comment.crop_path.as_deref().filter(|path| !path.is_empty()), machine.as_ref()) {
+                let bytes = std::fs::metadata(path).map(|meta| meta.len()).unwrap_or(0);
+                nodes.push(node(ARTIFACT, path, json!({ "path": path, "kind": "live-comment", "bytes": bytes, "mime": "image/jpeg", "created_ms": comment.created_ms }), json!({})));
+                edges.push(edge(this.clone(), "HAS_FILE", gref(ARTIFACT, path)));
+                edges.push(edge(gref(ARTIFACT, path), "ON", machine.clone()));
+            }
+        }
+        self.graph.put(nodes, edges).await
+    }
+
+    /// Retire live comments, with the `Artifact` nodes of their crops.
+    pub async fn retire_live_comments(&self, comments: &[LiveComment], reason: &str) -> Result<(), RpcError> {
+        let mut refs = Vec::new();
+        for comment in comments {
+            refs.push(gref(COMMENT, &comment.id));
+            if let Some(path) = comment.crop_path.as_deref().filter(|path| !path.is_empty()) {
+                refs.push(gref(ARTIFACT, path));
+            }
+        }
+        for batch in refs.chunks(BATCH) {
+            self.graph.retire(batch.to_vec(), reason).await?;
+        }
+        Ok(())
+    }
+
+    /// Retire a project's pages of its running app (`(:Page)-[:OF]->(:Preview)`), once their
+    /// comments are retired.
+    pub async fn retire_pages(&self, project_id: &str, reason: &str) -> Result<(), RpcError> {
+        let rows = self.graph.query(&format!("MATCH (p:{PAGE}) WHERE p.project_id = $project AND p.ended_ms IS NULL RETURN p.key"), json!({ "project": project_id })).await?;
+        let refs: Vec<GraphRef> = rows.iter().filter_map(|row| row.first().and_then(Value::as_str)).map(|key| gref(PAGE, key)).collect();
+        for batch in refs.chunks(BATCH) {
+            self.graph.retire(batch.to_vec(), reason).await?;
+        }
+        Ok(())
+    }
+
+    /// One more record of the hand edits on running pages.
+    pub async fn append_live_edit(&self, record: &LiveEditRecord) -> Result<(), RpcError> {
+        self.graph.append(LIVE_EDITS_STREAM, vec![to_value(record)?]).await
     }
 
     /// The project is gone: its style set, tokens and parts are retired.

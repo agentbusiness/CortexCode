@@ -1,0 +1,31 @@
+{
+  "name": "host-aws-lightsail",
+  "type": "registry:item",
+  "title": "AWS Lightsail",
+  "description": "Small servers and containers, for people already on AWS.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "containers"
+    ],
+    "keywords": [
+      "aws",
+      "lightsail",
+      "vps"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "free": "A small monthly cost.",
+    "cli": "aws"
+  }
+}

@@ -16,10 +16,11 @@ React, ReactDOM and `@cortex/sdk` are peer dependencies the workbench provides.
 - **Props:** `{ active: boolean }` (whether this view is the right pane's open tab)
 - **Hosts:** no slots
 - **Workbench state read:** `overlay.open`, `agents.defaultMode`, `projectId`, `sessionId`
-- **Workbench state written:** `design.mockup`, `design.mode`, `design.compare`, `chat.stick` (after Make a mockup, and after a comment is sent)
+- **Workbench state written:** `design.mockup`, `design.mode`, `design.compare`, `chat.stick` (after Make a mockup, and after a comment is sent); Comment on a preview's page: `design.preview`, `design.surface` (`live`), `design.mode` (`comment`), `design.pick` (null), `pane.tab` (`design`)
 - **Own durable state (survives hot swaps):** none
-- **Frame methods called:** `browser.back`, `browser.close`, `browser.forward`, `browser.navigate`, `browser.open`, `browser.reload`, `browser.select`, `browser.tabs`, `browser.pick` (Comment: on, and off on a second press, Cancel or Escape), `design.capture.run` (Make a mockup, when the design view is installed), `frame.session.get`, `frame.session.create`, `chatflow-<flow>.state`, `chatflow-<flow>.turn`, `chatflow-<flow>.steer`, `agents.steer` (a comment on a part goes to the conversation)
-- **Topics followed:** `browser.tabs` (each tab's `picking` flag sets the Comment toggle), `browser.picked`
+- **Frame methods called:** `browser.back`, `browser.close`, `browser.forward`, `browser.navigate`, `browser.open`, `browser.reload`, `browser.select`, `browser.tabs`, `browser.pick` (Comment: on with `hold`, and off on a second press, Cancel or Escape), `preview.list` (Comment: is this page a preview's? then it is commented on in the Design view's Live surface), `design.capture.run` (Make a mockup, when the design view is installed), `frame.session.get`, `frame.session.create`, `chatflow-<flow>.state`, `chatflow-<flow>.turn`, `chatflow-<flow>.steer`, `agents.steer` (a comment on a part goes to the conversation)
+- **Topics followed:** `browser.tabs` (each tab's `picking` flag sets the Comment toggle; tabs with an `owner` stay out of the strip), `browser.picked` (with `source` when the page gives one)
+- **Shell bridge used:** `placeBrowserTabs` (through `useBrowserPlacement`, place `browser`, the shell's active tab)
 
 Styles use the theme's tokens and primitives only (`ui/verify/tokens.mjs` checks). Nothing is
 imported from the renderer or from another plugin: the package builds alone (`ui/verify/standalone.mjs`).

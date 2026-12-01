@@ -1,0 +1,15 @@
+{
+  "name": "@cortex/templates-packer",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Builds the templates plugin's full pack from the sources in sources.toml: clone at pinned commits, convert to the item format and the mockup rules, render previews in the app's browser, write summaries, NOTICE and the release archive.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "bin": { "cortex-templates-pack": "build.mjs" },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "smol-toml": "1.3.1"
+  }
+}

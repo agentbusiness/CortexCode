@@ -1,0 +1,123 @@
+# The devices the browser lays a page out as (`browser.emulate`, `browser.devices`): shipped data,
+# read live from <home>/live/plugins/browser/data/devices.toml, so a new device is a data change.
+#
+# One [[device]] per row, in the order the Design view lists them:
+#   key        - the name `browser.emulate` takes
+#   label      - what the person reads
+#   group      - phone | tablet | laptop | desktop (the bar's Phone, Tablet, Desktop and the menu's groups)
+#   width      - CSS pixels, held upright
+#   height     - CSS pixels, held upright
+#   dpr        - device pixels per CSS pixel
+#   touch      - a touch screen
+#   mobile     - the page is laid out as on a phone or tablet (meta viewport, scroll bars)
+#   user_agent - what the page is told it runs in
+#   bar        - the device the bar's button of its group stands for (one per phone, tablet, desktop)
+#   verified   - where these numbers and the user agent were checked; empty until someone has
+#
+# None of the rows below is checked yet: the sizes are from memory of common mid-range devices and
+# the user agents only look current. Check each against Playwright's device list and current usage
+# figures, then fill `verified`.
+
+[[device]]
+key = "phone-android-small"
+label = "Small Android phone"
+group = "phone"
+width = 360
+height = 800
+dpr = 3.0
+touch = true
+mobile = true
+user_agent = "Mozilla/5.0 (Linux; Android 14; SM-A156B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
+bar = false
+verified = ""
+
+[[device]]
+key = "iphone"
+label = "iPhone"
+group = "phone"
+width = 393
+height = 852
+dpr = 3.0
+touch = true
+mobile = true
+user_agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
+bar = true
+verified = ""
+
+[[device]]
+key = "phone-android-large"
+label = "Large Android phone"
+group = "phone"
+width = 412
+height = 915
+dpr = 2.625
+touch = true
+mobile = true
+user_agent = "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
+bar = false
+verified = ""
+
+[[device]]
+key = "ipad-11"
+label = "iPad 11-inch"
+group = "tablet"
+width = 820
+height = 1180
+dpr = 2.0
+touch = true
+mobile = true
+user_agent = "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"
+bar = true
+verified = ""
+
+[[device]]
+key = "laptop-small"
+label = "Small laptop"
+group = "laptop"
+width = 1366
+height = 768
+dpr = 1.0
+touch = false
+mobile = false
+user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+bar = false
+verified = ""
+
+[[device]]
+key = "laptop-windows"
+label = "Windows laptop"
+group = "laptop"
+width = 1536
+height = 864
+dpr = 1.25
+touch = false
+mobile = false
+user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+bar = false
+verified = ""
+
+[[device]]
+key = "macbook-air-13"
+label = "MacBook Air 13"
+group = "laptop"
+width = 1470
+height = 956
+dpr = 2.0
+touch = false
+mobile = false
+user_agent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+bar = false
+verified = ""
+
+[[device]]
+key = "desktop"
+label = "Desktop"
+group = "desktop"
+width = 1920
+height = 1080
+dpr = 1.0
+touch = false
+mobile = false
+user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+bar = true
+verified = ""

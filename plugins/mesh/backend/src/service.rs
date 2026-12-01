@@ -6,8 +6,8 @@ use crate::members::{Entry, Log};
 use crate::store::{self, Write};
 use crate::pairing::JoinerRecord;
 use cc_protocol::contracts::mesh::{
-    CallParams, CapacityParams, Card, Changed, ClaimParams, LendParams, AllowParams, Member, MembersResult, MeshStatus, NameParams, NodeParams, PairCode, PairJoinParams, Peer, PeersResult, PlaceParams, methods,
-    topics,
+    CallParams, CapacityParams, Card, Changed, ClaimParams, LendParams, AllowParams, FileSendParams, GuestKeyParams, GuestsResult, ImagePushParams, Member, MemberParams, MembersResult, MeshStatus,
+    NameParams, NodeParams, PairCode, PairJoinParams, Peer, PeersResult, PlaceParams, ShareListParams, SharesResult, methods, topics,
 };
 use cc_protocol::contracts::model::ModelInfo;
 use cc_protocol::contracts::now_ms;
@@ -48,6 +48,22 @@ pub const PROVIDES: &[&str] = &[
     methods::RESERVE,
     methods::SERVICES,
     methods::SERVICE_CALL,
+    methods::SHARE_SET,
+    methods::SHARE_REVOKE,
+    methods::SHARE_LIST,
+    methods::PREVIEW_LIST,
+    methods::PREVIEW_OPEN,
+    methods::PREVIEW_CLOSE,
+    methods::FOLLOW,
+    methods::UNFOLLOW,
+    methods::PRESENCE_SEND,
+    methods::GUEST_INVITE,
+    methods::GUEST_REVOKE,
+    methods::GUEST_LIST,
+    methods::SITE_PUBLISH,
+    methods::SITE_UNPUBLISH,
+    methods::IMAGE_PUSH,
+    methods::FILE_SEND,
 ];
 pub const SUBSCRIBES: &[&str] = &["model.", "plugin.state", "plugin.swapped", "session.changed", "project.", "memory.knowledge.changed"];
 
@@ -68,12 +84,30 @@ pub struct Config {
     /// The relays to use (`[config] relays`); none: the built-in relay
     /// ([`crate::net::BUILT_IN_RELAY`]). n0's public relays are never used.
     pub relays: Vec<String>,
+    /// The share gateway's key (`[config] gateway`, `crate::gateway`); empty: none set up.
+    pub gateway: String,
+    /// Its address as an invitation's ticket (`[config] gateway_addr`); empty: found by its key.
+    pub gateway_addr: String,
+    /// The forwarded apps' proxy port (`[config] preview_port`); none: `crate::forward::PROXY_PORT`.
+    pub preview_port: Option<u16>,
+    /// An invitation this computer joins with by itself (`[config] join`): a server node, where
+    /// nobody types into a window, is given it once by the person who installs it.
+    pub join: String,
+    /// Method prefixes the members that may work here may call on this computer as its own
+    /// window would (`[config] serve_members`, empty by default): a server node lists
+    /// `publish.` and `container.` so the person's laptop deploys there.
+    pub serve_members: Vec<String>,
 }
 
 impl Config {
     pub fn from_value(value: &Value) -> Config {
         Config {
             relays: value.get("relays").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default(),
+            gateway: value.get("gateway").and_then(Value::as_str).unwrap_or_default().trim().to_owned(),
+            gateway_addr: value.get("gateway_addr").and_then(Value::as_str).unwrap_or_default().trim().to_owned(),
+            preview_port: value.get("preview_port").and_then(Value::as_u64).and_then(|port| u16::try_from(port).ok()).filter(|port| *port > 0),
+            join: value.get("join").and_then(Value::as_str).unwrap_or_default().trim().to_owned(),
+            serve_members: value.get("serve_members").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(|prefix| prefix.trim().to_owned()).filter(|prefix| prefix.ends_with('.') && prefix.len() > 1).collect()).unwrap_or_default(),
         }
     }
 }
@@ -91,6 +125,8 @@ struct Pending {
 struct EventSub {
     node: String,
     prefixes: Vec<String>,
+    /// A follower on another computer: it gets the events of what is shared with it.
+    follow: bool,
     tx: mpsc::UnboundedSender<(String, Value)>,
 }
 
@@ -129,8 +165,16 @@ pub struct Mesh {
     pub local: Mutex<HashMap<String, crate::local::LocalPeer>>,
     /// The services this computer's plugins share, the person's switches, members' declarations.
     pub services: crate::services::Services,
+    /// What the person shares with members and guests ([`crate::shares`]).
+    pub shares: crate::shares::Shares,
+    /// Members' running apps open here ([`crate::forward`]).
+    pub forwards: crate::forward::Forwards,
+    /// The share gateway's connection and the sites on it ([`crate::gateway`]).
+    pub gateway: crate::gateway::Gateway,
     /// Members may use this computer's model (`mesh.lend`).
     lend: AtomicBool,
+    /// Tries of the configuration's invitation ([`Mesh::auto_join`]).
+    join_tries: std::sync::atomic::AtomicU32,
     /// A model here said its load changed, or the 15 s round came: the next card reads the load.
     load_changed: AtomicBool,
     /// The members switched off (`mesh.allow`); every other member may work on this computer.
@@ -195,7 +239,11 @@ impl Mesh {
             claims: crate::claims::Claims::default(),
             local: Mutex::new(HashMap::new()),
             services: crate::services::Services::default(),
+            shares: crate::shares::Shares::default(),
+            forwards: crate::forward::Forwards::default(),
+            gateway: crate::gateway::Gateway::default(),
             lend: AtomicBool::new(true),
+            join_tries: std::sync::atomic::AtomicU32::new(0),
             load_changed: AtomicBool::new(false),
             refused: Mutex::new(Vec::new()),
             store: OnceLock::new(),
@@ -232,7 +280,12 @@ impl Mesh {
             let machine = loaded.machine.clone();
             let persisted = loaded.entries.clone();
             mesh.apply_loaded(loaded);
-            tokio::spawn(store::run_writer(call, machine, persisted, rx));
+            tokio::spawn(store::run_writer(call.clone(), machine, persisted, rx));
+            // What the person shares (members, guests, sites) is read once the store answers.
+            match store::load_sharing(&call).await {
+                Ok(sharing) => mesh.sharing_loaded(sharing),
+                Err(error) => tracing::warn!(error = %error.message, "the shares could not be read; nothing is shared until the mesh starts again"),
+            }
             mesh.sync_machine().await;
             mesh.dial_all().await;
         });
@@ -584,7 +637,7 @@ impl Mesh {
         self.notify("peers");
     }
 
-    pub fn disconnected(&self, node: &str, connection: &Connection) {
+    pub fn disconnected(self: &Arc<Self>, node: &str, connection: &Connection) {
         let mut conns = lock(&self.conns);
         if conns.get(node).is_some_and(|current| current.stable_id() == connection.stable_id()) {
             conns.remove(node);
@@ -592,6 +645,7 @@ impl Mesh {
             lock(&self.event_subs).retain(|sub| sub.node != node);
             lock(&self.sent_cards).remove(node);
             self.stop_listening(node);
+            self.forwards_of_gone(node);
             self.member_gone(node);
             self.requester_gone(node);
             self.models_changed();
@@ -681,21 +735,33 @@ impl Mesh {
         card
     }
 
-    pub fn subscribe_events(&self, node: &str, prefixes: Vec<String>, tx: mpsc::UnboundedSender<(String, Value)>) {
-        lock(&self.event_subs).push(EventSub { node: node.to_owned(), prefixes, tx });
+    /// A member hears events of these prefixes; `follow`: a member on another computer that
+    /// follows shared services and presence ([`crate::shares`]).
+    pub fn subscribe_events(&self, node: &str, prefixes: Vec<String>, follow: bool, tx: mpsc::UnboundedSender<(String, Value)>) {
+        lock(&self.event_subs).push(EventSub { node: node.to_owned(), prefixes, follow, tx });
     }
 
     /// An event of this frame: to every member subscribed to its prefix. A shared service's event
     /// (anything but the model's) goes only to the member its `node` or `owner.node` names: the
-    /// app that asked for the run, or that owns the schedule.
+    /// app that asked for the run, or that owns the schedule; a follower on another computer gets
+    /// the shared services' events that name no other app and whose scope it may see
+    /// ([`Mesh::event_visible`]).
     pub fn event(&self, topic: &str, data: &Value) {
+        // An event heard from a followed member ([`Mesh::follow`]) is not this computer's to send on.
+        if data.get("via").is_some() {
+            return;
+        }
         let model = crate::net::lendable(topic);
-        let to = data.get("node").or_else(|| data.get("owner").and_then(|owner| owner.get("node"))).and_then(Value::as_str);
-        let mut subs = lock(&self.event_subs);
-        subs.retain(|sub| !sub.tx.is_closed());
-        for sub in subs.iter() {
-            if crate::net::event_matches(&sub.prefixes, topic) && (model || to == Some(sub.node.as_str())) {
-                let _ = sub.tx.send((topic.to_owned(), data.clone()));
+        // Presence names its sender in `node`, not an addressee ([`Mesh::event_visible`]).
+        let to = if topic == topics::PRESENCE { None } else { data.get("node").or_else(|| data.get("owner").and_then(|owner| owner.get("node"))).and_then(Value::as_str) };
+        let subs: Vec<(String, bool, mpsc::UnboundedSender<(String, Value)>)> = {
+            let mut subs = lock(&self.event_subs);
+            subs.retain(|sub| !sub.tx.is_closed());
+            subs.iter().filter(|sub| crate::net::event_matches(&sub.prefixes, topic)).map(|sub| (sub.node.clone(), sub.follow, sub.tx.clone())).collect()
+        };
+        for (node, follow, tx) in subs {
+            if model || to == Some(node.as_str()) || (follow && self.event_visible(&node, topic, data)) {
+                let _ = tx.send((topic.to_owned(), data.clone()));
             }
         }
     }
@@ -808,12 +874,36 @@ impl Mesh {
             placed: self.placed(),
             lend: self.lends(),
             allowed: { let refused = lock(&self.refused); members.keys().filter(|node| !refused.contains(*node)).cloned().collect() },
+            gateway: !lock(&self.config).gateway.is_empty(),
         }
     }
 
     /// Members may use this computer's model (setting `mesh.lend`).
     pub fn lends(&self) -> bool {
         self.lend.load(Ordering::SeqCst)
+    }
+
+    /// Whether a member may call `method` here as this computer's own window would: the method is
+    /// under a prefix the configuration serves to members (`serve_members`), the member is in
+    /// the network's log and may work here.
+    pub fn serves_member(&self, node: &str, method: &str) -> bool {
+        let served = lock(&self.config).serve_members.iter().any(|prefix| method.starts_with(prefix.as_str()));
+        served && self.in_log(node) && self.may_work(node)
+    }
+
+    /// Join the network named by the configuration's invitation, once, while this computer is
+    /// on none (three tries; an invitation lasts an hour).
+    pub async fn auto_join(self: &Arc<Self>) {
+        let code = lock(&self.config).join.clone();
+        if code.is_empty() || !self.loaded() || self.network().is_some() || self.join_tries.load(Ordering::SeqCst) >= 3 {
+            return;
+        }
+        self.join_tries.fetch_add(1, Ordering::SeqCst);
+        let name = self.name();
+        match self.join(&code, &name).await {
+            Ok(()) => tracing::info!("joined the network named in the configuration"),
+            Err(error) => tracing::warn!(%error, "could not join the network named in the configuration; make a new invitation and set `join` again"),
+        }
     }
 
     fn peers(&self) -> PeersResult {
@@ -1028,6 +1118,71 @@ impl Mesh {
                 let mut params: NodeParams = parse_params(params)?;
                 params.node = self.resolve_node(&params.node).ok_or_else(|| RpcError::not_found("no such member"))?;
                 to_value(&self.link(&params.node).await?)
+            }
+            methods::SHARE_SET => {
+                self.wait_loaded().await?;
+                to_value(&self.share_set(parse_params(params)?)?)
+            }
+            methods::SHARE_REVOKE => {
+                self.wait_loaded().await?;
+                self.share_revoke(parse_params(params)?)?;
+                Ok(json!({}))
+            }
+            methods::SHARE_LIST => {
+                let params: ShareListParams = parse_params(if params.is_null() { json!({}) } else { params })?;
+                to_value(&SharesResult { shares: self.share_list(params.scope.trim()) })
+            }
+            methods::PREVIEW_LIST => {
+                let params: MemberParams = parse_params(if params.is_null() { json!({}) } else { params })?;
+                to_value(&self.preview_list(&params.member).await?)
+            }
+            methods::PREVIEW_OPEN => to_value(&self.preview_open(parse_params(params)?).await?),
+            methods::PREVIEW_CLOSE => {
+                self.preview_close(parse_params(params)?).await?;
+                Ok(json!({}))
+            }
+            methods::FOLLOW => {
+                self.follow(parse_params(params)?)?;
+                Ok(json!({}))
+            }
+            methods::UNFOLLOW => {
+                self.unfollow(parse_params(params)?);
+                Ok(json!({}))
+            }
+            methods::PRESENCE_SEND => {
+                self.presence_send(parse_params(params)?).await?;
+                Ok(json!({}))
+            }
+            methods::GUEST_INVITE => {
+                self.wait_loaded().await?;
+                to_value(&self.guest_invite(parse_params(params)?).await?)
+            }
+            methods::GUEST_REVOKE => {
+                let params: GuestKeyParams = parse_params(params)?;
+                self.guest_revoke(params.key.trim()).await?;
+                Ok(json!({}))
+            }
+            methods::GUEST_LIST => {
+                let params: ShareListParams = parse_params(if params.is_null() { json!({}) } else { params })?;
+                to_value(&GuestsResult { guests: self.guest_list(params.scope.trim()) })
+            }
+            methods::SITE_PUBLISH => {
+                self.wait_loaded().await?;
+                to_value(&self.site_publish(parse_params(params)?).await?)
+            }
+            methods::SITE_UNPUBLISH => {
+                self.site_unpublish(parse_params(params)?).await?;
+                Ok(json!({}))
+            }
+            methods::IMAGE_PUSH => {
+                let params: ImagePushParams = parse_params(params)?;
+                let node = self.resolve_node(&params.member).ok_or_else(|| RpcError::not_found("no such member"))?;
+                to_value(&self.image_push(&node, &params.image_ref).await?)
+            }
+            methods::FILE_SEND => {
+                let params: FileSendParams = parse_params(params)?;
+                let node = self.resolve_node(&params.member).ok_or_else(|| RpcError::not_found("no such member"))?;
+                to_value(&self.file_send(&node, &params.path).await?)
             }
             other => Err(RpcError::unknown_method(other)),
         }

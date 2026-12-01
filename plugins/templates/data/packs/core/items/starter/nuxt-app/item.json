@@ -1,0 +1,34 @@
+{
+  "name": "nuxt-app",
+  "type": "registry:item",
+  "title": "Web app (Vue)",
+  "description": "A web app with pages, components and server routes in one Nuxt project, written in Vue.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-nuxt-app" },
+    { "name": "title", "type": "text", "label": "App name", "default": "My app" }
+  ],
+  "steps": [
+    { "title": "Create the Nuxt project", "run": "npm create nuxt@3.29.3 -- . --template minimal --packageManager npm --no-gitInit --no-modules --force" }
+  ],
+  "categories": ["web-app"],
+  "meta": {
+    "kind": "starter",
+    "framework": "nuxt",
+    "tags": ["web-app", "full-stack", "vue", "server"],
+    "keywords": ["vue app", "nuxt", "web app", "full stack app", "vue website", "server rendered app"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by the framework's own creator (create-nuxt, MIT).",
+    "preview": "",
+    "hosts": ["static", "functions", "containers", "workers"],
+    "pins": ["create-nuxt@3.29.3"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "preview": "npm run preview" },
+    "verified": "",
+    "backend": "optional"
+  }
+}

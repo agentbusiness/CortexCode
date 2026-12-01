@@ -1,0 +1,90 @@
+.sign-in-card {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-8) var(--space-5);
+  background: var(--background);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+.sign-in-card__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 26em;
+  padding: var(--space-7) var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.sign-in-card__mark {
+  width: var(--space-6);
+  height: var(--space-6);
+  border-radius: var(--radius-md);
+  background: var(--accent);
+}
+.sign-in-card__title {
+  margin: var(--space-4) 0 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-heading);
+  letter-spacing: var(--tracking-heading);
+}
+.sign-in-card__lead {
+  margin: 0 0 var(--space-4);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.sign-in-card__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.sign-in-card__label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-heading);
+}
+.sign-in-card__input {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+}
+.sign-in-card__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.sign-in-card__button {
+  margin-top: var(--space-4);
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: var(--text-base);
+  font-weight: var(--weight-heading);
+  cursor: pointer;
+}
+.sign-in-card__link {
+  color: var(--accent);
+  font-size: var(--text-sm);
+  text-decoration: none;
+}
+.sign-in-card__foot {
+  margin: var(--space-4) 0 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+@media (max-width: 720px) {
+  .sign-in-card__form { padding: var(--space-6) var(--space-4); box-shadow: none; }
+}

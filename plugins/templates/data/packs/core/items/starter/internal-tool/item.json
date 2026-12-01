@@ -1,0 +1,49 @@
+{
+  "name": "internal-tool",
+  "type": "registry:item",
+  "title": "Internal tool",
+  "description": "Forms and tables over a SQLite database for a team's own use: React, shadcn, a small Hono API.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/components.json", "type": "registry:file", "role": "overlay", "target": "components.json" },
+    { "path": "overlay/vite.config.ts", "type": "registry:file", "role": "overlay", "target": "vite.config.ts" },
+    { "path": "overlay/tsconfig.json", "type": "registry:file", "role": "overlay", "target": "tsconfig.json" },
+    { "path": "overlay/tsconfig.app.json", "type": "registry:file", "role": "overlay", "target": "tsconfig.app.json" },
+    { "path": "overlay/src/index.css", "type": "registry:file", "role": "overlay", "target": "src/index.css" },
+    { "path": "overlay/src/lib/utils.ts", "type": "registry:file", "role": "overlay", "target": "src/lib/utils.ts" },
+    { "path": "overlay/src/lib/api.ts", "type": "registry:file", "role": "overlay", "target": "src/lib/api.ts" },
+    { "path": "overlay/server/index.ts", "type": "registry:file", "role": "overlay", "target": "server/index.ts" },
+    { "path": "overlay/server/db.ts", "type": "registry:file", "role": "overlay", "target": "server/db.ts" },
+    { "path": "overlay/gitignore", "type": "registry:file", "role": "overlay", "target": ".gitignore" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-internal-tool" },
+    { "name": "title", "type": "text", "label": "Tool name", "default": "My tool" }
+  ],
+  "steps": [
+    { "title": "Create the Vite React project", "run": "npm create vite@7.1.3 -- . --template react-ts --no-interactive" },
+    { "title": "Install its packages", "run": "npm install" },
+    { "title": "Add Tailwind and the shadcn helpers", "run": "npm install tailwindcss@4.1.13 @tailwindcss/vite@4.1.13 class-variance-authority@0.7.1 clsx@2.1.1 tailwind-merge@3.3.1 lucide-react@0.544.0" },
+    { "title": "Add the API server and SQLite", "run": "npm install hono@4.9.9 @hono/node-server@1.19.5 @hono/zod-validator@0.7.3 zod@4.1.11 better-sqlite3@12.4.1 tsx@4.20.6" },
+    { "title": "Add the build helpers", "run": "npm install -D tw-animate-css@1.4.0 @types/node@24.5.2 @types/better-sqlite3@7.6.13 concurrently@9.2.1" },
+    { "title": "Run the page and the API together", "run": "npm pkg set scripts.web=vite scripts.api=\"tsx watch server/index.ts\" scripts.dev=\"concurrently -k -n web,api npm:web npm:api\" scripts.start=\"tsx server/index.ts\"" }
+  ],
+  "categories": ["web-app", "internal-tool"],
+  "meta": {
+    "kind": "starter",
+    "framework": "vite-react",
+    "tags": ["internal-tool", "crud", "forms", "tables", "database", "dense"],
+    "keywords": ["internal tool", "admin tool", "inventory", "crm", "booking list", "team database", "forms and tables"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay holds the server and setup; the front is made by Vite's creator (create-vite, MIT), with shadcn/ui's setup (MIT), Hono (MIT) and better-sqlite3 (MIT).",
+    "preview": "",
+    "hosts": ["containers"],
+    "pins": ["create-vite@7.1.3", "tailwindcss@4.1.13", "@tailwindcss/vite@4.1.13", "class-variance-authority@0.7.1", "clsx@2.1.1", "tailwind-merge@3.3.1", "lucide-react@0.544.0", "hono@4.9.9", "@hono/node-server@1.19.5", "@hono/zod-validator@0.7.3", "zod@4.1.11", "better-sqlite3@12.4.1", "tsx@4.20.6", "tw-animate-css@1.4.0", "@types/node@24.5.2", "@types/better-sqlite3@7.6.13", "concurrently@9.2.1", "shadcn@3.3.1"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "test": "npm run lint", "preview": "npm run start" },
+    "verified": "",
+    "backend": "none"
+  }
+}

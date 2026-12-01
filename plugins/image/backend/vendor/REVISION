@@ -1,0 +1,5 @@
+stable-diffusion.cpp source vendored from leejet/stable-diffusion.cpp
+commit 0915ceba368f3413fd964639d7a23843795b59a9 (0915ceb), tag master-1163-0915ceb, 2026-12-01 01:59:57 +0800
+ggml submodule leejet/ggml at e9e6fe2c4c460eb7e6293c512acd6df777b4a7ac
+Fetched with git (clone, then `git submodule update --init ggml`); the other submodules
+(examples/server/frontend, thirdparty/libwebp, thirdparty/libwebm, thirdparty/cutlass) are not vendored.

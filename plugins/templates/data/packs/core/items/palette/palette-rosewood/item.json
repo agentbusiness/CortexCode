@@ -1,0 +1,73 @@
+{
+  "name": "palette-rosewood",
+  "type": "registry:theme",
+  "title": "Rosewood",
+  "description": "Wine red and rose greys: elegant and warm, for fashion, beauty and hospitality.",
+  "cssVars": {
+    "light": {
+      "accent": "#b55269",
+      "accent-soft": "#fee8eb",
+      "accent-text": "#ffffff",
+      "background": "#fef8f9",
+      "border": "#e6ddde",
+      "danger": "#d4302e",
+      "muted": "#726567",
+      "shadow-color": "#201819",
+      "success": "#11813c",
+      "surface": "#fffefe",
+      "surface-2": "#f8f0f1",
+      "text": "#1c1314",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#e98095",
+      "accent-soft": "#412429",
+      "accent-text": "#130e0e",
+      "background": "#150d0e",
+      "border": "#3c3334",
+      "danger": "#e8605b",
+      "muted": "#989091",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1f1718",
+      "surface-2": "#2a2222",
+      "text": "#f2eded",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "fashion",
+      "beauty",
+      "wine"
+    ],
+    "keywords": [
+      "burgundy",
+      "wine",
+      "rose",
+      "fashion",
+      "luxury"
+    ],
+    "mood": [
+      "elegant",
+      "romantic"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-sunset",
+      "palette-coral-reef",
+      "palette-cherry"
+    ]
+  }
+}

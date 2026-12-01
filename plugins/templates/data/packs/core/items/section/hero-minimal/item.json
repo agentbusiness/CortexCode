@@ -1,0 +1,51 @@
+{
+  "name": "hero-minimal",
+  "type": "registry:block",
+  "title": "Minimal text hero",
+  "description": "Large text-only headline, short lead and one underlined link; for studios, portfolios and agencies.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "hero",
+    "tags": [
+      "hero",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "studio",
+      "editorial"
+    ],
+    "keywords": [
+      "hero",
+      "minimal",
+      "text only",
+      "typographic",
+      "portfolio",
+      "agency"
+    ],
+    "mood": [
+      "calm",
+      "refined"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

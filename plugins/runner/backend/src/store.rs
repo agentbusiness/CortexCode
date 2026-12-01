@@ -3,7 +3,7 @@
 //! ```text
 //! (:RunnerRepo {key: repo id, url, main, mirror})-[:ON]->(:Machine)
 //! (:RunnerJob {key: job id, attempt, repo, url, main, branch, base, root, mirror, project_id,
-//!     session_id, title, goal, approach, offset, protected, standard_change, approve, trailers,
+//!     session_id, title, goal, approach, offset, protected, standard_change, approve, trailers, asked,
 //!     started_ms, squashed, landed, stop_reason})-[:ON]->(:Machine)   -[:OF]->(:RunnerRepo)
 //! (:RunnerTask {key: job#n, n, title, brief, known, rules, depends_on, touches, checks, request})
 //!     -[:OF]->(:RunnerJob)
@@ -56,6 +56,8 @@ pub struct Job {
     pub standard_change: bool,
     pub approve: Vec<String>,
     pub trailers: Vec<String>,
+    /// Each request in the words it came with (`runner.start`'s `asked`).
+    pub asked: Vec<String>,
     pub checkpoints: Vec<Checkpoint>,
     pub started_ms: u64,
     /// The branch's head after its commits were squashed for landing.
@@ -168,6 +170,7 @@ fn job_node(job: &Job) -> GraphNode {
     list(&mut props, "protected", &job.protected);
     list(&mut props, "approve", &job.approve);
     list(&mut props, "trailers", &job.trailers);
+    list(&mut props, "asked", &job.asked);
     GraphNode { label: "RunnerJob".into(), key: job.job_id.clone(), props, temporal: Map::new() }
 }
 
@@ -287,6 +290,7 @@ pub async fn jobs(host: &Host) -> Result<Vec<Job>, RpcError> {
             standard_change: props.get("standard_change").and_then(Value::as_bool).unwrap_or(false),
             approve: texts(&props, "approve"),
             trailers: texts(&props, "trailers"),
+            asked: texts(&props, "asked"),
             checkpoints,
             started_ms: number(&props, "started_ms"),
             squashed: text(&props, "squashed"),

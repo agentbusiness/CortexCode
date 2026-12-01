@@ -1,0 +1,50 @@
+{
+  "name": "newsletter-box",
+  "type": "registry:block",
+  "title": "Newsletter sign-up box",
+  "description": "Card with an envelope icon, newsletter name, pitch, email field and subscribe button.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "newsletter",
+    "tags": [
+      "newsletter",
+      "marketing",
+      "low-density",
+      "light",
+      "dark",
+      "food",
+      "editorial"
+    ],
+    "keywords": [
+      "newsletter",
+      "subscribe",
+      "email",
+      "mailing list",
+      "updates"
+    ],
+    "mood": [
+      "warm",
+      "inviting"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

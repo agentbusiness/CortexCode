@@ -1,0 +1,41 @@
+{
+  "name": "fastapi-api",
+  "type": "registry:item",
+  "title": "API (Python)",
+  "description": "A JSON API in Python with FastAPI and a SQL database through SQLModel; docs pages included.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/requirements.txt", "type": "registry:file", "role": "overlay", "target": "requirements.txt" },
+    { "path": "overlay/gitignore", "type": "registry:file", "role": "overlay", "target": ".gitignore" },
+    { "path": "overlay/app/__init__.py", "type": "registry:file", "role": "overlay", "target": "app/__init__.py" },
+    { "path": "overlay/app/main.py", "type": "registry:file", "role": "overlay", "target": "app/main.py" },
+    { "path": "overlay/app/db.py", "type": "registry:file", "role": "overlay", "target": "app/db.py" },
+    { "path": "overlay/app/models.py", "type": "registry:file", "role": "overlay", "target": "app/models.py" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-python-api" },
+    { "name": "title", "type": "text", "label": "API name", "default": "My API" }
+  ],
+  "steps": [
+    { "title": "Create the virtual environment", "run": "python3 -m venv .venv" },
+    { "title": "Install FastAPI and SQLModel", "run": ".venv/bin/python -m pip install \"fastapi[standard]==0.118.0\" \"sqlmodel==0.0.25\"" }
+  ],
+  "categories": ["api", "backend"],
+  "meta": {
+    "kind": "starter",
+    "framework": "fastapi",
+    "tags": ["api", "backend", "python", "rest", "database"],
+    "keywords": ["python api", "fastapi", "rest api", "backend", "web service", "database api", "machine learning api"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay holds the app files; it uses FastAPI (MIT) and SQLModel (MIT).",
+    "preview": "",
+    "hosts": ["containers", "functions"],
+    "pins": ["fastapi@0.118.0", "sqlmodel@0.0.25"],
+    "commands": { "dev": ".venv/bin/fastapi dev app/main.py", "build": ".venv/bin/python -m compileall -q app", "preview": ".venv/bin/fastapi run app/main.py" },
+    "verified": "",
+    "backend": "optional"
+  }
+}

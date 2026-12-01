@@ -1,0 +1,73 @@
+{
+  "name": "palette-glacier",
+  "type": "registry:theme",
+  "title": "Glacier",
+  "description": "Crisp sky cyan on icy whites: clean and modern, for SaaS, analytics and cloud tools.",
+  "cssVars": {
+    "light": {
+      "accent": "#067f94",
+      "accent-soft": "#d7f5fc",
+      "accent-text": "#ffffff",
+      "background": "#f6fbfd",
+      "border": "#d9e1e4",
+      "danger": "#d4302e",
+      "muted": "#5f6b6f",
+      "shadow-color": "#151c1e",
+      "success": "#11813c",
+      "surface": "#fefeff",
+      "surface-2": "#edf4f6",
+      "text": "#0e181b",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#0bb8d6",
+      "accent-soft": "#0c333c",
+      "accent-text": "#0b1012",
+      "background": "#091113",
+      "border": "#2e373a",
+      "danger": "#e8605b",
+      "muted": "#8c9496",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#131b1e",
+      "surface-2": "#1d2628",
+      "text": "#eaeff1",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "saas",
+      "technology",
+      "analytics"
+    ],
+    "keywords": [
+      "cyan",
+      "sky",
+      "clean",
+      "tech",
+      "cloud"
+    ],
+    "mood": [
+      "clean",
+      "crisp"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-lagoon",
+      "palette-slate-teal",
+      "palette-nordic"
+    ]
+  }
+}

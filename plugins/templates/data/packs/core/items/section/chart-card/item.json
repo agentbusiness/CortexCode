@@ -1,0 +1,51 @@
+{
+  "name": "chart-card",
+  "type": "registry:block",
+  "title": "Line chart card",
+  "description": "Card with title, legend and a two-series line chart drawn in inline SVG with axes and grid.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "application"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "chart",
+    "tags": [
+      "chart",
+      "application",
+      "medium-density",
+      "light",
+      "dark",
+      "analytics",
+      "saas"
+    ],
+    "keywords": [
+      "chart",
+      "line chart",
+      "graph",
+      "analytics",
+      "trend",
+      "dashboard"
+    ],
+    "mood": [
+      "clear",
+      "precise"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

@@ -18,6 +18,16 @@
 //!
 //! `cortex/pair/2` runs the pairing exchange while a code is shown ([`crate::pairing`]).
 //!
+//! `cortex/preview/1` carries a member's look at a running app of this computer, one stream per
+//! TCP connection ([`crate::forward`]); the share gateway dials nothing here, it reaches back on
+//! the connection this computer opened to it (`cortex/gateway/1`, [`crate::gateway`]).
+//!
+//! Sharing on the mesh (2026-11-30) adds on `cortex/frame/1`: `mesh.preview.shared` (the running
+//! apps shared with the asking member), `mesh.presence.relay` (a member's pointer on a scope this
+//! computer holds), `mesh.file.put` (a file as a stream, [`crate::files`]), `mesh.image.have` and
+//! `mesh.image.load` (a container image as a stream, [`crate::images`]); `mesh.events` also
+//! serves members on other computers that follow what is shared with them ([`crate::shares`]).
+//!
 //! `cortex/live/1` is a member's live connection: a connection of its own, admitted like the
 //! frame's (members only), whose streams and datagrams belong to the app ([`crate::live`]), for
 //! media that must not wait behind requests or behind each other. An app that carries none closes
@@ -27,7 +37,7 @@ use crate::members::Entry;
 use crate::pairing;
 use crate::service::Mesh;
 use cc_protocol::codec::{read_message, write_message};
-use cc_protocol::contracts::mesh::{Card, topics};
+use cc_protocol::contracts::mesh::{Card, alpns, topics};
 use cc_protocol::contracts::now_ms;
 use cc_protocol::{Message, RpcError, codes};
 use iroh::endpoint::{Connection, RecvStream, SendStream};
@@ -55,14 +65,16 @@ const CARD_STEP: Duration = Duration::from_secs(3);
 const PAIR_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a member has to take a new stream (a request): milliseconds on a live connection.
 const OPEN_STREAM: Duration = Duration::from_secs(5);
+/// Streams a member may hold open at once on one connection (a forwarded app's module requests).
+const MAX_STREAMS: u32 = 1024;
 
-/// What every member lends every other: its model (a whole category), and its frontier CLIs (the
+/// What every member lends every other: its model (a whole category), its frontier CLIs (the
 /// methods `agents.frontier.*`, `cc_protocol::contracts::frontier`: the CLI thinks here, with the
-/// asking computer's tools). The services the plugins share are lent method by method
+/// asking computer's tools), and its picture jobs (`cc_protocol::contracts::model::pictures`). The services the plugins share are lent method by method
 /// (`crate::services`); everything else is private to the node, never forwarded (a member's
 /// window reaches this frame's projects through `mesh.window` instead).
 pub fn lendable(method: &str) -> bool {
-    cc_protocol::contracts::category_of(method) == "model" || cc_protocol::contracts::frontier::lent(method)
+    cc_protocol::contracts::category_of(method) == "model" || cc_protocol::contracts::frontier::lent(method) || cc_protocol::contracts::model::pictures::lent(method)
 }
 
 // --- accepting ---------------------------------------------------------------------------------
@@ -305,6 +317,36 @@ async fn serve_stream(mesh: Arc<Mesh>, node: String, mut send: SendStream, mut r
             let message = answer(Ok(json!({"shares": shares})));
             write_message(&mut send, &message).await.map_err(|e| e.to_string())?;
         }
+        "mesh.preview.shared" => {
+            let previews = mesh.previews_shared_with(&node).await;
+            let message = answer(Ok(json!({"previews": previews})));
+            write_message(&mut send, &message).await.map_err(|e| e.to_string())?;
+        }
+        "mesh.presence.relay" => {
+            let message = answer(mesh.presence_relayed(&node, &params).map(|()| json!({})));
+            write_message(&mut send, &message).await.map_err(|e| e.to_string())?;
+        }
+        "mesh.file.put" => {
+            // A file for a lent job: taken while this computer lends.
+            if !mesh.lends() {
+                let message = answer(Err(RpcError::new(codes::CONTRACT_VIOLATION, "this computer lends nothing now")));
+                write_message(&mut send, &message).await.map_err(|e| e.to_string())?;
+            } else {
+                crate::files::receive(&mesh.home, &params, &mut send, &mut recv).await?;
+            }
+        }
+        "mesh.image.have" | "mesh.image.load" => {
+            // A container image for this computer to run: from a member that may work here.
+            if !mesh.may_work(&node) {
+                let message = answer(Err(RpcError::new(codes::CONTRACT_VIOLATION, "this computer does not let you work on it")));
+                write_message(&mut send, &message).await.map_err(|e| e.to_string())?;
+            } else if method == "mesh.image.have" {
+                let message = answer(Ok(crate::images::have(&params).await));
+                write_message(&mut send, &message).await.map_err(|e| e.to_string())?;
+            } else {
+                crate::images::load(&mesh.home, &params, &mut send, &mut recv).await?;
+            }
+        }
         "mesh.card" => {
             let card = mesh.card_for(&node).await;
             let message = answer(serde_json::to_value(card).map_err(|e| RpcError::internal(e.to_string())));
@@ -313,21 +355,25 @@ async fn serve_stream(mesh: Arc<Mesh>, node: String, mut send: SendStream, mut r
         "mesh.events" => {
             let prefixes: Vec<String> = serde_json::from_value(params.get("prefixes").cloned().unwrap_or(Value::Null)).unwrap_or_default();
             // The model's events for any member; an app on this machine also gets the events of a
-            // service this computer shares (`terminal.command.`), only those naming it.
-            let services: Vec<String> = if mesh.is_local(&node) { mesh.local_shares().await.into_iter().map(|share| format!("{}.", share.service)).collect() } else { Vec::new() };
+            // service this computer shares (`terminal.command.`), only those naming it; a member on
+            // another computer follows the services shared with it and presence
+            // (`crate::shares`), only what it may see.
+            let local = mesh.is_local(&node);
+            let services: Vec<String> = if local { mesh.local_shares().await.into_iter().map(|share| format!("{}.", share.service)).collect() } else { mesh.followable(&node).await };
             let prefixes: Vec<String> = prefixes
                 .into_iter()
                 .map(|prefix| prefix.trim_end_matches('.').to_owned() + ".")
-                .filter(|prefix| lendable(&format!("{prefix}x")) || services.contains(prefix))
+                .filter(|prefix| lendable(&format!("{prefix}x")) || services.iter().any(|service| prefix.starts_with(service.as_str())))
                 .collect();
-            let wanted: Vec<String> = prefixes.iter().filter(|prefix| services.contains(prefix)).cloned().collect();
+            let presence = format!("{}.", topics::PRESENCE);
+            let wanted: Vec<String> = prefixes.iter().filter(|prefix| **prefix != presence && services.iter().any(|service| prefix.starts_with(service.as_str()))).cloned().collect();
             if !wanted.is_empty()
                 && let Some(ctx) = mesh.ctx.get()
             {
                 let _ = ctx.call(cc_protocol::contracts::frame::methods::SUBSCRIBE, json!({"topics": wanted})).await;
             }
             let (tx, mut rx) = mpsc::unbounded_channel::<(String, Value)>();
-            mesh.subscribe_events(&node, prefixes, tx);
+            mesh.subscribe_events(&node, prefixes, !local, tx);
             loop {
                 tokio::select! {
                     next = rx.recv() => match next {
@@ -349,8 +395,15 @@ async fn serve_stream(mesh: Arc<Mesh>, node: String, mut send: SendStream, mut r
             drop(rx);
         }
         _ => {
-            let shared = !lendable(&method);
-            let params = if shared {
+            // A server node serves its members what its own window would do (`serve_members`).
+            let own = !lendable(&method) && mesh.serves_member(&node, &method);
+            let shared = !lendable(&method) && !own;
+            let params = if own {
+                let mut params = if params.is_object() { params } else { json!({}) };
+                let name = mesh.member(&node).map(|member| member.name).unwrap_or_default();
+                params["caller"] = json!({ "app": "", "node": node, "name": name, "local": false });
+                params
+            } else if shared {
                 match mesh.accept_call(&node, &method, params).await {
                     Ok(params) => params,
                     Err(error) => {
@@ -360,6 +413,13 @@ async fn serve_stream(mesh: Arc<Mesh>, node: String, mut send: SendStream, mut r
                     }
                 }
             } else if mesh.lends() {
+                // A lent picture job names files on this computer: only pictures and files a
+                // member sent (`crate::files`).
+                if cc_protocol::contracts::model::pictures::lent(&method) && !crate::files::lent_paths_ok(&mesh.home, &params) {
+                    let message = answer(Err(RpcError::invalid_params("a lent picture job names pictures by key or files sent with mesh.file.send")));
+                    write_message(&mut send, &message).await.map_err(|e| e.to_string())?;
+                    return Ok(());
+                }
                 params
             } else {
                 let message = answer(Err(RpcError::new(codes::CONTRACT_VIOLATION, format!("`{method}` is not lent to this member"))));
@@ -427,7 +487,13 @@ impl Mesh {
     /// Bind the endpoint, start the accept loop and the local-network lookup.
     pub async fn start_net(self: &Arc<Self>) -> Result<(), String> {
         let secret = self.me.secret.clone();
-        let mut builder = Endpoint::builder(iroh::endpoint::presets::N0).secret_key(secret).alpns(vec![FRAME_ALPN.to_vec(), pairing::ALPN.to_vec(), LIVE_ALPN.to_vec()]);
+        // A forwarded development build opens hundreds of module requests at once, each its own
+        // stream: the limit of streams a member may open at once is raised from QUIC's 100.
+        let transport = iroh::endpoint::QuicTransportConfig::builder().max_concurrent_bidi_streams(iroh::endpoint::VarInt::from_u32(MAX_STREAMS)).build();
+        let mut builder = Endpoint::builder(iroh::endpoint::presets::N0)
+            .secret_key(secret)
+            .alpns(vec![FRAME_ALPN.to_vec(), pairing::ALPN.to_vec(), LIVE_ALPN.to_vec(), alpns::PREVIEW.to_vec()])
+            .transport_config(transport);
         // Relays: the plugin's configured ones (`[config] relays`, for a company with its own), or
         // the built-in relay when none is configured; never n0's public relays. A relay sees only
         // encrypted traffic.
@@ -442,7 +508,12 @@ impl Mesh {
             }
             Err(error) => tracing::warn!(%error, "local-network lookup is not available; members are found by their addresses"),
         }
-        let router = Router::builder(endpoint.clone()).accept(FRAME_ALPN, FrameHandler(self.clone())).accept(pairing::ALPN, PairHandler(self.clone())).accept(LIVE_ALPN, LiveHandler(self.clone())).spawn();
+        let router = Router::builder(endpoint.clone())
+            .accept(FRAME_ALPN, FrameHandler(self.clone()))
+            .accept(pairing::ALPN, PairHandler(self.clone()))
+            .accept(LIVE_ALPN, LiveHandler(self.clone()))
+            .accept(alpns::PREVIEW, crate::forward::PreviewHandler(self.clone()))
+            .spawn();
         let _ = self.endpoint.set(endpoint);
         let _ = self.router.set(router);
         let mesh = self.clone();
@@ -457,6 +528,8 @@ impl Mesh {
                 mesh.sync_machine().await;
                 mesh.hand_over().await;
                 mesh.auto_place().await;
+                mesh.keep_gateway().await;
+                mesh.auto_join().await;
             }
         });
         let mesh = self.clone();
@@ -526,6 +599,12 @@ impl Mesh {
     /// A live connection to a member, for the app's own streams and datagrams ([`crate::live`]).
     /// The mesh keeps no record of it: the app holds it and closes it.
     pub async fn dial_live(&self, node: &str) -> Result<Connection, RpcError> {
+        self.dial_alpn(node, LIVE_ALPN).await
+    }
+
+    /// A connection of its own to a member for one connection kind (`cortex/live/1`,
+    /// `cortex/preview/1`); the caller holds it and closes it.
+    pub async fn dial_alpn(&self, node: &str, alpn: &[u8]) -> Result<Connection, RpcError> {
         let unreachable = || {
             let name = self.member(node).map(|member| member.name).unwrap_or_else(|| "The computer".to_owned());
             RpcError::new(codes::UNAVAILABLE, format!("{name} is not reachable now")).retryable()
@@ -534,7 +613,7 @@ impl Mesh {
         let Some(endpoint) = self.endpoint.get() else { return Err(unreachable()) };
         let Ok(id) = node.parse::<EndpointId>() else { return Err(unreachable()) };
         let addr = without_public_relays(member.addrs.first().and_then(|text| serde_json::from_str::<EndpointAddr>(text).ok()).unwrap_or_else(|| EndpointAddr::new(id)));
-        match tokio::time::timeout(DIAL_TIMEOUT, endpoint.connect(addr, LIVE_ALPN)).await {
+        match tokio::time::timeout(DIAL_TIMEOUT, endpoint.connect(addr, alpn)).await {
             Ok(Ok(connection)) => Ok(connection),
             _ => Err(unreachable()),
         }
@@ -763,7 +842,8 @@ pub fn decode_ticket(ticket: &str) -> Result<EndpointAddr, String> {
 
 /// A received event for the events subscribers (called from the plugin's `event`).
 pub fn event_matches(prefixes: &[String], topic: &str) -> bool {
-    prefixes.iter().any(|prefix| topic.starts_with(prefix.as_str()))
+    // A prefix ends with a dot; the topic it names itself (`mesh.presence`) matches too.
+    prefixes.iter().any(|prefix| topic.starts_with(prefix.as_str()) || topic == prefix.trim_end_matches('.'))
 }
 
 pub fn changed(what: &str) -> Value {

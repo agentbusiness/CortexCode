@@ -1,0 +1,26 @@
+<section class="table-toolbar">
+  <div class="table-toolbar__bar">
+    <h2 class="table-toolbar__title" data-fill="headline">Orders</h2>
+    <form class="table-toolbar__tools">
+      <label class="table-toolbar__hidden" for="table-toolbar-search" data-fill="field label">Search orders</label>
+      <input class="table-toolbar__search" id="table-toolbar-search" type="search" placeholder="Search by customer or number" data-fill="field placeholder">
+      <label class="table-toolbar__hidden" for="table-toolbar-status" data-fill="field label">Status</label>
+      <select class="table-toolbar__select" id="table-toolbar-status"><option>All statuses</option><option>Paid</option><option>Pending</option><option>Refunded</option></select>
+      <button class="table-toolbar__button" type="button" data-fill="primary action">Export</button>
+    </form>
+  </div>
+  <div class="table-toolbar__wrap">
+    <table class="table-toolbar__table">
+      <thead>
+        <tr><th scope="col" class="table-toolbar__th">Order</th><th scope="col" class="table-toolbar__th">Customer</th><th scope="col" class="table-toolbar__th">Date</th><th scope="col" class="table-toolbar__th">Status</th><th scope="col" class="table-toolbar__th table-toolbar__num">Total</th></tr>
+      </thead>
+      <tbody>
+        <tr class="table-toolbar__row"><th scope="row" class="table-toolbar__td table-toolbar__id" data-fill="row id">#1042</th><td class="table-toolbar__td" data-fill="cell">Hana Mori</td><td class="table-toolbar__td" data-fill="cell">12 Nov</td><td class="table-toolbar__td"><span class="table-toolbar__pill table-toolbar__pill--ok" data-fill="status">Paid</span></td><td class="table-toolbar__td table-toolbar__num" data-fill="amount">$84.00</td></tr>
+        <tr class="table-toolbar__row"><th scope="row" class="table-toolbar__td table-toolbar__id" data-fill="row id">#1041</th><td class="table-toolbar__td" data-fill="cell">Felix Arden</td><td class="table-toolbar__td" data-fill="cell">12 Nov</td><td class="table-toolbar__td"><span class="table-toolbar__pill table-toolbar__pill--wait" data-fill="status">Pending</span></td><td class="table-toolbar__td table-toolbar__num" data-fill="amount">$129.50</td></tr>
+        <tr class="table-toolbar__row"><th scope="row" class="table-toolbar__td table-toolbar__id" data-fill="row id">#1040</th><td class="table-toolbar__td" data-fill="cell">Rosa Lindqvist</td><td class="table-toolbar__td" data-fill="cell">11 Nov</td><td class="table-toolbar__td"><span class="table-toolbar__pill table-toolbar__pill--ok" data-fill="status">Paid</span></td><td class="table-toolbar__td table-toolbar__num" data-fill="amount">$42.00</td></tr>
+        <tr class="table-toolbar__row"><th scope="row" class="table-toolbar__td table-toolbar__id" data-fill="row id">#1039</th><td class="table-toolbar__td" data-fill="cell">Omar Haddad</td><td class="table-toolbar__td" data-fill="cell">10 Nov</td><td class="table-toolbar__td"><span class="table-toolbar__pill table-toolbar__pill--bad" data-fill="status">Refunded</span></td><td class="table-toolbar__td table-toolbar__num" data-fill="amount">$18.75</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="table-toolbar__foot" data-fill="pagination">Showing 4 of 268 orders</p>
+</section>

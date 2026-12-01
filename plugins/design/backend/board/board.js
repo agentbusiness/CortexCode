@@ -2,7 +2,8 @@
  * The design board: every screen of one mockup on a surface that pans and zooms.
  *
  * Served at <base_url>/board/<mockup_id>; this file at <base_url>/board/assets/board.js. The first
- * path segment is the server's secret key, so base_url is read from `location`.
+ * path segment is the server's secret key, so base_url is read from `location`. A member's board
+ * (`?member=<node>`) and a guest's page (through the share gateway) are the same page, read only.
  *
  * How the page is put together, and why:
  *
@@ -39,8 +40,19 @@ const WHEEL_LATCH_MS = 180;     // one stream of wheel events keeps one target
 
 const query = new URLSearchParams(location.search);
 const segments = location.pathname.split('/').filter(Boolean);     // [key, "board", mockup_id]
-const BASE = `${location.origin}/${segments[0] || ''}`;
-const MOCKUP_ID = decodeURIComponent(segments[2] || '');
+/*
+ * Three ways this page is opened:
+ * - this computer's board (`<base_url>/board/<mockup_id>`): everything;
+ * - a member's board shown here (`…/board/<mockup_id>?member=<node>`): its data comes through this
+ *   computer's page server from the member (`design.boards.*`), to look at and comment on;
+ * - a guest's browser through the share gateway (`https://g-<token>.<domain>/`): the page names
+ *   its mockup in `window.__CX_GUEST__`, and guest.js carries its calls (`/__cx/call`).
+ */
+const GUEST = (typeof window.__CX_GUEST__ === 'object' && window.__CX_GUEST__) || null;
+const MEMBER = GUEST ? '' : (query.get('member') || '');
+const READ_ONLY = Boolean(GUEST || MEMBER);
+const BASE = GUEST ? location.origin : `${location.origin}/${segments[0] || ''}`;
+const MOCKUP_ID = GUEST ? String(GUEST.mockup_id || '') : decodeURIComponent(segments[2] || '');
 const embedded = window.parent !== window;
 
 const theme = query.get('theme');
@@ -116,12 +128,13 @@ function errorText(error) {
 
 /** POST /call {method, params}: the result, or an Error carrying the service's own sentence. */
 async function call(method, params = {}) {
+  if (GUEST && typeof GUEST.call === 'function') return GUEST.call(method, params);
   let res;
   try {
     res = await fetch(`${BASE}/call`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ method, params }),
+      body: JSON.stringify(MEMBER ? { method, params, member: MEMBER } : { method, params }),
     });
   } catch {
     throw new Error('The design service did not answer.');
@@ -258,6 +271,7 @@ class Frame {
     this.x = 0;
     this.y = 0;
     this.ready = false;
+    this.hidden = false;         // not of the width the device bar chose (`setWidth`)
     this.pending = 0;            // edits sent or waiting to be sent
     this.lastOwn = 0;            // the newest version this board wrote
     this.seen = 0;               // the newest version the event stream named
@@ -296,6 +310,8 @@ class Frame {
   }
 
   url() {
+    if (GUEST) return `${BASE}/screen/latest/${enc(this.id)}`;
+    if (MEMBER) return `${BASE}/member/${enc(MEMBER)}/screen/${enc(MOCKUP_ID)}/latest/${enc(this.id)}`;
     return `${BASE}/screen/${enc(MOCKUP_ID)}/latest/${enc(this.id)}`;
   }
 
@@ -475,9 +491,113 @@ function copyAttributes(from, to) {
 
 // ─── layout of the screens ──────────────────────────────────────────────────
 
+// ─── the device bar's width: each screen's version at that width ───────────
+
+/*
+ * The pane's device bar sends `{type: "width", width}` (null: Fit). A screen is one screen at
+ * several widths when the names before a width agree (`Reports`, `Reports · 390`); its width is its
+ * `width` property, and a width after its name only for an old mockup whose screen kept the default
+ * width. With a width chosen, each such screen shows only its version of that kind (a phone under
+ * 600 px, a tablet under 1100, else a desktop); one without shows itself with a note.
+ */
+const DEFAULT_SCREEN_WIDTH = 1280;
+const WIDTH_SEPARATORS = [' · ', ' • ', ' - ', ' – ', ' — ', ' | ', ' / ', ' @ ', ' @', ': ', ', '];
+const WIDTH_WORDS = { mobile: 'phone', phone: 'phone', narrow: 'phone', small: 'phone', sm: 'phone', tablet: 'tablet', medium: 'tablet', md: 'tablet',
+  desktop: 'desktop', laptop: 'desktop', wide: 'desktop', large: 'desktop', lg: 'desktop', xl: 'desktop' };
+const KIND_WORD = { phone: 'phone', tablet: 'tablet', desktop: 'desktop' };
+let wantWidth = null;
+/** Screen id → why it shows though it is not of the width chosen ("No phone version yet"). */
+const widthNotes = new Map();
+
+function classOfWidth(width) {
+  return width < 600 ? 'phone' : width < 1100 ? 'tablet' : 'desktop';
+}
+
+/** A screen's name taken apart: the name before a width suffix, and what the suffix says. */
+function splitScreenName(name) {
+  const trimmed = String(name || '').trim();
+  let before = trimmed;
+  let suffix = '';
+  if (trimmed.endsWith(')') && trimmed.lastIndexOf('(') > 0) {
+    const open = trimmed.lastIndexOf('(');
+    before = trimmed.slice(0, open).trimEnd();
+    suffix = trimmed.slice(open + 1, -1).trim();
+  } else {
+    let at = -1, length = 0;
+    for (const separator of WIDTH_SEPARATORS) {
+      const found = trimmed.lastIndexOf(separator);
+      if (found > at) { at = found; length = separator.length; }
+    }
+    if (at > 0) { before = trimmed.slice(0, at).trimEnd(); suffix = trimmed.slice(at + length).trim(); }
+  }
+  const lower = suffix.toLowerCase();
+  const pixels = Number(lower.replace(/^@/, '').replace(/px$/, '').trim());
+  if (suffix && Number.isInteger(pixels) && pixels >= 200 && pixels <= 7680) return { base: before, width: pixels, word: null };
+  if (suffix && WIDTH_WORDS[lower]) return { base: before, width: null, word: WIDTH_WORDS[lower] };
+  return { base: trimmed, width: null, word: null };
+}
+
+/** The kind of device a screen is drawn for: its width; its name's only when the width is the default. */
+function screenKind(screen) {
+  const named = splitScreenName(screen.name);
+  const own = Number(screen.width) || 0;
+  if (own > 0 && (own !== DEFAULT_SCREEN_WIDTH || (!named.width && !named.word))) return classOfWidth(own);
+  if (named.width) return classOfWidth(named.width);
+  if (named.word) return named.word;
+  return classOfWidth(own || DEFAULT_SCREEN_WIDTH);
+}
+
+/** The screens hidden at the width chosen (with their options), and the notes of those shown in their place. */
+function widthView(screens) {
+  const hidden = new Set();
+  widthNotes.clear();
+  if (wantWidth == null) return hidden;
+  const kind = classOfWidth(wantWidth);
+  const groups = new Map();
+  for (const s of screens) {
+    if (s.option_of) continue;
+    const base = splitScreenName(s.name).base.toLowerCase();
+    if (!groups.has(base)) groups.set(base, []);
+    groups.get(base).push(s);
+  }
+  for (const members of groups.values()) {
+    const fitting = members.filter((s) => screenKind(s) === kind);
+    const shown = fitting.length ? fitting : [members[0]];
+    for (const s of members) if (!shown.includes(s)) hidden.add(s.id);
+    if (!fitting.length && members[0]) widthNotes.set(members[0].id, `No ${KIND_WORD[kind]} version yet`);
+  }
+  // An option goes with the screen it is an option of.
+  for (const s of screens) if (s.option_of && hidden.has(s.option_of)) hidden.add(s.id);
+  return hidden;
+}
+
+/** The frames in view (all but those the width chosen hides). */
+function shownFrames() {
+  return [...frames.values()].filter((f) => !f.hidden);
+}
+
+function setWidth(width) {
+  const next = typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : null;
+  if (next === wantWidth) return;
+  wantWidth = next;
+  layoutFrames();
+  userMoved = false;
+  fit();
+  emit('width', wantWidth);
+}
+
 /** Options of one screen sit side by side with it; unrelated screens follow, wrapping into rows. */
 function layoutFrames() {
-  const screens = [...state.screens].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const all = [...state.screens].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const hidden = widthView(all);
+  for (const s of all) {
+    const f = frames.get(s.id);
+    if (!f) continue;
+    f.hidden = hidden.has(s.id);
+    f.wrap.style.display = f.hidden ? 'none' : '';
+    f.clip.style.display = f.hidden ? 'none' : '';
+  }
+  const screens = all.filter((s) => !hidden.has(s.id));
   const byId = new Map(screens.map((s) => [s.id, s]));
   const rootOf = (s) => {
     let cur = s;
@@ -536,7 +656,7 @@ function fitTo(list) {
   requestDraw();
 }
 
-function fit() { fitTo([...frames.values()]); }
+function fit() { fitTo(shownFrames()); }
 
 function zoomAt(ox, oy, z) {
   z = clamp(z, ZOOM_MIN, ZOOM_MAX);
@@ -563,7 +683,7 @@ function setCurrent(id) {
 
 function focusScreen(id) {
   const f = frames.get(id);
-  if (!f) return;
+  if (!f || f.hidden) return;
   setCurrent(id);
   userMoved = true;
   fitTo([f]);
@@ -582,6 +702,7 @@ function locate(e) {
   const ox = e.clientX - r.left, oy = e.clientY - r.top;
   const loc = { ox, oy, frame: null, fx: 0, fy: 0 };
   for (const f of frames.values()) {
+    if (f.hidden) continue;
     const fx = (ox - state.panX) / state.zoom - f.x;
     const fy = (oy - state.panY) / state.zoom - f.y;
     if (fx >= 0 && fy >= 0 && fx < f.width && fy < f.height) { loc.frame = f; loc.fx = fx; loc.fy = fy; break; }
@@ -655,8 +776,10 @@ function draw() {
 function drawLabels() {
   const approved = state.mockup && state.mockup.status === 'approved';
   for (const f of frames.values()) {
+    if (f.hidden) continue;
     const o = originOf(f);
-    const text = `${f.screen.name || 'Screen'}${approved ? ' · approved' : ''}`;
+    const note = widthNotes.get(f.id);
+    const text = `${f.screen.name || 'Screen'}${approved ? ' · approved' : ''}${note ? ` · ${note}` : ''}`;
     const node = mark(`label:${f.id}`, topLayer, `cx-label ap${f.id === state.currentScreen ? ' sel live' : ''}`, 'button', (n) => {
       n.type = 'button';
       n.dataset.ui = '';
@@ -1262,6 +1385,7 @@ window.addEventListener('message', (e) => {
   if (!m || m.cx !== 'design' || typeof m.type !== 'string') return;
   switch (m.type) {
     case 'mode':
+      if (READ_ONLY && m.mode === 'edit') { setMode('look'); break; }
       if (['look', 'comment', 'edit'].includes(m.mode) || modes[m.mode]) setMode(m.mode);
       break;
     case 'focus':
@@ -1307,10 +1431,66 @@ window.addEventListener('message', (e) => {
     case 'refresh':
       reloadAll();
       break;
+    case 'width':
+      setWidth(m.width);
+      break;
+    case 'preview_vars':
+      previewVars(Array.isArray(m.vars) ? m.vars : null);
+      break;
     default:
       emit(`message:${m.type}`, m);
   }
 });
+
+// ─── a style tried on every screen, not saved (the pane's Style strip) ───────
+
+/*
+ * `preview_vars {vars: [{name, value}]}` sets custom properties on every screen's root element;
+ * the values they replaced are remembered per screen and put back on `preview_vars {vars: null}`.
+ * Nothing is committed and nothing goes into the history. A screen that loads again while a
+ * style is tried gets it again.
+ */
+let tried = null;                     // [{name, value}] while a style is tried
+const replaced = new Map();           // frame id → Map of name → [value, priority] before the try
+
+function tryOn(frame) {
+  const root = frame.ready && frame.doc ? frame.doc.documentElement : null;
+  if (!root || !tried) return;
+  let before = replaced.get(frame.id);
+  if (!before) { before = new Map(); replaced.set(frame.id, before); }
+  for (const { name, value } of tried) {
+    if (!before.has(name)) before.set(name, [root.style.getPropertyValue(name), root.style.getPropertyPriority(name)]);
+    root.style.setProperty(name, value);
+  }
+}
+
+function putBack(frame) {
+  const before = replaced.get(frame.id);
+  replaced.delete(frame.id);
+  const root = frame.ready && frame.doc ? frame.doc.documentElement : null;
+  if (!before || !root) return;
+  for (const [name, [value, priority]] of before) {
+    if (value) root.style.setProperty(name, value, priority); else root.style.removeProperty(name);
+  }
+}
+
+function previewVars(vars) {
+  const list = (vars || []).filter((item) => item && typeof item.name === 'string' && item.name.startsWith('--') && typeof item.value === 'string');
+  // A new try starts from the screens as stored.
+  for (const f of frames.values()) putBack(f);
+  tried = list.length ? list : null;
+  if (tried) for (const f of frames.values()) tryOn(f);
+  requestDraw();
+}
+
+for (const name of ['frame-ready', 'frame-synced']) {
+  on(name, (frame) => {
+    if (!tried || !frame) return;
+    // A reload brought the stored values back: they are what is put back later.
+    replaced.delete(frame.id);
+    tryOn(frame);
+  });
+}
 
 // ─── the outline of the screen in view, for the pane's Layers ───────────────
 
@@ -1483,6 +1663,9 @@ function onChanged(ev) {
 }
 
 function follow() {
+  // A member's board and a guest's page hear no events from here: the pane says `refresh` when
+  // the member's board changes (it follows the member), and a guest sees the board as it loaded.
+  if (READ_ONLY) return;
   let dropped = false;
   const source = new EventSource(`${BASE}/events`);
   source.onmessage = (m) => {
@@ -1542,6 +1725,9 @@ const board = {
   base: BASE,
   mockupId: MOCKUP_ID,
   embedded,
+  /** Looked at and commented on only: a member's board here, or a guest's page. */
+  readOnly: READ_ONLY,
+  guest: GUEST,
   state,
   frames,
   layers: { top: topLayer },
@@ -1600,8 +1786,11 @@ async function loadModule(file, required) {
 
 async function start() {
   if (!MOCKUP_ID) { showEmpty('No mockup was named in the address.'); return; }
-  for (const file of CORE_MODULES) await loadModule(file, true);
-  for (const file of OPTIONAL_MODULES) await loadModule(file, false);
+  // A board that is only looked at and commented on gets no editing tools.
+  for (const file of READ_ONLY ? ['comment.js'] : CORE_MODULES) await loadModule(file, true);
+  for (const file of READ_ONLY ? ['presence.js'] : [...OPTIONAL_MODULES, 'presence.js']) await loadModule(file, false);
+  if (READ_ONLY && wantedMode === 'edit') wantedMode = 'look';
+  if (READ_ONLY) for (const b of toolbar.querySelectorAll('[data-mode="edit"], [data-act="undo"], [data-act="redo"]')) b.hidden = true;
   setMode(wantedMode);
   await syncMockup();
   follow();

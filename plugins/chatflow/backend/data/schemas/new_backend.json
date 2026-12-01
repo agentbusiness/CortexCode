@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "backend": { "enum": ["@backends"] }
+  },
+  "required": ["backend"],
+  "additionalProperties": false
+}

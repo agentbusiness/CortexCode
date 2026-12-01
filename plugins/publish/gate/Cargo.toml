@@ -1,0 +1,32 @@
+[package]
+name = "cx-gate"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.94"
+publish = false
+description = "The publish plugin's gate: who may see a site on the person's own server (anyone, a password, invited people, later the mesh), run next to the app behind Caddy's forward_auth; answers Caddy's on-demand TLS question from the sites' domains."
+
+# Own workspace: built apart from the plugin's backend, for Linux amd64 and arm64 (musl, static),
+# by the release scripts; the binaries go to ../data/gate/cx-gate-linux-<arch>.
+[workspace]
+
+[[bin]]
+name = "cx-gate"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "query", "form"] }
+tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "net", "fs", "time"] }
+serde = { version = "1.0.228", features = ["derive"] }
+argon2 = "0.5.3"
+hmac = "0.12.1"
+sha2 = "0.10.9"
+hex = "0.4.3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

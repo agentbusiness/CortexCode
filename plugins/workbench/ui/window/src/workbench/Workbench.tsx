@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { ComputerScope, Cross, Divider, HostContext, useSelection, useShared, useThemeData, type Host, type ShellBridge, type SlotListProps, type SlotRenderProps } from '@cortex/sdk';
 import { SlotHost } from './SlotHost';
 import { Splash } from './Splash';
+import { StageBar, useStageKeys } from './Stage';
 import { WorkbenchContext, importPlugin, linkStyle, missingSdk, type WorkbenchServices } from './context';
 import type { PluginRegistry } from './registry';
 import type { SwapRecord } from './engine';
@@ -9,6 +10,10 @@ import type { SwapRecord } from './engine';
 export type ThemePreference = 'dark' | 'light' | 'system';
 
 const VIEW_ATTR: Record<ThemePreference, string> = { system: 'auto', dark: 'plate', light: 'page' };
+
+/** The slots the splash waits for: the main window's, and a view's own window's. */
+const MAIN_REQUIRED = ['workbench.chat@1', 'workbench.sidebar@1'];
+const VIEW_REQUIRED = (view: string) => [`pane.${view}@1`];
 
 /** Put the chosen ground on the document: `auto` follows the machine. */
 export function applyTheme(preference: ThemePreference): void {
@@ -22,9 +27,13 @@ export function applyTheme(preference: ThemePreference): void {
 /**
  * The workbench core: the window frame (the plate with its brand mark), the regions,
  * and the slot machinery. Everything a person can press lives in a plugin: the band's items, the
- * sidebar, the conversation, the card, the right pane. The core holds no feature UI.
+ * sidebar, the conversation, the card, the right pane. The core holds no feature UI but the
+ * Stage's bar (the layout's own: the right pane over the whole window, `layout.stage`).
+ *
+ * `windowView` names the one view a window of its own shows (`design`: `pane.design@1` alone,
+ * for a second monitor); null for the main window.
  */
-export function Workbench({ registry, shell }: { registry: PluginRegistry; shell: ShellBridge | null }) {
+export function Workbench({ registry, shell, windowView = null }: { registry: PluginRegistry; shell: ShellBridge | null; windowView?: string | null }) {
   const [view] = useShared<ThemePreference>('view', 'dark');
   const [toast, setToast] = useState<{ text: string; more: number } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -78,16 +87,29 @@ export function Workbench({ registry, shell }: { registry: PluginRegistry; shell
   const themeAvailable = useSyncExternalStore((listener) => registry.subscribe(listener), () => !registry.isLoaded() || Boolean(registry.forSlot('theme@1')));
   const ready = Boolean(theme) || !themeAvailable;
   const layout = useLayout();
+  const [stage] = useShared<boolean>('layout.stage', false);
+  const [talk] = useShared<boolean>('layout.talk', false);
+  const onStage = stage && !windowView;
+  useStageKeys(shell, !windowView);
+  useEffect(() => {
+    if (windowView) document.title = `CortexCode · ${windowView.charAt(0).toUpperCase()}${windowView.slice(1)}`;
+  }, [windowView]);
 
   return (
     <WorkbenchContext.Provider value={services}>
       <HostContext.Provider value={host}>
-        <div id="cc" data-view={VIEW_ATTR[view]} className="drawn" data-theme-ready={ready ? 'true' : 'false'}>
+        <div id="cc" data-view={VIEW_ATTR[view]} className="drawn" data-theme-ready={ready ? 'true' : 'false'} data-stage={onStage ? 'on' : 'off'} data-window={windowView ?? 'main'}>
           {/* The theme and the band are this computer's, whichever computer's project is shown. */}
           <ComputerScope node={null}>
             <BoundSlot registry={registry} name="theme@1" className="cx-theme-slot" />
           </ComputerScope>
-          {ready && (<>
+          {ready && windowView && (
+            // A view's own window: that view alone, as large as the window.
+            <div className="cx-own" data-view={windowView}>
+              <BoundSlot registry={registry} name={`pane.${windowView}@1`} props={{ active: true, window: 'own' }} />
+            </div>
+          )}
+          {ready && !windowView && (<>
           <svg className="reg tl" viewBox="0 0 11 11" aria-hidden><path d="M5.5 0v11M0 5.5h11" stroke="currentColor" strokeWidth="1" /></svg>
           <svg className="reg tr" viewBox="0 0 11 11" aria-hidden><path d="M5.5 0v11M0 5.5h11" stroke="currentColor" strokeWidth="1" /></svg>
           <div className="band">
@@ -101,12 +123,16 @@ export function Workbench({ registry, shell }: { registry: PluginRegistry; shell
               <SlotList registry={registry} name="workbench.band@1" className="cx-band-item" />
             </ComputerScope>
           </div>
-          <div ref={layout.work} className="cx-work" data-pane={layout.collapsed ? 'collapsed' : 'open'} data-sidebar={layout.strip ? 'strip' : 'open'} style={layout.style}>
+          <div ref={layout.work} className="cx-work" data-pane={layout.collapsed ? 'collapsed' : 'open'} data-sidebar={layout.strip ? 'strip' : 'open'}
+            data-stage={onStage ? 'on' : 'off'} data-talk={onStage && talk ? 'open' : 'closed'} style={layout.style}>
             <div className="cx-left">
               <BoundSlot registry={registry} name="workbench.sidebar@1" />
             </div>
             <Divider name="sidebar" label="Sidebar width" onMove={layout.moveSidebar} onEnd={layout.endSidebar} onReset={layout.resetSidebar} />
+            {/* On the Stage the conversation folds into a bar at the foot and opens upward; the chat
+                keeps its place in the tree, so it is moved, never mounted again. */}
             <div className="cx-center">
+              {onStage ? <StageBar shell={shell} /> : null}
               <BoundSlot registry={registry} name="workbench.chat@1" />
             </div>
             <Divider name="pane" label="Right pane width" className="cx-pane-divider" onMove={layout.movePane} onEnd={layout.endPane} onReset={layout.resetPane} />
@@ -126,7 +152,7 @@ export function Workbench({ registry, shell }: { registry: PluginRegistry; shell
           </div>
         </div>
         {/* Over the window until it is drawn as the person left it. */}
-        <Splash registry={registry} themeReady={ready} />
+        <Splash registry={registry} themeReady={ready} required={windowView ? VIEW_REQUIRED(windowView) : MAIN_REQUIRED} />
       </HostContext.Provider>
     </WorkbenchContext.Provider>
   );

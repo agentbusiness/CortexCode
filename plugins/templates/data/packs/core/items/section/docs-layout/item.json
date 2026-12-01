@@ -1,0 +1,51 @@
+{
+  "name": "docs-layout",
+  "type": "registry:block",
+  "title": "Docs page with sidebar",
+  "description": "Sidebar of grouped links beside an article with breadcrumb, steps, code block and a note.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "docs",
+    "tags": [
+      "docs",
+      "content",
+      "high-density",
+      "light",
+      "dark",
+      "developer",
+      "tech"
+    ],
+    "keywords": [
+      "documentation",
+      "docs",
+      "sidebar",
+      "guide",
+      "code block",
+      "help center"
+    ],
+    "mood": [
+      "technical",
+      "orderly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "host-render",
+  "type": "registry:item",
+  "title": "Render",
+  "description": "Static sites, containers and managed Postgres.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "containers"
+    ],
+    "keywords": [
+      "render",
+      "containers",
+      "postgres"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "containers"
+    ],
+    "verified": "",
+    "free": "Free services sleep when idle; free Postgres expires.",
+    "config_file": "render.yaml"
+  }
+}

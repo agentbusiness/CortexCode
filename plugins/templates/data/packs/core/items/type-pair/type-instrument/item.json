@@ -1,0 +1,90 @@
+{
+  "name": "type-instrument",
+  "type": "registry:style",
+  "title": "Instrument",
+  "description": "Slim Instrument Serif titles over Inter: a stylish modern editorial for design studios.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"Inter\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "font-heading": "\"Instrument Serif\", ui-serif, Georgia, \"Times New Roman\", serif",
+      "font-mono": "\"JetBrains Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.6",
+      "leading-tight": "1.15",
+      "text-2xl": "2.827rem",
+      "text-3xl": "3.998rem",
+      "text-4xl": "5.653rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.414rem",
+      "text-sm": "0.707rem",
+      "text-xl": "1.999rem",
+      "text-xs": "0.5rem",
+      "tracking-heading": "-0.02em",
+      "weight-body": "400",
+      "weight-heading": "400"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "Instrument Serif",
+      "fallback": "ui-serif, Georgia, \"Times New Roman\", serif",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "Inter",
+      "fallback": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "weights": [
+        400,
+        500
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "JetBrains Mono",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "mixed",
+      "editorial",
+      "design",
+      "portfolio"
+    ],
+    "keywords": [
+      "modern serif",
+      "designer",
+      "stylish",
+      "studio",
+      "editorial"
+    ],
+    "mood": [
+      "modern",
+      "stylish"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-newspaper",
+      "type-elegant-display",
+      "type-avant-garde"
+    ]
+  }
+}

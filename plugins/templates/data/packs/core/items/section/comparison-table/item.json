@@ -1,0 +1,50 @@
+{
+  "name": "comparison-table",
+  "type": "registry:block",
+  "title": "Plan comparison table",
+  "description": "Three plans compared feature by feature with checks, values and prices; one column highlighted.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "commerce"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "comparison",
+    "tags": [
+      "comparison",
+      "commerce",
+      "high-density",
+      "light",
+      "dark",
+      "saas",
+      "storage"
+    ],
+    "keywords": [
+      "comparison",
+      "compare plans",
+      "feature table",
+      "pricing table",
+      "matrix"
+    ],
+    "mood": [
+      "clear",
+      "precise"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

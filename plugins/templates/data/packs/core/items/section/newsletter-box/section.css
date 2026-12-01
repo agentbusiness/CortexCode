@@ -1,0 +1,83 @@
+.newsletter-box {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: var(--space-7) var(--space-5);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+.newsletter-box__card {
+  max-width: 40em;
+  margin: 0 auto;
+  padding: var(--space-7) var(--space-6);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  text-align: center;
+}
+.newsletter-box__icon {
+  width: var(--space-7);
+  height: var(--space-7);
+}
+.newsletter-box__shape {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+.newsletter-box__title {
+  margin: var(--space-3) 0 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-heading);
+  letter-spacing: var(--tracking-heading);
+}
+.newsletter-box__lead {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-base);
+  line-height: var(--leading-body);
+}
+.newsletter-box__form {
+  margin-top: var(--space-5);
+  text-align: left;
+}
+.newsletter-box__label {
+  display: block;
+  margin-bottom: var(--space-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-heading);
+}
+.newsletter-box__row {
+  display: flex;
+  gap: var(--space-2);
+}
+.newsletter-box__input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--background);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+}
+.newsletter-box__button {
+  padding: var(--space-3) var(--space-5);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-heading);
+  cursor: pointer;
+}
+.newsletter-box__note {
+  margin: var(--space-3) 0 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+@media (max-width: 720px) {
+  .newsletter-box__card { padding: var(--space-6) var(--space-4); }
+  .newsletter-box__row { flex-direction: column; }
+}

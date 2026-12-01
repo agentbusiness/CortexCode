@@ -1,0 +1,52 @@
+{
+  "name": "backend-none",
+  "type": "registry:item",
+  "title": "No backend",
+  "description": "No server: the data is JSON files in the repository, built into the pages. For sites that only show.",
+  "files": [
+    {
+      "path": "files/AGENTS.md",
+      "type": "registry:file",
+      "role": "append",
+      "target": "AGENTS.md"
+    }
+  ],
+  "dependencies": [],
+  "categories": [
+    "backend"
+  ],
+  "meta": {
+    "kind": "backend",
+    "tags": [
+      "backend",
+      "static",
+      "no-data"
+    ],
+    "keywords": [
+      "static site",
+      "no database",
+      "json data",
+      "content in the repository"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode.",
+    "preview": "",
+    "hosts": [
+      "local",
+      "own-server",
+      "vercel",
+      "netlify",
+      "cloudflare",
+      "render",
+      "github-pages",
+      "codeberg-pages",
+      "digitalocean",
+      "aws-amplify"
+    ],
+    "frameworks": [],
+    "pins": [],
+    "commands": {},
+    "verified": ""
+  }
+}

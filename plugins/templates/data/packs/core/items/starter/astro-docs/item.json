@@ -1,0 +1,34 @@
+{
+  "name": "astro-docs",
+  "type": "registry:item",
+  "title": "Documentation site",
+  "description": "A documentation site with search, a sidebar and dark mode, written in Markdown with Starlight.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-docs" },
+    { "name": "title", "type": "text", "label": "Documentation title", "default": "My docs" }
+  ],
+  "steps": [
+    { "title": "Create the Starlight site", "run": "npm create astro@4.11.3 -- . --template starlight --install --no-git --skip-houston --yes" }
+  ],
+  "categories": ["website", "docs"],
+  "meta": {
+    "kind": "starter",
+    "framework": "astro-starlight",
+    "tags": ["docs", "documentation", "guide", "static", "markdown"],
+    "keywords": ["documentation", "docs site", "user guide", "manual", "help center", "knowledge base", "api docs"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by the framework's own creator (Astro Starlight, MIT).",
+    "preview": "",
+    "hosts": ["static"],
+    "pins": ["create-astro@4.11.3"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "preview": "npm run preview" },
+    "verified": "",
+    "backend": "none"
+  }
+}

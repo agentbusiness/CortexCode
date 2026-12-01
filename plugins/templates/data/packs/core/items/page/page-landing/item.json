@@ -1,0 +1,44 @@
+{
+  "name": "page-landing",
+  "type": "registry:page",
+  "title": "Landing page",
+  "description": "A product landing page: hero, proof, features, steps, testimonials, pricing and a closing call.",
+  "registryDependencies": [
+    "nav-bar",
+    "hero-split",
+    "logos-strip",
+    "features-icon-cards",
+    "steps-row",
+    "testimonials-wall",
+    "cta-banner",
+    "footer-columns"
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "marketing",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "landing",
+      "home page",
+      "product site",
+      "marketing page",
+      "saas"
+    ],
+    "mood": [
+      "confident",
+      "clean"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

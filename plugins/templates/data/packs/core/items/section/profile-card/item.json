@@ -1,0 +1,51 @@
+{
+  "name": "profile-card",
+  "type": "registry:block",
+  "title": "Profile card",
+  "description": "Cover, portrait, name, role, bio, follow and message actions, counts and tags; for public profiles.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "account"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "profile",
+    "tags": [
+      "profile",
+      "account",
+      "medium-density",
+      "light",
+      "dark",
+      "creative",
+      "marketplace"
+    ],
+    "keywords": [
+      "profile",
+      "user page",
+      "bio",
+      "follow",
+      "creator",
+      "account"
+    ],
+    "mood": [
+      "personal",
+      "warm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

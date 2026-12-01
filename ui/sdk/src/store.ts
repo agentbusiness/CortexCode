@@ -22,6 +22,7 @@ type Listener = () => void;
 export class SlotStateStore {
   private document: StateDocument = {};
   private readonly listeners = new Map<string, Set<Listener>>();
+  private readonly anyListeners = new Set<(ns: string, key: string) => void>();
   private persistence: StatePersistence | null = null;
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -68,14 +69,22 @@ export class SlotStateStore {
     };
   }
 
+  /** Every change of any value (a window that keeps another window's values in step). */
+  onAny(listener: (ns: string, key: string) => void): () => void {
+    this.anyListeners.add(listener);
+    return () => {
+      this.anyListeners.delete(listener);
+    };
+  }
+
   snapshot(): StateDocument {
     return this.document;
   }
 
   private emit(ns: string, key: string): void {
     const set = this.listeners.get(`${ns}\u0000${key}`);
-    if (!set) return;
-    for (const listener of [...set]) listener();
+    if (set) for (const listener of [...set]) listener();
+    for (const listener of [...this.anyListeners]) listener(ns, key);
   }
 
   private scheduleSave(): void {

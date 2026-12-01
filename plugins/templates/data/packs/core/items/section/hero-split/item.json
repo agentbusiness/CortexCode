@@ -1,0 +1,23 @@
+{
+  "name": "hero-split",
+  "type": "registry:block",
+  "title": "Split hero",
+  "description": "Headline, lead and two actions on the left, a framed product picture on the right.",
+  "files": [
+    { "path": "section.html", "type": "registry:file", "role": "markup" },
+    { "path": "section.css", "type": "registry:file", "role": "style" }
+  ],
+  "categories": ["marketing"],
+  "meta": {
+    "kind": "section",
+    "role": "hero",
+    "tags": ["hero", "marketing", "light", "dark", "medium-density", "product"],
+    "keywords": ["hero", "headline", "landing", "call to action", "product shot", "two columns"],
+    "mood": ["confident", "clean"],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

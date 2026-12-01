@@ -27,6 +27,8 @@ pub mod design;
 pub mod filebrowser;
 #[cfg(feature = "frontier")]
 pub mod frontier;
+#[cfg(feature = "image")]
+pub mod image;
 #[cfg(feature = "lang")]
 pub mod lang;
 #[cfg(feature = "memory")]
@@ -37,6 +39,10 @@ pub mod mesh;
 pub mod model;
 #[cfg(feature = "notify")]
 pub mod notify;
+#[cfg(feature = "preview")]
+pub mod preview;
+#[cfg(feature = "publish")]
+pub mod publish;
 #[cfg(feature = "reports")]
 pub mod reports;
 #[cfg(feature = "research")]
@@ -53,6 +59,8 @@ pub mod security;
 pub mod skills;
 #[cfg(feature = "source")]
 pub mod source;
+#[cfg(feature = "templates")]
+pub mod templates;
 #[cfg(feature = "terminal")]
 pub mod terminal;
 #[cfg(feature = "tools")]
@@ -84,6 +92,10 @@ pub const CATEGORIES: &[(&str, &str)] = &[
     ("runner", "runner@1"),
     ("design", "design@1"),
     ("agentui", "agentui@1"),
+    ("templates", "templates@1"),
+    ("preview", "preview@1"),
+    ("image", "image@1"),
+    ("publish", "publish@1"),
 ];
 
 /// Families: any number of plugins, each in its own category `<family>-<name>` (lowercase letters,

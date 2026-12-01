@@ -1,0 +1,58 @@
+# CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
+# data, UI packages and README together, separable into its own repository (only cc-protocol,
+# cc-lang-kit, cc-stats-kit and @cortex/sdk come from outside). `cortex-pack` builds the folder and
+# packs it into a portable .ccplugin; the frame runs it only as an installed package.
+# Paths are relative to this folder.
+
+[plugin]
+id = "preview"
+name = "Preview"
+version = "0.1.0"
+description = "The project's app, running and kept running: what the project declares (launch.json, a Procfile, its language's dev server, or the command the person gave once) runs as a background job on a free port, is restarted when it crashes, is shown in a browser tab of its own, and what goes wrong in it (build errors, the error screen, exceptions, failed requests) is pushed as events. A project's secrets in the Keychain; Vite pages stamped with their source places."
+license = "UNLICENSED"
+platforms = ["macos", "linux"]
+
+# The logic plugin: a supervised process speaking CPP/1 to the frame (its own Cargo workspace).
+[backend]
+category = "preview"
+contract = "preview@1"
+dir = "backend"
+build = ["cargo", "build", "--release"]
+exec = "backend/target/release/cc-preview"
+provides = [
+  "preview.list", "preview.get", "preview.start.run", "preview.stop", "preview.restart.run",
+  "preview.logs.read", "preview.events.read", "preview.command.set",
+  "preview.secret.set", "preview.secret.list", "preview.secret.values",
+  "preview.skills", "preview.skill",
+  "preview.share.set", "preview.share.get", "preview.shares",
+  "preview.remote.file.read", "preview.remote.rewrite.edit", "preview.remote.save.edit",
+]
+publishes = ["preview.changed", "skills.changed"]
+subscribes = ["project.deleted"]
+# `lang-*.describe`: the language plugins are found with frame.plugins.list (contract lang@1) and
+# asked how the project is served; `lang-*.rewrite` writes a member's hand edit (remote.rs).
+uses = [
+  "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append",
+  "frame.project.get", "frame.plugins.list",
+  "tools.run", "tools.job.status", "tools.job.kill", "tools.artifact",
+  "browser.open", "browser.navigate", "browser.close", "browser.eval", "browser.console", "browser.network",
+  "mesh.share.set", "mesh.share.revoke", "mesh.share.list", "tools.save", "tools.save.many",
+]
+
+# UI packages: one npm workspace rooted at ui/ (own package-lock.json); each package builds
+# <dir>/dist with manifest.json {id, version, slot, entry, css}, which the frame serves.
+[ui]
+dir = "ui"
+build = ["npm", "run", "build"]
+
+# The project card's section: each service with its state, Run the app, Restart, Stop, and one
+# failure card with Fix this.
+[[ui.package]]
+dir = "ui/card"
+id = "preview.card"
+slot = "card.preview@1"
+
+# The plugin's data (skills, the Vite stamping plugin): packed at the same path; the app reads and
+# edits it live in the live folder (<home>/live/plugins/preview/data).
+[data]
+dirs = ["data"]

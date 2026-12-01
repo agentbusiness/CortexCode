@@ -63,6 +63,13 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("prompts/mockup.md", include_str!("../data/prompts/mockup.md")),
     ("prompts/draw.md", include_str!("../data/prompts/draw.md")),
     ("schemas/mockup.json", include_str!("../data/schemas/mockup.json")),
+    ("prompts/style.md", include_str!("../data/prompts/style.md")),
+    ("prompts/section.md", include_str!("../data/prompts/section.md")),
+    ("prompts/new.md", include_str!("../data/prompts/new.md")),
+    ("prompts/new_backend.md", include_str!("../data/prompts/new_backend.md")),
+    ("schemas/style.json", include_str!("../data/schemas/style.json")),
+    ("schemas/new.json", include_str!("../data/schemas/new.json")),
+    ("schemas/new_backend.json", include_str!("../data/schemas/new_backend.json")),
     ("schemas/accept.json", include_str!("../data/schemas/accept.json")),
     ("schemas/steer.json", include_str!("../data/schemas/steer.json")),
     ("schemas/review.json", include_str!("../data/schemas/review.json")),
@@ -82,12 +89,12 @@ pub const ROLES: &[&str] = &[ROLE_CHAT, ROLE_AGENT];
 pub const ROLE_CHAT: &str = "chat";
 pub const ROLE_AGENT: &str = "agent";
 /// Stages the flow runs; each must be configured.
-pub const STAGES: &[&str] = &["ROUTE", "DECIDE", "CHECKS", "REPLY", "DO", "TASK", "ASK", "PLAN", "PLAN_EDIT", "KNOWLEDGE", "LEARN", "PROCEDURE", "DESCRIBE", "CONTRACT", "REVIEW", "MANAGE", "ACCEPT", "STEER", "PLAN_NOTES", "MOCKUP", "DRAW"];
+pub const STAGES: &[&str] = &["ROUTE", "DECIDE", "CHECKS", "REPLY", "DO", "TASK", "ASK", "PLAN", "PLAN_EDIT", "KNOWLEDGE", "LEARN", "PROCEDURE", "DESCRIBE", "CONTRACT", "REVIEW", "MANAGE", "ACCEPT", "STEER", "PLAN_NOTES", "MOCKUP", "DRAW", "STYLE", "SECTION", "NEW", "NEW_BACKEND"];
 /// Fields the flow reads from each constrained stage's output, and the values it can act on.
 /// (stage, fields it reads, the enum field and the values the flow can act on).
 type SchemaNeed = (&'static str, &'static [&'static str], Option<(&'static str, &'static [&'static str])>);
 const SCHEMA_NEEDS: &[SchemaNeed] = &[
-    ("ROUTE", &["work", "route"], Some(("route", &["ANSWER", "LOOKUP", "DO", "DELEGATE", "STATUS", "MANAGE", "PLAN", "IMPLEMENT", "MOCKUP"]))),
+    ("ROUTE", &["work", "route"], Some(("route", &["ANSWER", "LOOKUP", "DO", "DELEGATE", "STATUS", "MANAGE", "PLAN", "IMPLEMENT", "MOCKUP", "NEW"]))),
     ("DECIDE", &["missing", "route"], Some(("route", &["MORE", "ANSWER", "DO", "DELEGATE", "PLAN"]))),
     ("CHECKS", &["checks"], None),
     ("PLAN", &["goal", "tasks"], None),
@@ -100,6 +107,9 @@ const SCHEMA_NEEDS: &[SchemaNeed] = &[
     ("ACCEPT", &["asks"], None),
     ("STEER", &["kind"], Some(("kind", &["question", "change"]))),
     ("MOCKUP", &["mockup", "title", "screens", "options"], None),
+    ("STYLE", &["page", "palette", "type_pair", "scale"], None),
+    ("NEW", &["starter", "needs_data"], None),
+    ("NEW_BACKEND", &["backend"], None),
 ];
 const EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh"];
 

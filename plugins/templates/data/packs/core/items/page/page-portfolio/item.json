@@ -1,0 +1,44 @@
+{
+  "name": "page-portfolio",
+  "type": "registry:page",
+  "title": "Portfolio site",
+  "description": "A studio or maker's site: minimal hero, gallery, team, contact details and a form.",
+  "registryDependencies": [
+    "nav-centered",
+    "hero-minimal",
+    "gallery-grid",
+    "stats-band",
+    "team-grid",
+    "contact-details",
+    "form-contact",
+    "footer-simple"
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "content",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "portfolio",
+      "studio site",
+      "agency",
+      "work",
+      "about us"
+    ],
+    "mood": [
+      "refined",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

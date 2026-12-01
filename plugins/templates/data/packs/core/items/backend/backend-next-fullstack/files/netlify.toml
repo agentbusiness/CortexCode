@@ -1,0 +1,5 @@
+# Netlify builds Next.js with its own runtime. The database is a managed Postgres (DATABASE_URL),
+# files an S3-compatible store (STORAGE=s3 and the S3_ names): the disk does not last there.
+[build]
+  command = "npm run db:migrate && npm run build"
+  publish = ".next"

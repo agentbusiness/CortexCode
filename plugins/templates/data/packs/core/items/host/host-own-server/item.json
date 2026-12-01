@@ -1,0 +1,38 @@
+{
+  "name": "host-own-server",
+  "type": "registry:item",
+  "title": "My own server",
+  "description": "Any server with Docker, such as a small rented one: everything runs there.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "functions",
+      "containers"
+    ],
+    "keywords": [
+      "vps",
+      "hetzner",
+      "docker",
+      "self-hosted",
+      "server"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "functions",
+      "containers"
+    ],
+    "verified": "",
+    "free": "Only what the server costs.",
+    "cli": "docker",
+    "config_file": "compose.yaml"
+  }
+}

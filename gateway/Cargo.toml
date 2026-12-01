@@ -1,0 +1,41 @@
+[package]
+name = "cortex-gateway"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.94"
+publish = false
+description = "The share gateway (docs/BUILDER-PLAN.md 8.5, 10.3): one binary with a wildcard certificate for *.<domain> that serves people's sites and guest links, reaching their computers over the mesh (cortex/gateway/1)."
+
+# Own workspace: a server program built on its own, not a plugin.
+[workspace]
+
+[[bin]]
+name = "cortex-gateway"
+path = "src/main.rs"
+
+[dependencies]
+# The wire (CPP/1 envelopes) and the shapes it shares with the apps: `contracts::mesh` (sites,
+# access, the ALPNs) and `contracts::service` (a guest's page file).
+cc-protocol = { path = "../protocol", features = ["mesh", "service"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.53", features = ["full"] }
+toml = "1.2.1"
+iroh = "1.4"
+rustls = { version = "0.23.37", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12", "logging"] }
+# The publish gate's formats, the same crates and versions as `plugins/publish/backend`: a
+# password's Argon2id hash in PHC form, invitation links signed with HMAC-SHA256.
+argon2 = "0.5.3"
+hmac = "0.12.1"
+sha2 = "0.10.9"
+hex = "0.4.3"
+getrandom = "0.3.4"
+base64 = "0.23.1"
+data-encoding = "2"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[profile.release]
+debug = 1

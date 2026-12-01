@@ -1,0 +1,329 @@
+{
+  "name": "backend-postgres-set",
+  "type": "registry:item",
+  "title": "Postgres set",
+  "description": "Accounts, data and files that grow: Postgres, S3-style storage, Better Auth, in Docker Compose.",
+  "files": [
+    {
+      "path": "files/server/package.json",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/package.json"
+    },
+    {
+      "path": "files/server/tsconfig.json",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/tsconfig.json"
+    },
+    {
+      "path": "files/server/drizzle.config.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/drizzle.config.ts"
+    },
+    {
+      "path": "files/server/src/env.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/env.ts"
+    },
+    {
+      "path": "files/server/src/db/schema.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/db/schema.ts"
+    },
+    {
+      "path": "files/server/src/db/index.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/db/index.ts"
+    },
+    {
+      "path": "files/server/src/auth.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/auth.ts"
+    },
+    {
+      "path": "files/server/src/mail.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/mail.ts"
+    },
+    {
+      "path": "files/server/src/session.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/session.ts"
+    },
+    {
+      "path": "files/server/src/storage/index.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/storage/index.ts"
+    },
+    {
+      "path": "files/server/src/storage/disk.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/storage/disk.ts"
+    },
+    {
+      "path": "files/server/src/storage/sign.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/storage/sign.ts"
+    },
+    {
+      "path": "files/server/src/storage/s3.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/storage/s3.ts"
+    },
+    {
+      "path": "files/server/src/routes/notes.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/routes/notes.ts"
+    },
+    {
+      "path": "files/server/src/routes/files.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/routes/files.ts"
+    },
+    {
+      "path": "files/server/src/index.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/src/index.ts"
+    },
+    {
+      "path": "files/server/scripts/migrate.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/scripts/migrate.ts"
+    },
+    {
+      "path": "files/server/scripts/seed.ts",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/scripts/seed.ts"
+    },
+    {
+      "path": "files/claude/launch.json",
+      "type": "registry:file",
+      "role": "launch",
+      "target": ".claude/launch.json"
+    },
+    {
+      "path": "files/dockerignore",
+      "type": "registry:file",
+      "role": "append",
+      "target": ".dockerignore"
+    },
+    {
+      "path": "files/Dockerfile",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "Dockerfile"
+    },
+    {
+      "path": "files/gitignore",
+      "type": "registry:file",
+      "role": "append",
+      "target": ".gitignore"
+    },
+    {
+      "path": "files/server/scripts/backup.sh",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/scripts/backup.sh"
+    },
+    {
+      "path": "files/server/scripts/restore.sh",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "server/scripts/restore.sh"
+    },
+    {
+      "path": "files/compose.yaml",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "compose.yaml"
+    },
+    {
+      "path": "files/render.yaml",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "render.yaml"
+    },
+    {
+      "path": "files/railway.json",
+      "type": "registry:file",
+      "role": "overlay",
+      "target": "railway.json"
+    },
+    {
+      "path": "files/env.example",
+      "type": "registry:file",
+      "role": "append",
+      "target": ".env.example"
+    },
+    {
+      "path": "files/AGENTS.md",
+      "type": "registry:file",
+      "role": "append",
+      "target": "AGENTS.md"
+    }
+  ],
+  "dependencies": [
+    "hono@4.9.9",
+    "@hono/node-server@1.19.5",
+    "@hono/zod-validator@0.7.3",
+    "zod@4.1.11",
+    "drizzle-orm@0.44.5",
+    "better-auth@1.3.27",
+    "nodemailer@7.0.6",
+    "@aws-sdk/client-s3@3.896.0",
+    "@aws-sdk/s3-request-presigner@3.896.0",
+    "tsx@4.20.6",
+    "pg@8.16.3"
+  ],
+  "devDependencies": [
+    "drizzle-kit@0.31.4",
+    "typescript@5.9.2",
+    "@types/node@24.5.2",
+    "@types/nodemailer@7.0.2",
+    "@types/pg@8.15.5"
+  ],
+  "categories": [
+    "backend"
+  ],
+  "variables": [
+    {
+      "name": "title",
+      "type": "text",
+      "label": "App name",
+      "default": "My app"
+    }
+  ],
+  "steps": [
+    {
+      "title": "Write the first migration",
+      "with_secrets": true,
+      "run": "npx drizzle-kit generate --name first-tables"
+    },
+    {
+      "title": "Start the development database",
+      "with_secrets": true,
+      "run": "docker compose -f ../compose.yaml up -d --wait db storage",
+      "optional": true
+    },
+    {
+      "title": "Make the development tables",
+      "with_secrets": true,
+      "run": "npm run db:migrate",
+      "optional": true
+    },
+    {
+      "title": "Add the development data",
+      "with_secrets": true,
+      "run": "npm run seed",
+      "optional": true
+    }
+  ],
+  "secrets": [
+    {
+      "name": "BETTER_AUTH_SECRET",
+      "generate": "random-64",
+      "note": "Signs sign-in sessions and upload addresses"
+    },
+    {
+      "name": "POSTGRES_PASSWORD",
+      "generate": "password",
+      "note": "The development database's password"
+    },
+    {
+      "name": "S3_SECRET_ACCESS_KEY",
+      "generate": "password",
+      "note": "The development file store's key"
+    }
+  ],
+  "meta": {
+    "kind": "backend",
+    "tags": [
+      "backend",
+      "postgres",
+      "accounts",
+      "uploads",
+      "compose",
+      "team"
+    ],
+    "keywords": [
+      "postgres",
+      "database server",
+      "accounts",
+      "sign in",
+      "file storage",
+      "s3",
+      "many users",
+      "growing data",
+      "docker compose"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; Hono (MIT), Drizzle ORM 0.44 (Apache-2.0), node-postgres (MIT), Better Auth (MIT), PostgreSQL (PostgreSQL licence), RustFS (Apache-2.0), Mailpit (MIT), AWS SDK (Apache-2.0).",
+    "preview": "",
+    "hosts": [
+      "local",
+      "own-server",
+      "render",
+      "railway",
+      "northflank",
+      "digitalocean",
+      "coolify",
+      "dokploy"
+    ],
+    "frameworks": [
+      "vite-react",
+      "astro",
+      "sveltekit",
+      "nuxt",
+      "hono",
+      "vite"
+    ],
+    "dir": "server",
+    "pins": [
+      "hono@4.9.9",
+      "@hono/node-server@1.19.5",
+      "@hono/zod-validator@0.7.3",
+      "zod@4.1.11",
+      "drizzle-orm@0.44.5",
+      "drizzle-kit@0.31.4",
+      "pg@8.16.3",
+      "better-auth@1.3.27",
+      "nodemailer@7.0.6",
+      "@aws-sdk/client-s3@3.896.0",
+      "@aws-sdk/s3-request-presigner@3.896.0",
+      "tsx@4.20.6",
+      "typescript@5.9.2",
+      "postgres:17.6-alpine",
+      "rustfs/rustfs:1.0.0-alpha.62",
+      "axllent/mailpit:v1.27.9",
+      "node:22-bookworm-slim"
+    ],
+    "commands": {
+      "dev": "npm --prefix server run dev",
+      "migrate": "npm --prefix server run db:migrate",
+      "generate": "npm --prefix server run db:generate",
+      "seed": "npm --prefix server run seed",
+      "backup": "npm --prefix server run backup",
+      "restore": "npm --prefix server run restore",
+      "test": "npm --prefix server run typecheck"
+    },
+    "verified": ""
+  }
+}

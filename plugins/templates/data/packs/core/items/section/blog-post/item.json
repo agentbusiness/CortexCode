@@ -1,0 +1,51 @@
+{
+  "name": "blog-post",
+  "type": "registry:block",
+  "title": "Blog article body",
+  "description": "Article with meta line, title, byline, lead, subheadings, pull quote, figure and inline code.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "blog-post",
+    "tags": [
+      "blog-post",
+      "content",
+      "medium-density",
+      "light",
+      "dark",
+      "editorial",
+      "tech"
+    ],
+    "keywords": [
+      "article",
+      "blog post",
+      "reading",
+      "long form",
+      "story",
+      "typography"
+    ],
+    "mood": [
+      "editorial",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "name": "palette-nordic",
+  "type": "registry:theme",
+  "title": "Nordic",
+  "description": "Cool grey blues with little colour: Scandinavian calm for productivity and studios.",
+  "cssVars": {
+    "light": {
+      "accent": "#537994",
+      "accent-soft": "#e3f1fb",
+      "accent-text": "#ffffff",
+      "background": "#f7fbfe",
+      "border": "#dae1e6",
+      "danger": "#d4302e",
+      "muted": "#616a71",
+      "shadow-color": "#161b20",
+      "success": "#11813c",
+      "surface": "#fefeff",
+      "surface-2": "#eef3f7",
+      "text": "#10171c",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#83aac7",
+      "accent-soft": "#242f37",
+      "accent-text": "#0c1013",
+      "background": "#0a1015",
+      "border": "#30363b",
+      "danger": "#e8605b",
+      "muted": "#8d9398",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#141a1f",
+      "surface-2": "#1e252a",
+      "text": "#ebeff2",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "productivity",
+      "architecture",
+      "minimal"
+    ],
+    "keywords": [
+      "grey blue",
+      "scandinavian",
+      "calm",
+      "minimal",
+      "cool"
+    ],
+    "mood": [
+      "calm",
+      "cool"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-graphite",
+      "palette-harbor",
+      "palette-glacier"
+    ]
+  }
+}

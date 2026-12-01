@@ -27,8 +27,8 @@ use crate::skills;
 use crate::syntax::dedupe_qnames;
 use cc_protocol::contracts::contract_of;
 use cc_protocol::contracts::lang::{
-    self, Diagnostic, Description, DiagnosticsParams, ExtractParams, ExtractResult, FileFacts, InstallResult, LanguageInfo, PositionParams, ServerInfo, SkillInfo, SkillParams,
-    Runner, Server, SkillResult, SourceFile, Verifier, methods, topics,
+    self, Diagnostic, Description, DiagnosticsParams, ExtractParams, ExtractResult, FileFacts, InstallResult, LanguageInfo, PositionParams, RewriteParams, RewriteResult,
+    RewriteTarget, Runner, Server, ServerInfo, SkillInfo, SkillParams, SkillResult, SourceFile, Verifier, methods, topics,
 };
 use cc_protocol::contracts::lifecycle::{Hello, ProbeCheck, ProbeReport};
 use cc_protocol::{BoxFuture, Call, Ctx, Plugin, PluginEnv, RpcError, codes, parse_params, run_plugin, to_value};
@@ -98,6 +98,17 @@ pub trait LanguagePack: Send + Sync + 'static {
         Err(RpcError::new(codes::UNAVAILABLE, "Value tracing is not supported for this language; read the function's source."))
     }
     fn has_value_trace(&self) -> bool { false }
+    /// The files whose exact edits the pack writes, and the operations ([`Description::rewrite`]).
+    /// Empty (the default): the pack serves no `rewrite`.
+    fn rewrite_targets(&self) -> Vec<RewriteTarget> {
+        Vec::new()
+    }
+    /// One exact edit (blocking: reads project files). Answers every case it does not write with
+    /// a reason ([`cc_protocol::contracts::lang::reasons`]), never with a guess; errors only for
+    /// what the caller got wrong (a path outside the root, a file that cannot be read).
+    fn rewrite(&self, _params: RewriteParams) -> Result<RewriteResult, RpcError> {
+        Err(RpcError::new(codes::UNAVAILABLE, "This plugin does not edit files; hand the change to the model."))
+    }
     /// The probe's sample.
     fn sample(&self) -> Sample;
     /// Commands that check work in this language.
@@ -340,6 +351,9 @@ impl<P: LanguagePack> LangPlugin<P> {
         if self.shared.pack.has_value_trace() {
             methods.push(format!("{}.{}", self.shared.category, methods::VALUE_TRACE));
         }
+        if !self.shared.pack.rewrite_targets().is_empty() {
+            methods.push(format!("{}.{}", self.shared.category, methods::REWRITE));
+        }
         methods
     }
 
@@ -397,6 +411,7 @@ impl<P: LanguagePack> LangPlugin<P> {
             caches: pack.caches(),
             runs: pack.runs(),
             servers: pack.servers(),
+            rewrite: pack.rewrite_targets(),
         }
     }
 
@@ -478,6 +493,12 @@ impl<P: LanguagePack> LangPlugin<P> {
                 let pack = self.shared.pack.clone();
                 let result = tokio::task::spawn_blocking(move || pack.value_trace(request)).await
                     .map_err(|error| RpcError::internal(error.to_string()))??;
+                to_value(&result)
+            }
+            methods::REWRITE => {
+                let request: RewriteParams = parse_params(params)?;
+                let pack = self.shared.pack.clone();
+                let result = tokio::task::spawn_blocking(move || pack.rewrite(request)).await.map_err(|error| RpcError::internal(error.to_string()))??;
                 to_value(&result)
             }
             methods::DIAGNOSTICS => {

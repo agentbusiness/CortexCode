@@ -8,6 +8,7 @@
 # Rust build output
 # ---------------------------------------------------------------------------
 target/
+plugins/publish/gate/target-*/
 **/*.rs.bk
 rustc-ice-*.txt
 
@@ -28,6 +29,8 @@ pnpm-debug.log*
 
 # Release outputs (scripts/release-*.sh; their configuration .env.release is covered by .env.*)
 /artifacts/
+# The publish gate's Linux binaries, built by the release scripts before the plugin is packed
+plugins/publish/data/gate/cx-gate-*
 
 # Packaged plugins and app bundles
 *.ccplugin
@@ -92,3 +95,4 @@ Thumbs.db
 *.swp
 *.swo
 *~
+plugins/image/backend/vendor/onnxruntime/

@@ -46,10 +46,15 @@ export interface TurnActions extends PlanActions {
 const RESUMED = 'resumed';
 /** A note the Design view writes for edits made by hand (`purpose`); the model reads it as a host note. */
 const HAND_EDIT = 'design_edit';
+/** The route NEW made a project (`{project_id, session_id, root, starter}`): offer to open it. */
+const NEW_DONE = 'new_done';
 
-/** Whether a block is a hand-edit note: said in the conversation as it happened, not folded into the work. */
+/** A host note drawn for the person as itself, not folded into the work's activity line: hand
+ * edits (of a mockup or of the running app), and a project the conversation made. */
 function isHandEdit(block: Block): boolean {
-  return block.kind === 'entry' && block.entry.kind === kinds.NOTE && str(block.entry.data.purpose) === HAND_EDIT;
+  if (block.kind !== 'entry' || block.entry.kind !== kinds.NOTE) return false;
+  const purpose = str(block.entry.data.purpose);
+  return purpose === HAND_EDIT || (purpose === NEW_DONE && str(block.entry.data.project_id) !== '');
 }
 
 /** A turn's blocks in reading order: each run of scaffolding as one group, everything else as itself. */
@@ -321,6 +326,7 @@ function EntryView({ entry, actions }: { entry: JournalEntry; actions: TurnActio
       // the header of its section (TurnView), not a note.
       if (!str(data.text) || str(data.purpose) === 'task_start') return null;
       if (str(data.purpose) === HAND_EDIT) return <HandEdits entry={entry} />;
+      if (str(data.purpose) === NEW_DONE && str(data.project_id)) return <NewProjectDone entry={entry} />;
       return <p className="cx-note" data-seq={entry.seq}>{str(data.text)}</p>;
     case PLAN:
       return <PlanCard entry={entry} actions={actions} />;
@@ -351,7 +357,34 @@ function PluginEntry({ entry }: { entry: JournalEntry }) {
   );
 }
 
-/** Hand edits of a mockup, one line each, as the person did them ("You moved Format above Period."). */
+/**
+ * A project the conversation made (route NEW): its name and one button that opens it, in the
+ * conversation where the request goes on (the note's `session_id`), else the project itself.
+ */
+function NewProjectDone({ entry }: { entry: JournalEntry }) {
+  const selection = useSelection();
+  const projectId = str(entry.data.project_id);
+  const sessionId = str(entry.data.session_id);
+  const root = str(entry.data.root);
+  const name = root.split('/').filter(Boolean).pop() || 'the new project';
+  return (
+    <ol className="sources-list cx-single" data-seq={entry.seq}>
+      <li>
+        <button type="button" className="stream-row" onClick={() => selection.select(projectId, sessionId || null)} title={root || undefined}>
+          <span className="dot" aria-hidden />
+          <span className="who">New project</span>
+          <span className="subject">{name}</span>
+          <span className="row-end">open</span>
+        </button>
+      </li>
+    </ol>
+  );
+}
+
+/**
+ * Hand edits of a mockup, or of the running app (`source: "live"`, no `mockup_id`), one line
+ * each, as the person did them ("You moved Format above Period.").
+ */
 function HandEdits({ entry }: { entry: JournalEntry }) {
   const edits = Array.isArray(entry.data.edits) ? entry.data.edits.filter((edit): edit is string => typeof edit === 'string' && edit.trim() !== '') : [];
   const said = (edit: string) => {
@@ -359,7 +392,8 @@ function HandEdits({ entry }: { entry: JournalEntry }) {
     const line = /^you\b/i.test(text) ? text : `You ${text.charAt(0).toLowerCase()}${text.slice(1)}`;
     return /[.!?]$/.test(line) ? line : `${line}.`;
   };
-  if (edits.length === 0) return <p className="cx-note" data-seq={entry.seq}>You edited the mockup by hand.</p>;
+  const live = str(entry.data.source) === 'live';
+  if (edits.length === 0) return <p className="cx-note" data-seq={entry.seq}>{live ? 'You changed the running app by hand.' : 'You edited the mockup by hand.'}</p>;
   return (
     <div className="cx-hand-edits" data-seq={entry.seq}>
       {edits.map((edit, index) => <p key={index} className="cx-note">{said(edit)}</p>)}

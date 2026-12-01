@@ -18,7 +18,10 @@
 //!   written for people and models alike (the host turns them into model tools).
 //! - Where a call may come from: `read` and `send` from any member; `edit` and `run` only from
 //!   apps on the same machine (a session runs where its project is, so its calls are local there). There is
-//!   nothing to set: what a plugin declares is always shared under these rules.
+//!   nothing to set: what a plugin declares is always shared under these rules. A thing the person
+//!   shared explicitly (a running app, a board: [`Role`], [`scope_of`]) is reached by the roles of
+//!   its shares instead, which is the one way `edit` crosses computers; guests reach `read` and
+//!   `send` of their link's scope only ([`GUEST_APP`]).
 //! - Who it is for: the provider declares it ([`Audience`]), so no app names another app's
 //!   service to keep it from its model. `models` (the default) may be a model tool; `apps` is for
 //!   apps' own code; `peers` is for the apps that share the same service themselves, and the mesh
@@ -61,6 +64,112 @@ impl Access {
     pub fn from_anywhere(self) -> bool {
         matches!(self, Access::Read | Access::Send)
     }
+}
+
+/// What a share lets a member, or a guest, do with one thing it names (a running app, a board):
+/// recorded per share by the providing computer's mesh, with the person's consent
+/// (`mesh.share.set`, `docs/BUILDER-PLAN.md` 10.2.4 and D10.1). Ordered: each role allows what
+/// the ones before it allow.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// Look: the `read` verbs, and seeing a running app through a forward.
+    View,
+    /// Look and say something: also the `send` verbs (a comment of the caller's own).
+    Comment,
+    /// Also change it: the `create`, `edit` and `delete` verbs, from another computer too.
+    Edit,
+}
+
+impl Role {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::View => "view",
+            Role::Comment => "comment",
+            Role::Edit => "edit",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Role> {
+        match text.trim() {
+            "view" => Some(Role::View),
+            "comment" => Some(Role::Comment),
+            "edit" => Some(Role::Edit),
+            _ => None,
+        }
+    }
+
+    /// Whether this role covers `needed`.
+    pub fn allows(self, needed: Role) -> bool {
+        self >= needed
+    }
+
+    /// The role a method's verb needs on a shared scope; None for `run`/`stop` (never from
+    /// another computer).
+    pub fn needed_for(access: Access) -> Option<Role> {
+        match access {
+            Access::Read => Some(Role::View),
+            Access::Send => Some(Role::Comment),
+            Access::Edit => Some(Role::Edit),
+            Access::Run => None,
+        }
+    }
+
+    /// The roles a guest's link may carry: a guest never edits.
+    pub fn for_guests(self) -> bool {
+        self != Role::Edit
+    }
+}
+
+/// The params that name the one thing a call is about, and the kind of scope each names: a
+/// shared call whose params carry one of them is about `<kind>:<id>` (`preview:<preview id>`,
+/// `board:<mockup id>`), and the providing mesh checks the shares on that scope. A service names
+/// its thing with these params so that a share can reach it; nothing else is declared.
+pub const SCOPE_PARAMS: &[(&str, &str)] = &[("preview_id", "preview"), ("mockup_id", "board")];
+
+/// The scope a call's params name ([`SCOPE_PARAMS`], the first found), as `<kind>:<id>`.
+pub fn scope_of(params: &Value) -> Option<String> {
+    SCOPE_PARAMS.iter().find_map(|(param, kind)| params.get(*param).and_then(Value::as_str).map(str::trim).filter(|id| !id.is_empty()).map(|id| format!("{kind}:{id}")))
+}
+
+/// A scope's kind and id (`preview:proj:web` -> `("preview", "proj:web")`).
+pub fn split_scope(scope: &str) -> Option<(&str, &str)> {
+    let (kind, id) = scope.split_once(':')?;
+    (!kind.is_empty() && !id.is_empty()).then_some((kind, id))
+}
+
+/// The param that carries a scope kind's id ([`SCOPE_PARAMS`] read backwards).
+pub fn scope_param(kind: &str) -> Option<&'static str> {
+    SCOPE_PARAMS.iter().find(|(_, known)| *known == kind).map(|(param, _)| *param)
+}
+
+/// The rules for a shared call from another computer, since the share roles (2026-11-30):
+///
+/// 1. A scope nobody shared explicitly (no share recorded for it): as before, `read` and `send`
+///    from any member, `edit` and `run` only from apps on the same machine.
+/// 2. A scope shared explicitly: every call that names it needs the role its verb asks
+///    ([`Role::needed_for`]) in a share to that member or to the whole mesh. `edit` from another
+///    computer is taken only this way, so a person's consent on the share is what lets a member
+///    change a thing; `run` never crosses computers.
+/// 3. A guest (`Caller::app` is [`GUEST_APP`]) reaches only `read` and `send` methods of the
+///    scope its link names, within its link's role, and only methods of a service whose audience
+///    is not `peers`.
+pub const GUEST_APP: &str = "guest";
+
+/// The verb a service's page method ends with: a guest's browser loads a scope's page and its
+/// files through it (`mesh.guest.invite {page}`); params `{<scope param>: id, path}`, answer
+/// [`PageFile`].
+pub const PAGE_READ: &str = "page.read";
+
+/// One file of a page a guest's browser loads.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct PageFile {
+    /// HTTP status, 200 when absent.
+    #[serde(default)]
+    pub status: u16,
+    pub content_type: String,
+    /// The bytes, base64 (standard alphabet).
+    pub data: String,
 }
 
 /// The verbs a shared method may end with, and what each may do.

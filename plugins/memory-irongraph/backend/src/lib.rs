@@ -7,6 +7,7 @@
 
 pub mod app;
 pub mod attributes;
+pub mod catalog;
 pub mod db;
 pub mod engine;
 pub mod facts;

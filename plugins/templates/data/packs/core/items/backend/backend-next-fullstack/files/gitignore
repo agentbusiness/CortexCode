@@ -1,0 +1,4 @@
+# Data, sign-in and files: data and copies stay on this computer
+.env
+data/
+backups/

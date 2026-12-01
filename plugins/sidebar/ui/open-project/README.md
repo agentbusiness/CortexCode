@@ -1,6 +1,6 @@
 # @cortex-ui/sidebar-open-project
 
-Open project: the native folder dialog, then frame.project.open; its caret menu adds New project from GitHub (a clone into the dev folder).
+Open project: the native folder dialog, then frame.project.open; its caret menu adds New project from GitHub (a clone into the dev folder). New project makes one from a starter of the template library (`templates.list`, `templates.search`, `templates.get`, `templates.project.create.run`, its `templates.progress` lines), then sends the typed sentence to a new conversation in it.
 
 - **Plugin id:** `sidebar.open-project`
 - **Slot:** `sidebar.actions@1`
@@ -18,8 +18,8 @@ React, ReactDOM and `@cortex/sdk` are peer dependencies the workbench provides.
 - **Workbench state read:** none
 - **Workbench state written:** `projectId`, `sessionId`, `settings.open`
 - **Own durable state (survives hot swaps):** none
-- **Frame methods called:** `frame.project.list`, `frame.project.open`, `vcs.clone`, `vcs.dev_folder.set`, `vcs.github.repos`, `vcs.github.status`
-- **Topics followed:** `plugin.swapped`, `project.changed`
+- **Frame methods called:** `frame.project.list`, `frame.project.open`, `frame.project.get`, `frame.session.create`, `chatflow-coding.turn`, `templates.list`, `templates.search`, `templates.get`, `templates.preview.get`, `templates.project.create.run`, `vcs.clone`, `vcs.dev_folder.set`, `vcs.github.repos`, `vcs.github.status`
+- **Topics followed:** `plugin.swapped`, `project.changed`, `templates.changed`, `templates.progress`
 
 Styles use the theme's tokens and primitives only (`ui/verify/tokens.mjs` checks). Nothing is
 imported from the renderer or from another plugin: the package builds alone (`ui/verify/standalone.mjs`).

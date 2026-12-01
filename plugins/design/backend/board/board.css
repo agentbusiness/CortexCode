@@ -254,3 +254,16 @@ body.cx-compare[data-embedded] #views,body.cx-compare[data-embedded] #again,body
 @media (prefers-reduced-motion:reduce){
   *{transition:none !important;animation:none !important;scroll-behavior:auto !important;}
 }
+
+/* ─── who else is here (presence.js): a mark and a name per person, never stored ─── */
+.cx-peer{position:absolute;pointer-events:none;z-index:6;}
+.cx-peer i{position:absolute;left:-3px;top:-3px;width:7px;height:7px;background:var(--peer);}
+.cx-peer span{position:absolute;left:7px;top:5px;padding:1px 5px;background:var(--peer);color:var(--ground);font:500 10px/1.4 var(--font-apparatus);letter-spacing:.06em;text-transform:uppercase;white-space:nowrap;}
+.cx-peer.tone-0,.cx-hl.peer.tone-0{--peer:var(--counter);}
+.cx-peer.tone-1,.cx-hl.peer.tone-1{--peer:var(--rubric-lift);}
+.cx-peer.tone-2,.cx-hl.peer.tone-2{--peer:var(--ink-2);}
+.cx-peer.tone-3,.cx-hl.peer.tone-3{--peer:var(--rubric-deep);}
+.cx-hl.peer{border-color:var(--peer);border-style:dashed;}
+/* A guest's name, in the board's own bar. */
+.cx-guest-name{display:inline-flex;align-items:center;gap:6px;}
+.cx-guest-name input{font:400 13px/1.4 var(--font-reading);color:var(--ink);background:var(--ground);border:0;border-bottom:1px solid var(--rule-2);padding:2px 4px;width:14em;}

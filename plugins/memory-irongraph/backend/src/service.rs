@@ -286,6 +286,8 @@ pub const PROVIDES: &[&str] = &[
     methods::QUEUE_PUBLISH,
     methods::QUEUE_TAKE,
     methods::QUEUE_ACK,
+    methods::CATALOG_PUT,
+    methods::CATALOG_SEARCH,
 ];
 
 /// Who calls a security method: a command in the model's shells names its session
@@ -1724,6 +1726,14 @@ impl Memory {
                 to_value(&self.graph_store().await?.query(p).await?)
             }
             methods::GRAPH_MACHINE => to_value(self.graph_store().await?.machine()),
+            methods::CATALOG_PUT => {
+                let p: cc_protocol::contracts::memory::CatalogPutParams = parse_params(params)?;
+                to_value(&crate::catalog::put(&*self.graph_store().await?, p).await?)
+            }
+            methods::CATALOG_SEARCH => {
+                let p: cc_protocol::contracts::memory::CatalogSearchParams = parse_params(params)?;
+                to_value(&crate::catalog::search(&*self.graph_store().await?, p).await?)
+            }
             methods::STREAM_APPEND => {
                 let p: StreamAppendParams = parse_params(params)?;
                 let first_offset = self.streams().await?.append(&p.topic, &p.records, p.retention_days).await?;

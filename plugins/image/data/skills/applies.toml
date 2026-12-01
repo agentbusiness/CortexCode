@@ -1,0 +1,4 @@
+# The projects each skill can help in (the format of the language and skills plugins). A skill not
+# listed applies to every project.
+
+# `image-assets` is not listed: any project may need a picture, also an empty one.

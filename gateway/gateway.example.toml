@@ -1,0 +1,54 @@
+# The share gateway's configuration: written by the operator, read at start
+# (`cortex-gateway --config /etc/cortex-gateway/gateway.toml`). Unknown keys are refused.
+
+# The domain whose subdomains the gateway serves: https://<site>.<domain>, https://g-<token>.<domain>.
+domain = "example.net"
+
+# Where the gateway keeps its own records, the sites' files (by content), its key and its secret.
+data_dir = "/var/lib/cortex-gateway"
+
+# Where it listens.
+https = "0.0.0.0:443"
+http = "0.0.0.0:80"
+
+# Relay servers for the mesh connections (empty: the built-in https://relay.athlera.ai).
+relays = []
+
+# Only these computers (their mesh keys) may put sites and guest links here. Empty: any computer
+# (a public gateway; the quotas below apply to each). A person's own gateway lists their keys
+# (`cx mesh status` shows a computer's key).
+allow = []
+
+# Per computer.
+max_sites_per_node = 20
+max_bytes_per_node = 2_000_000_000
+# Files a computer sent that no site of its uses yet (removed after an hour).
+max_unreferenced_bytes_per_node = 500_000_000
+
+# Requests per second and burst, per visitor address and per site.
+ip_rate = 20
+ip_burst = 200
+site_rate = 200
+site_burst = 2000
+
+# Sites taken down (a takedown request that was upheld): answered 451 with the notice below. The
+# file is read again when it changes; one site name per line, `#` starts a comment.
+takedown_file = "/etc/cortex-gateway/takedown.txt"
+takedown_notice = "This site was taken down after a report. Write to abuse@example.net."
+
+# The wildcard certificate for *.<domain>, from Let's Encrypt over DNS-01 by `lego`
+# (https://go-acme.github.io/lego/, MIT), which supports many DNS providers: `dns` names one
+# (`cloudflare` first). The provider's token comes from the environment lego reads
+# (CLOUDFLARE_DNS_API_TOKEN for Cloudflare), set in the service's environment file, never here.
+[acme]
+lego = "/usr/local/bin/lego"
+email = "ops@example.net"
+dns = "cloudflare"
+# You accept the certificate authority's terms by setting this (lego's --accept-tos).
+accept_tos = false
+# Let's Encrypt's staging server while trying the setup out.
+staging = false
+
+# Or a certificate the operator renews by other means (both files PEM); then [acme] is not used.
+# cert_file = "/etc/cortex-gateway/fullchain.pem"
+# key_file = "/etc/cortex-gateway/privkey.pem"

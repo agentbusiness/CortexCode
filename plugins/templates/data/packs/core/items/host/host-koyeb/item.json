@@ -1,0 +1,30 @@
+{
+  "name": "host-koyeb",
+  "type": "registry:item",
+  "title": "Koyeb",
+  "description": "Containers that scale to zero.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "containers"
+    ],
+    "keywords": [
+      "koyeb",
+      "containers"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "free": "A small free instance.",
+    "cli": "brew install koyeb/tap/koyeb"
+  }
+}

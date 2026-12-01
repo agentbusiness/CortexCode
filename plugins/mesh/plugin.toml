@@ -23,10 +23,17 @@ provides = [
   "mesh.status", "mesh.pair.start", "mesh.pair.join", "mesh.pair.cancel", "mesh.members", "mesh.revoke",
   "mesh.leave", "mesh.name", "mesh.card", "mesh.peers", "mesh.call", "mesh.place", "mesh.place.end",
   "mesh.capacity", "mesh.projects", "mesh.link", "mesh.claim", "mesh.release", "mesh.reserve",
+  "mesh.lend", "mesh.allow", "mesh.services", "mesh.service.call",
+  "mesh.share.set", "mesh.share.revoke", "mesh.share.list",
+  "mesh.preview.list", "mesh.preview.open", "mesh.preview.close",
+  "mesh.follow", "mesh.unfollow", "mesh.presence.send",
+  "mesh.guest.invite", "mesh.guest.revoke", "mesh.guest.list",
+  "mesh.site.publish", "mesh.site.unpublish", "mesh.image.push", "mesh.file.send",
 ]
 subscribes = ["model.", "plugin.state", "plugin.swapped", "session.changed", "project.", "memory.knowledge.changed"]
-publishes = ["mesh.changed"]
-uses = ["frame.machine", "frame.plugins.list", "frame.project.list", "frame.session.list", "memory.knowledge.list", "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append", "memory.stream.read", "memory.stream.topics", "memory.settings.get", "memory.settings.set", "model.info", "model.slots", "model.metrics", "agents.scheduler", "container.list"]
+# Also the events a followed member sends (`mesh.follow`: `design.boards.changed`), marked `via`.
+publishes = ["mesh.changed", "mesh.presence", "design.boards.changed"]
+uses = ["frame.machine", "frame.plugins.list", "frame.project.list", "frame.session.list", "memory.knowledge.list", "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append", "memory.stream.read", "memory.stream.topics", "memory.settings.get", "memory.settings.set", "model.info", "model.slots", "model.metrics", "agents.scheduler", "container.list", "preview.get", "image.machine.get", "browser.open", "browser.navigate", "browser.close", "frame.subscribe"]
 
 # Defaults for the frame config's [plugin.config] table (the frame config's values win).
 [backend.config]
@@ -34,6 +41,20 @@ uses = ["frame.machine", "frame.plugins.list", "frame.project.list", "frame.sess
 # networks. Empty: the built-in relay (relay.athlera.ai). A company with its own iroh relay lists
 # its URL here, and it is used in place of the built-in one. n0's public relays are never used.
 relays = []
+# The share gateway (`gateway/`, docs/BUILDER-PLAN.md 8.5): its key, and optionally its address as
+# an invitation's ticket. Empty: no gateway is set up yet, and guest links and gateway sites answer
+# so in plain words. The project's own gateway's key is written here once it is deployed (not yet:
+# verified = "").
+gateway = ""
+gateway_addr = ""
+# The loopback port that serves members' running apps here (http://<project>-<port>.localhost:<port>).
+# 0: the built-in 41380.
+preview_port = 0
+# A server node only (node/): the invitation it joins with by itself, written once by the person
+# who installs it, and the method prefixes its members may call there as its own window would
+# (`publish.`, `container.`), so the person's computers deploy to it. Empty on a person's computer.
+join = ""
+serve_members = []
 
 # UI packages: one npm workspace rooted at ui/ (own package-lock.json); each package builds
 # <dir>/dist with manifest.json {id, version, slot, entry, css}, which the frame serves.

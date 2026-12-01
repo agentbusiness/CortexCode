@@ -1,0 +1,90 @@
+{
+  "name": "type-elegant-display",
+  "type": "registry:style",
+  "title": "Elegant display",
+  "description": "DM Serif Display titles over clean DM Sans: refined contrast for fashion and hospitality.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"DM Sans\", ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "font-heading": "\"DM Serif Display\", ui-serif, Georgia, \"Times New Roman\", serif",
+      "font-mono": "\"DM Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.6",
+      "leading-tight": "1.15",
+      "text-2xl": "2.369rem",
+      "text-3xl": "3.157rem",
+      "text-4xl": "4.209rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.333rem",
+      "text-sm": "0.75rem",
+      "text-xl": "1.777rem",
+      "text-xs": "0.563rem",
+      "tracking-heading": "-0.01em",
+      "weight-body": "400",
+      "weight-heading": "400"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "DM Serif Display",
+      "fallback": "ui-serif, Georgia, \"Times New Roman\", serif",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "DM Sans",
+      "fallback": "ui-sans-serif, system-ui, -apple-system, \"Segoe UI\", sans-serif",
+      "weights": [
+        400,
+        500
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "DM Mono",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "mixed",
+      "fashion",
+      "beauty",
+      "hospitality"
+    ],
+    "keywords": [
+      "display serif",
+      "elegant",
+      "fashion",
+      "hotel",
+      "restaurant"
+    ],
+    "mood": [
+      "elegant",
+      "refined"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-instrument",
+      "type-newspaper",
+      "type-avant-garde"
+    ]
+  }
+}

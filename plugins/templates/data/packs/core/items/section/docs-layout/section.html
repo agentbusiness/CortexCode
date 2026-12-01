@@ -1,0 +1,29 @@
+<section class="docs-layout">
+  <nav class="docs-layout__side" aria-label="Documentation">
+    <p class="docs-layout__group" data-fill="nav group">Getting started</p>
+    <ul class="docs-layout__nav">
+      <li><a class="docs-layout__link" href="#install" data-fill="nav link">Install</a></li>
+      <li><a class="docs-layout__link docs-layout__link--current" href="#first-sync" aria-current="page" data-fill="nav link">Your first sync</a></li>
+      <li><a class="docs-layout__link" href="#config" data-fill="nav link">Configuration file</a></li>
+    </ul>
+    <p class="docs-layout__group" data-fill="nav group">Guides</p>
+    <ul class="docs-layout__nav">
+      <li><a class="docs-layout__link" href="#conflicts" data-fill="nav link">Resolving conflicts</a></li>
+      <li><a class="docs-layout__link" href="#schedules" data-fill="nav link">Scheduled syncs</a></li>
+      <li><a class="docs-layout__link" href="#teams" data-fill="nav link">Sharing with a team</a></li>
+    </ul>
+  </nav>
+  <article class="docs-layout__content">
+    <p class="docs-layout__crumb" data-fill="breadcrumb">Getting started / Your first sync</p>
+    <h1 class="docs-layout__title" data-fill="page title">Your first sync</h1>
+    <p class="docs-layout__p" data-fill="paragraph">Shelfsync copies a folder to any number of devices and keeps them identical. This page walks through linking two laptops.</p>
+    <h2 class="docs-layout__h2" data-fill="subheading">1. Link the folder</h2>
+    <p class="docs-layout__p" data-fill="paragraph">Run this in the folder you want to share. It prints a short code for the second device.</p>
+    <pre class="docs-layout__pre"><code data-fill="code">shelfsync link ./photos
+# share code: 4F7-Q2K</code></pre>
+    <aside class="docs-layout__note" data-fill="note">Codes expire after ten minutes. Run the command again if yours has timed out.</aside>
+    <h2 class="docs-layout__h2" data-fill="subheading">2. Join from the other device</h2>
+    <p class="docs-layout__p" data-fill="paragraph">Enter the code with <code class="docs-layout__inline">shelfsync join</code>. Files start copying straight away.</p>
+    <p class="docs-layout__next"><a class="docs-layout__link" href="#config" data-fill="next link">Next: Configuration file</a></p>
+  </article>
+</section>

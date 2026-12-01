@@ -9,8 +9,9 @@
 //! | `/screen/<mockup_id>/<version or "latest">/assets/<file>` | a file of that version's assets |
 //! | `/compare/<mockup_id>/<screen_id>?url=<built url>` | the compare page |
 //! | `/present/<mockup_id>` | present mode |
-//! | `POST /call` | `{method, params}` -> `{ok: true, result}` or `{ok: false, error}` |
+//! | `POST /call` | `{method, params}` -> `{ok: true, result}` or `{ok: false, error}`; with `member` (a member's node id), the member's board through the mesh, read and comment only |
 //! | `/events` | server-sent events: each `design.changed` as `data: <json>` |
+//! | `/member/<node>/screen/<mockup_id>/<version or "latest">/<screen_id>` and `…/assets/<file>` | a member's screen and its files (`design.boards.*` through `mesh.service.call`) |
 //!
 //! A screen is served with a content policy that lets it load only from this origin (pictures
 //! alone from anywhere) and connect to nothing, so a screen's own scripts cannot reach
@@ -42,6 +43,8 @@ const BOARD: &[(&str, &str)] = &[
     ("icons.js", include_str!("../board/icons.js")),
     ("effects.js", include_str!("../board/effects.js")),
     ("notes.js", include_str!("../board/notes.js")),
+    ("presence.js", include_str!("../board/presence.js")),
+    ("guest.js", include_str!("../board/guest.js")),
 ];
 
 const HEAD_BYTES: usize = 64 << 10;
@@ -199,7 +202,7 @@ async fn respond_error(stream: &mut TcpStream, error: &RpcError) -> std::io::Res
     respond_text(stream, status, &error.message).await
 }
 
-fn board_file(name: &str) -> Option<&'static str> {
+pub(crate) fn board_file(name: &str) -> Option<&'static str> {
     BOARD.iter().find(|(file, _)| *file == name).map(|(_, content)| *content)
 }
 
@@ -253,10 +256,74 @@ async fn call(server: &Server, request: &Request) -> Value {
         return refused("`method` must be a design.* method");
     };
     let params = body.get("params").cloned().filter(|params| !params.is_null()).unwrap_or_else(|| json!({}));
+    if let Some(member) = body.get("member").and_then(Value::as_str).filter(|member| !member.is_empty()) {
+        return match member_method(&server.core, member, method, params).await {
+            Ok(result) => json!({ "ok": true, "result": result }),
+            Err(error) => json!({ "ok": false, "error": error }),
+        };
+    }
     match server.core.dispatch(method, params).await {
         Ok(result) => json!({ "ok": true, "result": result }),
         Err(error) => json!({ "ok": false, "error": error }),
     }
+}
+
+/// A node id as the mesh writes it: hex.
+fn valid_node(node: &str) -> bool {
+    !node.is_empty() && node.len() <= 128 && node.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// A board call for a member's mockup, carried to the member's shared service: looking and
+/// commenting only (the member's own board edits it). Every call the read-only board makes
+/// (`board.js`, `comment.js`, `notes.js`, `icons.js`, `compare.js`, `present.js`; `presence.js`
+/// goes through the pane, not here) is mapped to its `design.boards.*` method or refused plainly.
+async fn member_method(core: &Core, member: &str, method: &str, params: Value) -> Result<Value, RpcError> {
+    use cc_protocol::contracts::design::{boards, methods};
+    if !valid_node(member) {
+        return Err(RpcError::invalid_params("`member` is not a computer of your network"));
+    }
+    let changed_there = |what: &str| Err(RpcError::new(codes::CONTRACT_VIOLATION, format!("This board is on another computer: {what} there. Here you can look at it and comment.")));
+    let shared = match method {
+        methods::MOCKUP_GET => boards::GET,
+        methods::SCREEN_READ => boards::SCREEN_READ,
+        methods::COMMENT_LIST => boards::COMMENT_LIST,
+        methods::COMMENT_CREATE => boards::COMMENT_SEND,
+        // The member's styles stay there: the board offers none for a board it only shows.
+        methods::STYLES_READ => return Ok(json!({ "tokens": [], "parts": [] })),
+        // A comment that lost its part is marked by the board that holds it.
+        methods::COMMENT_EDIT | methods::COMMENT_DELETE => return changed_there("its comments are changed"),
+        methods::SCREEN_EDIT | methods::SCREENS_EDIT | methods::SCREEN_WRITE | methods::SCREEN_DELETE | methods::VERSION_RESTORE | methods::APPROVE => return changed_there("its screens are changed"),
+        methods::NOTE_CREATE | methods::NOTE_EDIT | methods::NOTE_DELETE => return changed_there("its notes are written"),
+        methods::ICONS_LIST | methods::ICONS_READ => return changed_there("icons are added"),
+        methods::COMPARE_RUN => return changed_there("it is compared with the built app"),
+        _ => return changed_there("it is changed"),
+    };
+    core.member_call(member, shared, params).await
+}
+
+/// A member's screen as a whole page, or one of its files.
+async fn member_screen(core: &Core, member: &str, mockup_id: &str, version: &str, screen_id: &str) -> Result<String, RpcError> {
+    use cc_protocol::contracts::design::boards;
+    let mut params = json!({ "mockup_id": mockup_id, "screen_id": screen_id });
+    if let Some(n) = version_of(version)? {
+        params["version"] = json!(n);
+    }
+    let read = core.member_call(member, boards::SCREEN_READ, params).await?;
+    let text = |name: &str| read.get(name).and_then(Value::as_str).unwrap_or_default().to_owned();
+    let name = read.get("screen").and_then(|screen| screen.get("name")).and_then(Value::as_str).unwrap_or("Screen").to_owned();
+    Ok(crate::html::Document::parse(&text("html")).page(&text("css"), &name))
+}
+
+async fn member_asset(core: &Core, member: &str, mockup_id: &str, version: &str, file: &str) -> Result<(String, Vec<u8>), RpcError> {
+    use cc_protocol::contracts::design::boards;
+    let mut params = json!({ "mockup_id": mockup_id, "name": file });
+    if let Some(n) = version_of(version)? {
+        params["version"] = json!(n);
+    }
+    let read = core.member_call(member, boards::ASSET_READ, params).await?;
+    let bytes = read.get("data").and_then(Value::as_str).and_then(crate::browser::base64_decode).ok_or_else(|| RpcError::not_found("no such file"))?;
+    let mime = read.get("mime").and_then(Value::as_str).filter(|mime| !mime.is_empty()).map(str::to_owned).unwrap_or_else(|| mime_of(file).to_owned());
+    Ok((mime, bytes))
 }
 
 async fn connection(server: Arc<Server>, mut stream: TcpStream) -> std::io::Result<()> {
@@ -282,6 +349,18 @@ async fn connection(server: Arc<Server>, mut stream: TcpStream) -> std::io::Resu
         (_, ["present", mockup_id]) if get && valid_id(mockup_id) => respond(&mut stream, "200 OK", "text/html; charset=utf-8", Some(BOARD_POLICY), board_file("present.html").unwrap_or("").as_bytes()).await,
         (_, ["compare", mockup_id, screen_id]) if get && valid_id(mockup_id) && valid_id(screen_id) => {
             respond(&mut stream, "200 OK", "text/html; charset=utf-8", Some(COMPARE_POLICY), board_file("compare.html").unwrap_or("").as_bytes()).await
+        }
+        (_, ["member", member, "screen", mockup_id, version, "assets", file]) if get && valid_node(member) && valid_id(mockup_id) && valid_file_name(file) => {
+            match member_asset(&server.core, member, mockup_id, version, file).await {
+                Ok((mime, bytes)) => respond(&mut stream, "200 OK", &mime, Some(SCREEN_POLICY), &bytes).await,
+                Err(error) => respond_error(&mut stream, &error).await,
+            }
+        }
+        (_, ["member", member, "screen", mockup_id, version, screen_id]) if get && valid_node(member) && valid_id(mockup_id) && valid_id(screen_id) => {
+            match member_screen(&server.core, member, mockup_id, version, screen_id).await {
+                Ok(page) => respond(&mut stream, "200 OK", "text/html; charset=utf-8", Some(SCREEN_POLICY), page.as_bytes()).await,
+                Err(error) => respond_error(&mut stream, &error).await,
+            }
         }
         (_, ["screen", mockup_id, version, "assets", file]) if get && valid_id(mockup_id) && valid_file_name(file) => {
             let found = match version_of(version) {

@@ -1,0 +1,51 @@
+{
+  "name": "sign-up-card",
+  "type": "registry:block",
+  "title": "Sign-up with benefits",
+  "description": "Account form with name, email, password and terms, beside a short list of what the trial gives.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "account"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "sign-up",
+    "tags": [
+      "sign-up",
+      "account",
+      "medium-density",
+      "light",
+      "dark",
+      "fitness",
+      "saas"
+    ],
+    "keywords": [
+      "sign up",
+      "register",
+      "create account",
+      "free trial",
+      "onboarding",
+      "form"
+    ],
+    "mood": [
+      "friendly",
+      "encouraging"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

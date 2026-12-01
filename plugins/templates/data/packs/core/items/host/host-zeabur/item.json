@@ -1,0 +1,29 @@
+{
+  "name": "host-zeabur",
+  "type": "registry:item",
+  "title": "Zeabur",
+  "description": "Containers and databases from a repository.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "containers"
+    ],
+    "keywords": [
+      "zeabur",
+      "containers"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "free": "A free trial, then a small monthly cost."
+  }
+}

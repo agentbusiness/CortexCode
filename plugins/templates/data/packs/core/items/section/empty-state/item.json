@@ -1,0 +1,51 @@
+{
+  "name": "empty-state",
+  "type": "registry:block",
+  "title": "Empty state",
+  "description": "Drawn empty folder, a short explanation and two actions; for a list or view with nothing in it yet.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "application"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "empty",
+    "tags": [
+      "empty",
+      "application",
+      "low-density",
+      "light",
+      "dark",
+      "app",
+      "productivity"
+    ],
+    "keywords": [
+      "empty state",
+      "no data",
+      "first run",
+      "onboarding",
+      "blank",
+      "placeholder"
+    ],
+    "mood": [
+      "friendly",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

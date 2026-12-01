@@ -1,0 +1,51 @@
+{
+  "name": "footer-columns",
+  "type": "registry:block",
+  "title": "Footer with link columns",
+  "description": "Brand and tagline, three columns of links and a legal line; for sites with many pages.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "footer",
+    "tags": [
+      "footer",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "saas",
+      "finance"
+    ],
+    "keywords": [
+      "footer",
+      "links",
+      "sitemap",
+      "columns",
+      "legal",
+      "company"
+    ],
+    "mood": [
+      "clean",
+      "professional"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

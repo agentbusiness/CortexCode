@@ -742,6 +742,35 @@ impl ProjectLog {
         Some(record)
     }
 
+    /// Record several edits this plugin made as one step (`(path, before, after, mode)` each), so
+    /// one undo puts all of them back. A file whose `after` the log already knows is left out;
+    /// nothing is recorded when every file is.
+    pub fn record_edits(&self, who: &Attribution, edits: &[(String, Option<Vec<u8>>, Option<Vec<u8>>, u32)]) -> Option<TimelineRecord> {
+        let mut state = lock(&self.state);
+        let active = active_set(&state.records);
+        let mut files = Vec::new();
+        for (path, before, after, mode) in edits {
+            if let Ok(known) = Self::last_known(&state.records, &active, path)
+                && known == after.as_deref().map(hash_hex)
+            {
+                continue;
+            }
+            let found = Found { path: path.clone(), before: before.clone(), after: after.clone(), mode: *mode };
+            let Some(file) = self.file_change(&found) else { continue };
+            if let Some(after) = &found.after {
+                state.stats.insert(path.clone(), (after.len() as u64, 0));
+            }
+            files.push(file);
+        }
+        if files.is_empty() {
+            return None;
+        }
+        let record = self.append(&mut state, who, files, Vec::new());
+        drop(state);
+        self.publish(record.seq);
+        Some(record)
+    }
+
     /// Record what changed on disk since the log last looked, attributed to `who`.
     pub fn reconcile(&self, who: &Attribution) -> Option<TimelineRecord> {
         let mut state = lock(&self.state);

@@ -47,7 +47,7 @@ function CommentField({ initial, busy, save, onSave, onCancel }: { initial: stri
   );
 }
 
-export function CommentRail({ comments, screens, numbers, orphaned, draft, hot, busy, open, onSaveDraft, onCancelDraft, onShow, onEdit, onDelete, onSend }: {
+export function CommentRail({ comments, screens, numbers, orphaned, draft, hot, busy, open, onSaveDraft, onCancelDraft, onShow, onEdit, onDelete, onSend, from }: {
   comments: DesignComment[];
   screens: Screen[];
   /** The number each comment's pin carries on the board (a resolved comment has no pin). */
@@ -65,6 +65,8 @@ export function CommentRail({ comments, screens, numbers, orphaned, draft, hot, 
   onEdit: (comment: DesignComment, change: { text?: string; state?: string }) => void;
   onDelete: (comment: DesignComment) => void;
   onSend: () => void;
+  /** Another computer's board: comments are only added here, each goes there as it is saved. */
+  from?: string;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const rail = useRef<HTMLElement>(null);
@@ -89,6 +91,7 @@ export function CommentRail({ comments, screens, numbers, orphaned, draft, hot, 
         </div>
       )}
       {comments.length === 0 && !draft && <p className="hint">Click any part of a screen and write what you think. Each comment stays pinned to its part.</p>}
+      {from && <p className="hint">This board is {from}’s. Each comment you save goes to {from} with your name.</p>}
       {comments.map((comment) => {
         const on = comment.id === hot;
         const working = busy === `comment:${comment.id}`;
@@ -117,22 +120,24 @@ export function CommentRail({ comments, screens, numbers, orphaned, draft, hot, 
               : (
                 <>
                   <p>{comment.text}</p>
-                  <div className="cx-design-acts">
+                  {!from && <div className="cx-design-acts">
                     <button type="button" className="cx-design-act" disabled={working} onClick={(event) => { event.stopPropagation(); setEditing(comment.id); }}>Edit</button>
                     {comment.state === 'resolved'
                       ? <button type="button" className="cx-design-act" disabled={working} onClick={(event) => { event.stopPropagation(); onEdit(comment, { state: 'open' }); }}>Open again</button>
                       : <button type="button" className="cx-design-act" disabled={working} onClick={(event) => { event.stopPropagation(); onEdit(comment, { state: 'resolved' }); }}>Resolve</button>}
                     <button type="button" className="cx-design-act warn" disabled={working} onClick={(event) => { event.stopPropagation(); onDelete(comment); }}>Delete</button>
-                  </div>
+                  </div>}
                 </>
               )}
           </div>
         );
       })}
-      <button type="button" className="detent send cx-design-send" data-action="send" disabled={open === 0 || busy !== null} onClick={onSend}
-        title={open === 0 ? 'No comment is waiting to be sent' : 'Cortex gets each comment with its part and a picture of it'}>
-        {busy === 'send' ? 'Sending…' : `Send ${open} comment${open === 1 ? '' : 's'}`}
-      </button>
+      {!from && (
+        <button type="button" className="detent send cx-design-send" data-action="send" disabled={open === 0 || busy !== null} onClick={onSend}
+          title={open === 0 ? 'No comment is waiting to be sent' : 'Cortex gets each comment with its part and a picture of it'}>
+          {busy === 'send' ? 'Sending…' : `Send ${open} comment${open === 1 ? '' : 's'}`}
+        </button>
+      )}
     </aside>
   );
 }
@@ -319,13 +324,28 @@ export function HistoryRail({ mockup, versions, artifacts, exported, busy, onRes
  * What differs between the approved screen and the built page, in words, one difference each, as
  * the compare page measured it. A press on one lights its box up on the built page.
  */
-export function CompareRail({ result, running, problem, active, onShow }: {
+/** What of a difference a hand fix can set: its text, or one CSS property (not the part's place or size). */
+const NOT_SET_BY_HAND = new Set(['presence', 'x', 'y', 'width', 'height', 'overflow', 'overlap']);
+
+/** A difference whose exact place the built page stamps (`file:line:col`) and whose value can be set by hand. */
+export function fixable(difference: { property: string; source?: string | null }): boolean {
+  return Boolean(difference.source && /:\d+:\d+$/.test(difference.source)) && !NOT_SET_BY_HAND.has(difference.property);
+}
+
+export function CompareRail({ result, running, problem, active, onShow, fix, busy, onFix, onKeep, onDrop }: {
   result: CompareResult | null;
   running: boolean;
   /** Why the last check could not be made. */
   problem: string | null;
   active: number;
   onShow: (index: number) => void;
+  /** A hand fix waiting for Keep: which difference, the line saying where it lands, the Keep word. */
+  fix?: { index: number; line: string; keep: string | null } | null;
+  busy?: boolean;
+  /** Set the approved value in the source (only differences with a stamped place). */
+  onFix?: (index: number) => void;
+  onKeep?: () => void;
+  onDrop?: () => void;
 }) {
   const rail = useRef<HTMLElement>(null);
   // The difference pressed on the built page comes into view here.
@@ -351,6 +371,23 @@ export function CompareRail({ result, running, problem, active, onShow }: {
           <span className="ap live">{index + 1} · {difference.property || 'part'}</span>
           <p>{difference.text || `${difference.property}: approved ${difference.expected}, built ${difference.actual}`}</p>
           {difference.source && <p className="cx-design-file" title={difference.source}>{difference.source}</p>}
+          {fix && fix.index === index ? (
+            <div className="cx-design-acts" role="status" onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => {
+                event.stopPropagation();
+                if (event.key === 'Escape') onDrop?.();
+              }}>
+              <p>{fix.line}</p>
+              <button type="button" className="detent" data-action="drop-fix" onClick={onDrop}>Drop</button>
+              <span className="grow" />
+              {fix.keep && <button type="button" className="detent send" data-action="keep-fix" disabled={busy} autoFocus onClick={onKeep}>{busy ? 'Keeping…' : fix.keep}</button>}
+            </div>
+          ) : onFix && fixable(difference) && (
+            <div className="cx-design-acts">
+              <button type="button" className="cx-design-act" data-action="fix" disabled={busy || Boolean(fix)} title="Write the approved value into the code, by hand, without Cortex"
+                onClick={(event) => { event.stopPropagation(); onFix(index); }}>Use the approved {difference.property === 'text' ? 'text' : 'value'}</button>
+            </div>
+          )}
         </div>
       ))}
     </aside>

@@ -1,0 +1,41 @@
+{
+  "name": "page-blog-index",
+  "type": "registry:page",
+  "title": "Blog index",
+  "description": "A blog's front page: post list, a newsletter sign-up and a simple footer.",
+  "registryDependencies": [
+    "nav-bar",
+    "hero-minimal",
+    "blog-list",
+    "newsletter-box",
+    "footer-simple"
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "content",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "blog",
+      "journal",
+      "articles",
+      "news",
+      "index page"
+    ],
+    "mood": [
+      "editorial",
+      "friendly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

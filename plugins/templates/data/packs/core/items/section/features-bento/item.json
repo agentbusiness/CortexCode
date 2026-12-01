@@ -1,0 +1,51 @@
+{
+  "name": "features-bento",
+  "type": "registry:block",
+  "title": "Bento feature grid",
+  "description": "Feature tiles of mixed sizes in a bento grid, one large tile with a picture; for modern products.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "features",
+    "tags": [
+      "features",
+      "marketing",
+      "high-density",
+      "light",
+      "dark",
+      "saas",
+      "science"
+    ],
+    "keywords": [
+      "bento",
+      "features",
+      "tiles",
+      "grid",
+      "mosaic",
+      "modern"
+    ],
+    "mood": [
+      "modern",
+      "bold"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

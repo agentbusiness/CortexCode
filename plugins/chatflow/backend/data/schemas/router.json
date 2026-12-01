@@ -37,7 +37,8 @@
         "MANAGE",
         "PLAN",
         "IMPLEMENT",
-        "MOCKUP"
+        "MOCKUP",
+        "NEW"
       ]
     },
     "skills": {

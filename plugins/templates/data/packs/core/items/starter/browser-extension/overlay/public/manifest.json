@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "{{title}}",
+  "version": "0.1.0",
+  "description": "{{title}}",
+  "action": { "default_popup": "index.html", "default_title": "{{title}}" },
+  "background": { "service_worker": "background.js", "type": "module" },
+  "permissions": ["storage", "activeTab"]
+}

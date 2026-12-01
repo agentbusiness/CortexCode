@@ -1,0 +1,52 @@
+{
+  "name": "table-toolbar",
+  "type": "registry:block",
+  "title": "Data table with toolbar",
+  "description": "Table of records with search, status filter, export button, status pills and a row count.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "application"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "table",
+    "tags": [
+      "table",
+      "application",
+      "high-density",
+      "light",
+      "dark",
+      "commerce",
+      "admin"
+    ],
+    "keywords": [
+      "table",
+      "data table",
+      "orders",
+      "filter",
+      "search",
+      "admin",
+      "list view"
+    ],
+    "mood": [
+      "neutral",
+      "efficient"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

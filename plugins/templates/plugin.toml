@@ -1,0 +1,39 @@
+# CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
+# data and README together, separable into its own repository (only cc-protocol, cc-lang-kit and
+# cc-stats-kit come from outside). `cortex-pack` builds the folder and packs it into a portable
+# .ccplugin; the frame runs it only as an installed package.
+# Paths are relative to this folder.
+
+[plugin]
+id = "templates"
+name = "Templates"
+version = "0.1.0"
+description = "The library a first draft and a new project start from: palettes, type pairs, scales, page sections, pages, project starters and backends, in one format (a superset of the shadcn registry item). Searched by structure and meaning, mixed by the host, palettes from one colour (HCT), a style applied to a mockup in one move, and a new project made from a starter with its preview running. A small core pack ships with it; the full pack is fetched on first use."
+license = "UNLICENSED"
+platforms = ["macos", "linux"]
+
+[backend]
+category = "templates"
+contract = "templates@1"
+dir = "backend"
+build = ["cargo", "build", "--release"]
+exec = "backend/target/release/cc-templates"
+provides = [
+  "templates.list", "templates.get", "templates.search", "templates.mix", "templates.palette.from_color",
+  "templates.apply_style", "templates.project.create.run", "templates.job.get", "templates.preview.get",
+  "templates.packs.list", "templates.pack.fetch.run", "templates.skills", "templates.skill",
+]
+publishes = ["templates.progress", "templates.changed", "skills.changed"]
+# `preview.start.run` and `preview.secret.set` are optional: without a preview plugin a new project
+# opens without one, and a backend's secrets are not kept.
+uses = [
+  "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query",
+  "memory.stream.append", "memory.stream.read", "memory.catalog.put", "memory.catalog.search",
+  "design.mockup.get", "design.screens.edit",
+  "tools.run", "frame.project.open", "preview.start.run", "preview.secret.set",
+]
+
+# The plugin's data: the item schema, the core pack and the skills. Packed at the same path; the
+# app reads them live in the live folder (<home>/live/plugins/templates/data).
+[data]
+dirs = ["data"]

@@ -233,6 +233,16 @@ the index stops; opening it again before that withdraws the close (`cx project c
 a missing root, the progress of a held index, closing it by name and while it is indexed, and
 re-opening it).
 
+## Catalogs (a plugin's own items, searched by meaning)
+
+`memory.catalog.put {catalog, items: [{key, text, tags}]}` and `memory.catalog.search {catalog,
+query, tags?, limit}` (`src/catalog.rs`, the same file in CortexTerm) keep a plugin's library (the
+templates plugin's palettes, sections and starters) as `(:CatalogItem {key: <catalog>/<key>, name,
+catalog, text, tags})-[:IN]->(:Catalog)-[:ON]->(:Machine)` in the main project's WORKSPACE layer,
+written through the graph's own put. A put is the catalog whole: absent keys are retired. A search
+binds the catalog's live items with every tag asked, then ranks them with the automatic embedding
+index (`semantic_nodes`); items not embedded yet are counted in `pending`.
+
 ## Notes (cited knowledge)
 
 `memory.note.add | search | list | remove` keep cited notes (research findings: claim, verbatim

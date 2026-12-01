@@ -1,0 +1,104 @@
+/* Design tokens: every colour, font and size of the deck comes from here. */
+:root {
+  --bg: #f7f5f0;
+  --fg: #1c1d21;
+  --muted: #6b6d75;
+  --accent: #c2410c;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-heading: var(--font-body);
+  --size-title: clamp(2.5rem, 7vw, 5.5rem);
+  --size-heading: clamp(1.75rem, 4.5vw, 3.25rem);
+  --size-body: clamp(1.1rem, 2.4vw, 1.75rem);
+  --slide-pad: clamp(1.5rem, 6vw, 6rem);
+  --gap: 1.25em;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: var(--size-body);
+  line-height: 1.4;
+}
+
+.slide {
+  position: fixed;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--gap);
+  padding: var(--slide-pad);
+}
+
+.slide.is-active {
+  display: flex;
+}
+
+.slide--title {
+  align-items: flex-start;
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-family: var(--font-heading);
+  line-height: 1.1;
+}
+
+h1 {
+  font-size: var(--size-title);
+}
+
+h2 {
+  font-size: var(--size-heading);
+  color: var(--accent);
+}
+
+ul {
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+li + li {
+  margin-top: 0.5em;
+}
+
+img {
+  max-width: 100%;
+  max-height: 60vh;
+}
+
+.counter {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1rem;
+  margin: 0;
+  font-size: 0.6em;
+  color: var(--muted);
+}
+
+/* Printing gives one slide per page, so "Save as PDF" makes a handout. */
+@media print {
+  @page {
+    size: 1280px 720px;
+    margin: 0;
+  }
+  .slide {
+    position: relative;
+    display: flex;
+    width: 1280px;
+    height: 720px;
+    break-after: page;
+  }
+  .counter {
+    display: none;
+  }
+}

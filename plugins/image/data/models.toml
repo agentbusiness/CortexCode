@@ -1,0 +1,189 @@
+# The picture models and the helper models, as data: a new model is a new table here, no code.
+#
+# Every file is pinned by Hugging Face repository, revision, path, size and SHA-256, and lives in
+# the models folder every Cortex app shares (~/.cortex-models/<org>-<repo>/<revision>/<file>,
+# docs/SHARED-MODELS.md); it is downloaded on first use, one copy per computer.
+#
+# `verified` is empty until a person has checked the value against its source (the model card,
+# the licence text, a measurement on the target machine). The revisions, sizes and digests below
+# were read from the Hugging Face API on 2026-11-30; the licences from the cards' metadata; the
+# memory numbers are estimates from docs/BUILDER-PLAN.md 9.1 and 9.3. None is checked yet.
+#
+# The models are tried in the order of `order`: the first whose `min_memory_bytes` the machine's
+# memory for the graphics processor reaches is the one this computer uses.
+
+# The sizes a picture is made in, by name: width and height in pixels (multiples of 16). `hint`
+# is added to the prompt.
+[sizes.square]
+width = 1024
+height = 1024
+
+[sizes.wide]
+width = 1344
+height = 768
+
+[sizes.tall]
+width = 768
+height = 1344
+
+[sizes.banner]
+width = 1536
+height = 640
+
+[sizes.icon]
+width = 1024
+height = 1024
+hint = "a single centred subject on a plain background, simple shapes, no text"
+
+# What the machine keeps free beside the models, and how memory is judged.
+[machine]
+# Kept free for the system and the app itself.
+reserve_bytes = 1_073_741_824
+verified = ""
+
+# ---------------------------------------------------------------------------------------------
+# FLUX.2 klein 4B: the first choice. Makes and changes pictures, takes reference pictures.
+[models.flux2-klein-4b]
+order = 1
+label = "FLUX.2 klein 4B"
+license = "Apache-2.0"
+license_verified = ""
+can_edit = true
+references = true
+# The machine's memory for the graphics processor (macOS: Metal's working set; Linux: the card's)
+# from which it is chosen.
+min_memory_bytes = 21_474_836_480
+# Peak with every part in memory, and with one stage at a time (prompt, then picture, then
+# pixels in tiles).
+peak_bytes = 11_811_160_064
+staged_peak_bytes = 5_905_580_032
+memory_verified = ""
+# Edits run at most this size (longer side, pixels); larger pictures are edited in a smaller copy
+# of the region and pasted back.
+edit_max_side = 1024
+
+[models.flux2-klein-4b.files.diffusion]
+key = "diffusion_model_path"
+repo = "leejet/FLUX.2-klein-4B-GGUF"
+revision = "3b1f5a9dc3abb32238b053aeb3d823c30afdacbd"
+name = "flux-2-klein-4b-Q4_0.gguf"
+bytes = 2_460_378_560
+sha256 = "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4"
+license = "Apache-2.0"
+verified = ""
+
+[models.flux2-klein-4b.files.text_encoder]
+key = "llm_path"
+repo = "unsloth/Qwen3-4B-GGUF"
+revision = "22c9fc8a8c7700b76a1789366280a6a5a1ad1120"
+name = "Qwen3-4B-Q4_K_M.gguf"
+bytes = 2_497_281_312
+sha256 = "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a"
+license = "Apache-2.0"
+verified = ""
+
+[models.flux2-klein-4b.files.vae]
+key = "vae_path"
+repo = "black-forest-labs/FLUX.2-klein-4B"
+revision = "e7b7dc27f91deacad38e78976d1f2b499d76a294"
+name = "vae/diffusion_pytorch_model.safetensors"
+bytes = 168_120_878
+sha256 = "ca70d2202afe6415bdbcb8793ba8cd99fd159cfe6192381504d6c4d3036e0f04"
+license = "Apache-2.0"
+verified = ""
+
+# Options of the engine's context (stable-diffusion.cpp `sd_ctx_opt_t` keys, docs/guides/c_api.md
+# at the vendored commit). `run_once` is set by the plugin: true when the stages run one at a time.
+[models.flux2-klein-4b.context]
+flash_attn = true
+enable_mmap = true
+
+# Options of each picture (`sd_img_gen_opt_t` keys).
+[models.flux2-klein-4b.sample]
+"sample.steps" = 4
+"sample.method" = "euler"
+"sample.guidance.txt_cfg" = 1.0
+"vae_tiling.enabled" = true
+
+# ---------------------------------------------------------------------------------------------
+# Z-Image Turbo: for smaller machines. Makes pictures; does not change them.
+[models.z-image-turbo]
+order = 2
+label = "Z-Image Turbo"
+license = "Apache-2.0"
+license_verified = ""
+can_edit = false
+references = false
+min_memory_bytes = 12_884_901_888
+peak_bytes = 5_905_580_032
+staged_peak_bytes = 4_294_967_296
+memory_verified = ""
+edit_max_side = 1024
+
+[models.z-image-turbo.files.diffusion]
+key = "diffusion_model_path"
+repo = "leejet/Z-Image-Turbo-GGUF"
+revision = "c61c0e422dc8b541b7548cf33a4ef8302b0f8085"
+name = "z_image_turbo-Q3_K.gguf"
+bytes = 3_143_559_104
+sha256 = "4b44bdaa7814f20d7cf144e3939bd93aa32f50660204dd0c2aea5c5376232980"
+license = "Apache-2.0"
+verified = ""
+
+[models.z-image-turbo.files.text_encoder]
+key = "llm_path"
+repo = "unsloth/Qwen3-4B-Instruct-2507-GGUF"
+revision = "a06e946bb6b655725eafa393f4a9745d460374c9"
+name = "Qwen3-4B-Instruct-2507-Q4_K_M.gguf"
+bytes = 2_497_281_120
+sha256 = "3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597"
+license = "Apache-2.0"
+verified = ""
+
+[models.z-image-turbo.files.vae]
+key = "vae_path"
+repo = "Tongyi-MAI/Z-Image-Turbo"
+revision = "f332072aa78be7aecdf3ee76d5c247082da564a6"
+name = "vae/diffusion_pytorch_model.safetensors"
+bytes = 167_666_902
+sha256 = "f5b59a26851551b67ae1fe58d32e76486e1e812def4696a4bea97f16604d40a3"
+license = "Apache-2.0"
+verified = ""
+
+[models.z-image-turbo.context]
+flash_attn = true
+enable_mmap = true
+
+[models.z-image-turbo.sample]
+"sample.steps" = 8
+"sample.guidance.txt_cfg" = 1.0
+"vae_tiling.enabled" = true
+
+# ---------------------------------------------------------------------------------------------
+# Helper models.
+
+# Cut-outs: BiRefNet lite as ONNX, run by ONNX Runtime on the processor (stable-diffusion.cpp
+# has no segmentation model). Input 1024x1024, ImageNet mean and deviation; output one channel.
+[helpers.cutout]
+label = "BiRefNet lite"
+license = "MIT"
+license_verified = ""
+side = 1024
+repo = "onnx-community/BiRefNet_lite-ONNX"
+revision = "de15b22ba131738a16dff04aab8bdf8dc32e3ac1"
+name = "onnx/model.onnx"
+bytes = 224_005_088
+sha256 = "5600024376f572a557870a5eb0afb1e5961636bef4e1e22132025467d0f03333"
+verified = ""
+
+# Larger copies: Real-ESRGAN x4 through stable-diffusion.cpp's upscaler.
+[helpers.upscale]
+label = "Real-ESRGAN x4"
+license = "BSD-3-Clause"
+license_verified = ""
+repo = "ai-forever/Real-ESRGAN"
+revision = "8110204ebf8d25c031b66c26c2d1098aa831157e"
+name = "RealESRGAN_x4.pth"
+bytes = 67_040_989
+sha256 = "aa00f09ad753d88576b21ed977e97d634976377031b178acc3b5b238df463400"
+verified = ""

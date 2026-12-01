@@ -1,0 +1,51 @@
+{
+  "name": "contact-details",
+  "type": "registry:block",
+  "title": "Contact details with map",
+  "description": "Address, phone, email and opening hours beside a drawn map with a pin and a directions link.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "contact",
+    "tags": [
+      "contact",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "local",
+      "health"
+    ],
+    "keywords": [
+      "contact",
+      "address",
+      "map",
+      "opening hours",
+      "location",
+      "visit us"
+    ],
+    "mood": [
+      "trustworthy",
+      "practical"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

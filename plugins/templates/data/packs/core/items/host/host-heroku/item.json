@@ -1,0 +1,29 @@
+{
+  "name": "host-heroku",
+  "type": "registry:item",
+  "title": "Heroku",
+  "description": "Not offered for new projects.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "avoid",
+      "containers"
+    ],
+    "keywords": [
+      "heroku"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "avoid": "In maintenance only: no new features."
+  }
+}

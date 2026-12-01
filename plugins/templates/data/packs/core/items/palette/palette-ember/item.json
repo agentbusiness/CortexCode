@@ -1,0 +1,73 @@
+{
+  "name": "palette-ember",
+  "type": "registry:theme",
+  "title": "Ember",
+  "description": "Warm orange with toasted neutrals: lively and appetising, for food and consumer apps.",
+  "cssVars": {
+    "light": {
+      "accent": "#c14f02",
+      "accent-soft": "#ffe9e0",
+      "accent-text": "#ffffff",
+      "background": "#fef9f5",
+      "border": "#e6ded8",
+      "danger": "#d4302e",
+      "muted": "#72675e",
+      "shadow-color": "#201914",
+      "success": "#11813c",
+      "surface": "#fffefe",
+      "surface-2": "#f8f1ec",
+      "text": "#1c140e",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#f97c3d",
+      "accent-soft": "#462313",
+      "accent-text": "#130e0a",
+      "background": "#150e09",
+      "border": "#3c342d",
+      "danger": "#e8605b",
+      "muted": "#98918b",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1f1812",
+      "surface-2": "#2a221d",
+      "text": "#f2edea",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "food",
+      "restaurant",
+      "consumer"
+    ],
+    "keywords": [
+      "orange",
+      "warm",
+      "food",
+      "delivery",
+      "bakery"
+    ],
+    "mood": [
+      "warm",
+      "energetic"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-sandstone",
+      "palette-copper",
+      "palette-coral-reef"
+    ]
+  }
+}

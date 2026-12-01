@@ -1,0 +1,51 @@
+{
+  "name": "testimonials-wall",
+  "type": "registry:block",
+  "title": "Testimonial wall",
+  "description": "Six short customer quotes in a card grid with name, role and avatar; social proof for any product.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "testimonials",
+    "tags": [
+      "testimonials",
+      "marketing",
+      "high-density",
+      "light",
+      "dark",
+      "restaurant",
+      "smallbusiness"
+    ],
+    "keywords": [
+      "testimonials",
+      "reviews",
+      "quotes",
+      "customers",
+      "social proof",
+      "wall"
+    ],
+    "mood": [
+      "warm",
+      "trustworthy"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

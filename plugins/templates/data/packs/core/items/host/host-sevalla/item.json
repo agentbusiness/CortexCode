@@ -1,0 +1,31 @@
+{
+  "name": "host-sevalla",
+  "type": "registry:item",
+  "title": "Sevalla",
+  "description": "Containers, databases and static sites.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static",
+      "containers"
+    ],
+    "keywords": [
+      "sevalla",
+      "containers"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static",
+      "containers"
+    ],
+    "verified": "",
+    "free": "Free static sites; containers paid."
+  }
+}

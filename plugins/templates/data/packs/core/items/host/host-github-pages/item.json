@@ -1,0 +1,29 @@
+{
+  "name": "host-github-pages",
+  "type": "registry:item",
+  "title": "GitHub Pages",
+  "description": "Static sites straight from a GitHub repository.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "static"
+    ],
+    "keywords": [
+      "github pages",
+      "static"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "static"
+    ],
+    "verified": "",
+    "free": "Free."
+  }
+}

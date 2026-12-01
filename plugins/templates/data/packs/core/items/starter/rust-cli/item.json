@@ -1,0 +1,38 @@
+{
+  "name": "rust-cli",
+  "type": "registry:item",
+  "title": "Command-line tool (Rust)",
+  "description": "A fast command-line tool in Rust with subcommands, options and help text from clap.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/src/main.rs", "type": "registry:file", "role": "overlay", "target": "src/main.rs" },
+    { "path": "overlay/gitignore", "type": "registry:file", "role": "overlay", "target": ".gitignore" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Tool name (folder and command)", "default": "my-tool" },
+    { "name": "title", "type": "text", "label": "What the tool does, in one line", "default": "A command-line tool" }
+  ],
+  "steps": [
+    { "title": "Create the Rust project", "run": "cargo init --name {{name}} --vcs none" },
+    { "title": "Add clap for arguments", "run": "cargo add clap@4.5.48 --features derive" },
+    { "title": "Add anyhow for errors", "run": "cargo add anyhow@1.0.100" }
+  ],
+  "categories": ["cli"],
+  "meta": {
+    "kind": "starter",
+    "framework": "rust-clap",
+    "tags": ["cli", "rust", "terminal", "tool"],
+    "keywords": ["command line tool", "cli", "terminal tool", "rust program", "script", "automation tool"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay holds the source; the project is made by cargo (MIT or Apache-2.0), with clap and anyhow (MIT or Apache-2.0).",
+    "preview": "",
+    "hosts": ["none"],
+    "requires": ["rust"],
+    "pins": ["clap@4.5.48", "anyhow@1.0.100"],
+    "commands": { "dev": "cargo run -- --help", "build": "cargo build --release", "test": "cargo test" },
+    "verified": "",
+    "backend": "none"
+  }
+}

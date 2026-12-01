@@ -40,7 +40,8 @@ export interface MenuItem {
 
 /**
  * A control that opens a list (`.pick` stating a value, or a `.detent`) and the design's `.menu`
- * under it. Closes on a choice or a click outside.
+ * under it. Closes on a choice or a click outside. An item whose `key` starts with `--` is drawn
+ * as a heading over the items after it (a group's name), not as a choice.
  */
 export function Menu({
   label,
@@ -50,6 +51,7 @@ export function Menu({
   disabled,
   title,
   className,
+  onOpenChange,
 }: {
   label: ReactNode;
   value?: ReactNode;
@@ -58,8 +60,15 @@ export function Menu({
   disabled?: boolean;
   title?: string;
   className?: string;
+  /** Told when the list opens and closes (a view over a native page steps the page back meanwhile). */
+  onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const told = useRef(onOpenChange);
+  told.current = onOpenChange;
+  useEffect(() => {
+    told.current?.(open);
+  }, [open]);
   // The list is drawn over everything (portaled to the workbench root) but still belongs to the
   // plugin that opened it: it carries that plugin's slot marks.
   const owner = useContext(SlotContext);
@@ -115,7 +124,9 @@ export function Menu({
       </button>
       {open && root && createPortal(
         <div ref={menu} className="menu open" role="menu" style={{ left: place.left, top: place.top }} data-slot={owner?.slot} data-plugin-id={owner?.pluginId} data-portal="menu">
-          {items.map((item) => (
+          {items.map((item) => item.key.startsWith('--') ? (
+            <span key={item.key} className="mh" role="presentation" data-menu-group="true">{item.label}</span>
+          ) : (
             <button
               key={item.key}
               type="button"

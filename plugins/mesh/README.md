@@ -115,6 +115,41 @@ cortex-pack build plugins/mesh --install  # packs and installs; the frame hot-sw
   passed through.
 - Relays: n0's public ones by default; a company's own go in the plugin's config (`relays`).
 
+## Sharing on the mesh (2026-11-30, standard change; `docs/BUILDER-PLAN.md` 8.3, 8.5, 9.3, 10)
+
+- **Shares** (`shares.rs`): `mesh.share.set {scope, role, member?}` records that the person shares
+  one thing (`preview:<id>`, `board:<id>`) with one member or every member, as `view`, `comment` or
+  `edit`, with the moment of consent; `mesh.share.revoke`, `mesh.share.list`. A shared call that
+  names a scope (`contracts::service::scope_of`: `preview_id`, `mockup_id`) shared explicitly is
+  taken only within the caller's role there; this is the one way `edit` crosses computers. A scope
+  nobody shared keeps the rules from before.
+- **A member's running app here** (`forward.rs`, `cortex/preview/1`): `mesh.preview.list {member?}`,
+  `mesh.preview.open {member, preview_id}` -> `{url, enter_url, tab_id, raw_url, path, forward}`,
+  `mesh.preview.close`. The serving side checks the share and `mesh.allow`, asks the preview
+  plugin for the port and dials only `127.0.0.1:<port>`; one stream per TCP connection, up to 1024
+  at once. Here a proxy on port 41380 serves `http://<project>-<port>.localhost:41380/` with the
+  `Host`, `Origin` and `Referer` rewritten, WebSockets carried, a cookie token set through a
+  one-time path; a raw forward on the member's own port number when it is free. Each look is a
+  `(:Forward)` and two records in stream `mesh.forwards`, on both sides.
+- **Events to members** (`shares.rs`): `mesh.follow {member, topics}` / `mesh.unfollow`: the member
+  sends the events of services it shares with this computer whose scope this computer may see.
+  **Presence**: `mesh.presence.send {scope, owner?, data}` -> topic `mesh.presence`, passed on by
+  the scope's computer, never stored, 20 a second per sender and scope.
+- **Guests** (`shares.rs`, `gateway.rs`): `mesh.guest.invite {scope, role: view|comment, until_ms,
+  page}` -> `{key, link, until_ms}`, `mesh.guest.revoke {key}`, `mesh.guest.list`; the token goes into
+  the link once, only its hash is kept and sent to the share gateway (`gateway/`).
+- **Sites** (`gateway.rs`, `cortex/gateway/1`): `mesh.site.publish {gateway?, site, dir | port,
+  access}` -> `{url, kept, sent}`, `mesh.site.unpublish`. Static files go by content (only those the
+  gateway lacks); a port is reached back over the same connection. `[config] gateway` (its key) and
+  `gateway_addr`.
+- **Pictures** (`card.rs`): an image plugin that can make pictures shows on the card as a model
+  tagged `image`; `image.*` job methods are lent under `mesh.lend` (`contracts::model::pictures`).
+- **Files and images as streams** (`files.rs`, `images.rs`): `mesh.file.send {member, path}` (to the
+  member's `<home>/mesh/inbox/`), `mesh.image.push {member, image_ref}` (`docker save` entries;
+  layers the member holds stay home; `docker load` there).
+- **A server node** (`node/`): `[config] join` (an invitation it joins with by itself) and
+  `serve_members` (method prefixes its members may call there as its own window would).
+
 ## Settings > Mesh
 
 This computer's name and the network it is on (who started it, when), with Leave; Make / Copy

@@ -1,0 +1,38 @@
+{
+  "name": "node-cli",
+  "type": "registry:item",
+  "title": "Command-line tool (Node)",
+  "description": "A command-line tool in TypeScript on Node.js, installable as a command and publishable to npm.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" },
+    { "path": "overlay/package.json", "type": "registry:file", "role": "overlay", "target": "package.json" },
+    { "path": "overlay/tsconfig.json", "type": "registry:file", "role": "overlay", "target": "tsconfig.json" },
+    { "path": "overlay/src/cli.ts", "type": "registry:file", "role": "overlay", "target": "src/cli.ts" },
+    { "path": "overlay/gitignore", "type": "registry:file", "role": "overlay", "target": ".gitignore" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Tool name (folder and command)", "default": "my-tool" },
+    { "name": "title", "type": "text", "label": "What the tool does, in one line", "default": "A command-line tool" }
+  ],
+  "steps": [
+    { "title": "Create package.json", "run": "npm init -y" },
+    { "title": "Add TypeScript and its runner", "run": "npm install -D typescript@5.9.3 @types/node@24.5.2 tsx@4.20.6" }
+  ],
+  "categories": ["cli"],
+  "meta": {
+    "kind": "starter",
+    "framework": "node",
+    "tags": ["cli", "node", "typescript", "terminal", "tool"],
+    "keywords": ["command line tool", "cli", "node script", "npm package", "terminal tool", "automation script"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay holds the source; it uses TypeScript (Apache-2.0) and tsx (MIT).",
+    "preview": "",
+    "hosts": ["none"],
+    "pins": ["typescript@5.9.3", "@types/node@24.5.2", "tsx@4.20.6"],
+    "commands": { "dev": "npm run dev -- --help", "build": "npm run build", "test": "npm run typecheck" },
+    "verified": "",
+    "backend": "none"
+  }
+}

@@ -89,11 +89,383 @@ pub mod methods {
     /// of a shared service. `edit` and `run` go to this machine's provider (this app, or another
     /// app on this machine); `read` goes to `node`, or the first provider found.
     pub const SERVICE_CALL: &str = "mesh.service.call";
+
+    // --- sharing on the mesh (`docs/BUILDER-PLAN.md` section 10; standard change 2026-11-30) ---
+
+    /// [`super::ShareSetParams`] -> [`super::ShareInfo`]: the person shares one thing (a scope,
+    /// `preview:<id>`, `board:<id>`) with one member or with every member, in a role
+    /// (`crate::contracts::service::Role`). Recorded with the moment of consent; checked on every
+    /// call and every forward that names the scope.
+    pub const SHARE_SET: &str = "mesh.share.set";
+    /// [`super::ShareRevokeParams`] -> `{}`: the share is taken back (retired).
+    pub const SHARE_REVOKE: &str = "mesh.share.revoke";
+    /// [`super::ShareListParams`] -> [`super::SharesResult`]: what this computer shares now.
+    pub const SHARE_LIST: &str = "mesh.share.list";
+    /// [`super::MemberParams`] -> [`super::PreviewsResult`]: the running apps members share with
+    /// this computer (every reachable member, or the one named), each with how to reach it.
+    pub const PREVIEW_LIST: &str = "mesh.preview.list";
+    /// [`super::PreviewOpenParams`] -> [`super::PreviewOpen`]: a member's running app here: a
+    /// stable local address forwarded to the member's preview (`cortex/preview/1`), opened in an
+    /// owned browser tab (`preview:<member>/<preview_id>`).
+    pub const PREVIEW_OPEN: &str = "mesh.preview.open";
+    /// [`super::PreviewOpenParams`] -> `{}`: the forward closes; its tab closes.
+    pub const PREVIEW_CLOSE: &str = "mesh.preview.close";
+    /// [`super::FollowParams`] -> `{}`: hear a member's events of these topic prefixes (the
+    /// services it shares with this computer, and `mesh.presence`), published here as they come.
+    pub const FOLLOW: &str = "mesh.follow";
+    /// [`super::FollowParams`] -> `{}`: stop hearing them (`topics` empty: all of that member's).
+    pub const UNFOLLOW: &str = "mesh.unfollow";
+    /// [`super::PresenceParams`] -> `{}`: who is here and where they point, passed to everyone
+    /// looking at the same scope; never stored, at most [`super::PRESENCE_PER_SECOND`] a second
+    /// per scope (more are dropped).
+    pub const PRESENCE_SEND: &str = "mesh.presence.send";
+    /// [`super::GuestInviteParams`] -> [`super::GuestInvite`]: a link a person outside the mesh
+    /// opens in any browser through the share gateway: view or comment, until a moment.
+    pub const GUEST_INVITE: &str = "mesh.guest.invite";
+    /// [`super::GuestKeyParams`] -> `{}`: the link stops working (its record is retired).
+    pub const GUEST_REVOKE: &str = "mesh.guest.revoke";
+    /// [`super::ShareListParams`] -> [`super::GuestsResult`]: the links that work now.
+    pub const GUEST_LIST: &str = "mesh.guest.list";
+    /// [`super::SitePublishParams`] -> [`super::SiteResult`]: a site on the share gateway: its
+    /// files (kept there, so it stays up while this computer sleeps), or a forward to a port of
+    /// this computer that the gateway reaches over the mesh.
+    pub const SITE_PUBLISH: &str = "mesh.site.publish";
+    /// [`super::SiteParams`] -> `{}`: the site is taken off the gateway.
+    pub const SITE_UNPUBLISH: &str = "mesh.site.unpublish";
+    /// [`super::ImagePushParams`] -> [`super::ImagePushResult`]: a container image sent to a
+    /// member (a server node): only the layers it lacks travel, as a stream; it is loaded there.
+    pub const IMAGE_PUSH: &str = "mesh.image.push";
+    /// [`super::FileSendParams`] -> [`super::FileSent`]: one file sent to a member as a stream
+    /// (any size), kept in its inbox for the call that needs it there (a picture to change).
+    pub const FILE_SEND: &str = "mesh.file.send";
 }
+
+/// The connection kinds (ALPNs) of the mesh besides `cortex/frame/1`, `cortex/pair/2` and
+/// `cortex/live/1`.
+pub mod alpns {
+    /// A member's view of a running app of this computer: each bidirectional stream starts with
+    /// one `Req` (`preview.forward {preview_id}`, or `site.forward {site}` from the gateway), is
+    /// answered with one `Res`, and then carries one TCP connection's bytes both ways. The serving
+    /// side dials only `127.0.0.1:<the preview's own port>`; the asking side never names a host
+    /// or a port. An app with no previews answers every stream with a refusal.
+    pub const PREVIEW: &[u8] = b"cortex/preview/1";
+    /// The share gateway's own connection kind (`gateway/`): an app dials it to put sites and
+    /// guest links there; the gateway opens streams back on the same connection to fetch a
+    /// guest's page or reach a forwarded site. Every call is authenticated by the app's key.
+    pub const GATEWAY: &[u8] = b"cortex/gateway/1";
+}
+
+/// At most this many presence messages per second and scope are passed on; more are dropped.
+pub const PRESENCE_PER_SECOND: u32 = 20;
+
+/// Where a member's files arrive (`mesh.file.send`), under the home: only these and picture keys
+/// may name a file in a lent picture job.
+pub const INBOX_DIR: &str = "mesh/inbox";
 
 pub mod topics {
     /// [`super::Changed`]: members, cards, reachability or served categories changed.
     pub const CHANGED: &str = "mesh.changed";
+    /// [`super::Presence`]: someone is looking at a shared scope, and where they point. Never
+    /// stored.
+    pub const PRESENCE: &str = "mesh.presence";
+}
+
+/// [`methods::SHARE_SET`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ShareSetParams {
+    /// `<kind>:<id>` (`crate::contracts::service::SCOPE_PARAMS`).
+    pub scope: String,
+    /// `view` | `comment` | `edit`.
+    pub role: String,
+    /// The member (node id or a prefix of it); empty: every member of the network.
+    #[serde(default)]
+    pub member: String,
+}
+
+/// [`methods::SHARE_REVOKE`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ShareRevokeParams {
+    pub scope: String,
+    /// Empty: the share to every member.
+    #[serde(default)]
+    pub member: String,
+}
+
+/// [`methods::SHARE_LIST`], [`methods::GUEST_LIST`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ShareListParams {
+    /// Only this scope; empty: all.
+    #[serde(default)]
+    pub scope: String,
+}
+
+/// One share as it stands.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ShareInfo {
+    pub key: String,
+    pub scope: String,
+    pub role: String,
+    /// The member's node id; empty: every member.
+    #[serde(default)]
+    pub member: String,
+    /// The member's name, or "Everyone on your network".
+    #[serde(default)]
+    pub name: String,
+    /// When the person agreed to it.
+    pub granted_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct SharesResult {
+    pub shares: Vec<ShareInfo>,
+}
+
+/// [`methods::PREVIEW_LIST`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct MemberParams {
+    /// One member (node id or prefix); empty: every reachable member.
+    #[serde(default)]
+    pub member: String,
+}
+
+/// A running app a member shares with this computer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct MemberPreview {
+    /// The member's node id and name.
+    pub member: String,
+    pub computer: String,
+    pub preview_id: String,
+    pub project_id: String,
+    /// The project's name on the member, for a person to read.
+    #[serde(default)]
+    pub project: String,
+    /// The service's name (`web`, `vite`).
+    pub name: String,
+    /// `starting` | `ready` | `failed` | `stopped` (`crate::contracts::preview::status`).
+    pub status: String,
+    /// This computer's role on it: `view` | `comment` | `edit`.
+    pub role: String,
+    /// The path to the member now: `lan` | `direct` | `relay` (a relayed first load of a
+    /// development build is slow: hundreds of small requests).
+    #[serde(default)]
+    pub path: String,
+    /// The port it answers on at the member: only for the `Host` the member's dev server
+    /// expects; nothing here dials it.
+    #[serde(default)]
+    pub port: u16,
+    /// Open here now: its local address and tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<PreviewOpen>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct PreviewsResult {
+    pub previews: Vec<MemberPreview>,
+}
+
+/// [`methods::PREVIEW_OPEN`], [`methods::PREVIEW_CLOSE`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct PreviewOpenParams {
+    pub member: String,
+    pub preview_id: String,
+    /// Open no tab: only the address (the Design view places its own).
+    #[serde(default)]
+    pub no_tab: bool,
+}
+
+/// A member's running app, reachable here.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct PreviewOpen {
+    /// `http://<project>-<port>.localhost:<fixed port>/`: stable across sessions. The first load
+    /// goes through a one-time path that sets this session's cookie; other programs on this
+    /// computer cannot use the address without it.
+    pub url: String,
+    /// The one-time path that sets the cookie and goes on to `url`: what a tab opens first (used
+    /// once; `mesh.preview.open` again gives a new one).
+    pub enter_url: String,
+    /// The browser tab that shows it (owner `preview:<member>/<preview_id>`); absent with `no_tab`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab_id: Option<String>,
+    /// `http://127.0.0.1:<the member's port>/` when that port was free here: for pages that name
+    /// `localhost:<port>` themselves (no cookie: any program here can use it while it is open).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw_url: Option<String>,
+    /// `lan` | `direct` | `relay`.
+    #[serde(default)]
+    pub path: String,
+    /// The forward's record (`(:Forward {key})`).
+    pub forward: String,
+}
+
+/// [`methods::FOLLOW`], [`methods::UNFOLLOW`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct FollowParams {
+    pub member: String,
+    /// Topic prefixes (`design.boards.`, `mesh.presence`).
+    #[serde(default)]
+    pub topics: Vec<String>,
+}
+
+/// [`methods::PRESENCE_SEND`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct PresenceParams {
+    /// What is being looked at: a board or a preview (`board:<id>`, `preview:<id>`).
+    pub scope: String,
+    /// The computer that holds the scope (node id); empty: this one.
+    #[serde(default)]
+    pub owner: String,
+    /// Pointer, selection, the screen shown, "follow me": the window's own shape, passed as is
+    /// (at most 4 KB).
+    #[serde(default)]
+    pub data: Value,
+}
+
+/// [`topics::PRESENCE`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Presence {
+    pub scope: String,
+    /// Who: node id and name (a guest: `guest:<link key prefix>` and the name it gave).
+    pub node: String,
+    pub name: String,
+    #[serde(default)]
+    pub data: Value,
+    pub at_ms: u64,
+}
+
+/// [`methods::GUEST_INVITE`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GuestInviteParams {
+    /// `board:<id>`, or `site:<name>` for a published build.
+    pub scope: String,
+    /// `view` | `comment`.
+    pub role: String,
+    /// When the link stops working.
+    pub until_ms: u64,
+    /// The read method that serves the scope's page and its files
+    /// (`crate::contracts::service::PAGE_READ`); empty for a site (the gateway keeps its files).
+    #[serde(default)]
+    pub page: String,
+}
+
+/// A guest link, once: its token is not kept here (only its hash), so the link is copied now.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GuestInvite {
+    /// The record's key (the token's hash), for `mesh.guest.revoke`.
+    pub key: String,
+    /// `https://g-<token>.<gateway domain>/`.
+    pub link: String,
+    pub until_ms: u64,
+}
+
+/// [`methods::GUEST_REVOKE`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GuestKeyParams {
+    pub key: String,
+}
+
+/// A guest link that works now (without its token).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GuestInfo {
+    pub key: String,
+    pub scope: String,
+    pub role: String,
+    pub until_ms: u64,
+    pub created_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct GuestsResult {
+    pub guests: Vec<GuestInfo>,
+}
+
+/// [`methods::SITE_PUBLISH`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct SitePublishParams {
+    /// The gateway's node id; empty: the one in the mesh plugin's configuration (`gateway`).
+    #[serde(default)]
+    pub gateway: String,
+    /// The site's name: its address is `https://<site>.<gateway domain>`.
+    pub site: String,
+    /// A built static site: every file under this folder, kept at the gateway by content.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dir: Option<String>,
+    /// A running server of this computer: the gateway forwards each request to this port here
+    /// (`127.0.0.1` only), over the mesh.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub port: Option<u16>,
+    /// Who may see it, in the publish gate's format (`crate::contracts::publish::Access` with the
+    /// secrets already turned into what the gate checks): [`SiteAccess`].
+    #[serde(default)]
+    pub access: SiteAccess,
+}
+
+/// Who may see a site at the gateway: the same rules as the publish gate.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct SiteAccess {
+    /// `anyone` | `password` | `invited` | `mesh` (refused at a public gateway).
+    #[serde(default)]
+    pub mode: String,
+    /// For `password`: the Argon2id hash in PHC form (never the password).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_hash: Option<String>,
+    /// For `invited`: the site's HMAC key (hex), which signs invitation links
+    /// `/_cx/invite/<id>.<until_ms>.<hmac(invite|<id>|<until_ms>)>`, and the ids taken back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default)]
+    pub revoked: Vec<String>,
+}
+
+/// [`methods::SITE_UNPUBLISH`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct SiteParams {
+    #[serde(default)]
+    pub gateway: String,
+    pub site: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct SiteResult {
+    pub url: String,
+    /// Files the gateway already had (not sent again), and files sent.
+    #[serde(default)]
+    pub kept: u32,
+    #[serde(default)]
+    pub sent: u32,
+}
+
+/// [`methods::IMAGE_PUSH`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ImagePushParams {
+    pub member: String,
+    /// A local image (`name:tag` or an id).
+    pub image_ref: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct ImagePushResult {
+    /// The member had the image already: nothing travelled.
+    #[serde(default)]
+    pub present: bool,
+    /// Layers sent, and layers the member already had (filled in from its own images).
+    pub sent_layers: u32,
+    pub kept_layers: u32,
+    pub sent_bytes: u64,
+}
+
+/// [`methods::FILE_SEND`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct FileSendParams {
+    pub member: String,
+    /// An absolute path on this computer.
+    pub path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct FileSent {
+    /// Where it is on the member (under its [`INBOX_DIR`]).
+    pub path: String,
+    pub bytes: u64,
 }
 
 /// What a member may do for this cortex. Deny by default: a member with no grant can only be seen.
@@ -344,6 +716,10 @@ pub struct MeshStatus {
     /// The members that may work on this computer (`mesh.allow`), by node id.
     #[serde(default)]
     pub allowed: Vec<String>,
+    /// A share gateway is set up for this app (the mesh plugin's `[config] gateway`): guest links
+    /// and gateway sites can work (whether it answers now is another matter).
+    #[serde(default)]
+    pub gateway: bool,
 }
 
 fn lends_by_default() -> bool {

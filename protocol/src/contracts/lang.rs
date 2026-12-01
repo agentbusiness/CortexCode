@@ -29,8 +29,12 @@ pub mod methods {
     pub const SKILL: &str = "skill";
     /// Install the language server (and tools) into CortexCode's toolchains directory.
     pub const INSTALL: &str = "install";
+    /// One exact change to a project file, written by the host without the model
+    /// ([`super::RewriteParams`] -> [`super::RewriteResult`]). Optional: a plugin that serves it
+    /// says for which files and operations in [`super::Description::rewrite`].
+    pub const REWRITE: &str = "rewrite";
     /// Required methods of the contract (prefixed by the category in `provides`).
-    /// VALUE_TRACE is optional and advertised separately by supporting packs.
+    /// VALUE_TRACE and REWRITE are optional and advertised separately by supporting packs.
     pub const ALL: &[&str] = &[DESCRIBE, EXTRACT, DIAGNOSTICS, DEFINITION, REFERENCES, HOVER, SKILL, INSTALL];
 }
 
@@ -84,6 +88,29 @@ pub struct Description {
     /// built page and stops it after.
     #[serde(default)]
     pub servers: Vec<Server>,
+    /// The files whose exact edits this plugin writes ([`methods::REWRITE`]) and with which
+    /// operations. A consumer sends a `rewrite` to the plugin whose entry matches the file and
+    /// names the operation ([`Description::rewrites`]); the entries are independent of
+    /// [`Self::languages`] (a plugin may edit a file another one extracts).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rewrite: Vec<RewriteTarget>,
+}
+
+impl Description {
+    /// Whether this plugin writes `op` ([`RewriteOp::name`]) in the repository-relative `path`.
+    pub fn rewrites(&self, path: &str, op: &str) -> bool {
+        self.rewrite.iter().any(|target| target.ops.iter().any(|o| o == op) && target.files.iter().any(|glob| path_matches(glob, path)))
+    }
+}
+
+/// Files a plugin edits exactly, and the operations it writes in them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RewriteTarget {
+    /// Repository-relative path globs ([`path_matches`]: `*.tsx`, `**/tokens/**/*.json`,
+    /// `tailwind.config.*`).
+    pub files: Vec<String>,
+    /// Operation names ([`RewriteOp::name`]: `set_text`, `set_style`, `set_var`, ...).
+    pub ops: Vec<String>,
 }
 
 /// A command that builds or runs code in this language, as its first words (`["cargo", "run"]`).
@@ -363,6 +390,204 @@ pub struct ValueTraceParams {
     pub name: String,
     #[serde(default = "super::value_trace::trace_limit")]
     pub max_steps: u32,
+}
+
+// ----- rewrite: exact edits to source, written by the host -----
+
+/// Where an element starts in its file: the `<` of its opening tag, 1-based line and column
+/// (columns in characters). This is what a build-time stamp (`data-cx-src`) and React's source
+/// locations give. A column of 0 is read as 1.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct At {
+    pub line: u32,
+    pub col: u32,
+}
+
+/// A project token the caller knows (`--accent`, `colors.brand.500`) with its value: a style
+/// change whose value equals one is written as a use of the token (a utility class, `var()`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RewriteToken {
+    pub name: String,
+    pub value: String,
+}
+
+/// One change to a project file. Element operations name the element by [`At`]; `set_var` and
+/// `set_token` name a token's definition by its name (and the file it is defined in).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum RewriteOp {
+    /// The element's text; only when its children are text alone.
+    SetText { text: String },
+    /// One CSS property of the element; an empty value removes it. Written, in this order, as a
+    /// use of a token whose value it is, a utility class when the project uses them, the value
+    /// of the stylesheet rule that sets it, else an inline style.
+    SetStyle {
+        prop: String,
+        #[serde(default)]
+        value: String,
+    },
+    /// One attribute; `null` removes it. Classes and styles have their own operations.
+    SetAttr {
+        name: String,
+        #[serde(default)]
+        value: Option<String>,
+    },
+    /// Reorder within the same parent: exactly one of the three. Siblings are named by where
+    /// they start, like the element.
+    Move {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before_sibling: Option<At>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after_sibling: Option<At>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        into_parent_end: bool,
+    },
+    Remove,
+    /// A copy right after the element.
+    Duplicate,
+    /// Classes to add and to remove; an added utility class replaces the classes it conflicts
+    /// with (`p-4` replaces `p-2`).
+    SetClass {
+        #[serde(default)]
+        add: Vec<String>,
+        #[serde(default)]
+        remove: Vec<String>,
+    },
+    /// A CSS custom property's value where it is defined (`:root`, a theme selector, `@theme`).
+    /// With `at`, the declaration on that line; else the default theme's.
+    SetVar { name: String, value: String },
+    /// A token's value in a token file (Design Tokens JSON) or a Tailwind config's theme, by the
+    /// name the design plugin gives it (`color.brand`, `colors.brand.500`). Only the value
+    /// literal changes.
+    SetToken { name: String, value: String },
+}
+
+impl RewriteOp {
+    /// The operation's name as [`RewriteTarget::ops`] lists it.
+    pub fn name(&self) -> &'static str {
+        match self {
+            RewriteOp::SetText { .. } => "set_text",
+            RewriteOp::SetStyle { .. } => "set_style",
+            RewriteOp::SetAttr { .. } => "set_attr",
+            RewriteOp::Move { .. } => "move",
+            RewriteOp::Remove => "remove",
+            RewriteOp::Duplicate => "duplicate",
+            RewriteOp::SetClass { .. } => "set_class",
+            RewriteOp::SetVar { .. } => "set_var",
+            RewriteOp::SetToken { .. } => "set_token",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct RewriteParams {
+    /// The project root on disk (absolute).
+    pub root: String,
+    /// The file, relative to `root`.
+    pub path: String,
+    /// The element (element operations) or the declaration's line (`set_var`, optional).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<At>,
+    pub op: RewriteOp,
+    /// The project's tokens, for `set_style` (optional).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tokens: Vec<RewriteToken>,
+}
+
+/// Why an edit was not written ([`RewriteResult::reason`]).
+pub mod reasons {
+    /// The text comes from code (an expression, a prop, a translation key, data).
+    pub const DYNAMIC_TEXT: &str = "dynamic_text";
+    /// The element is one of a list drawn by a loop: the edit changes every item. Comes with
+    /// `content` (the edit of the shared template) for the caller to keep once the person agrees.
+    pub const REPEATED: &str = "repeated";
+    /// The class list is computed (`cn()`, `clsx()`, a template with `${}`, a variable).
+    pub const COMPUTED_CLASS: &str = "computed_class";
+    /// Styles live in code (an expression as `style`, CSS-in-JS, a component that may not take a
+    /// class or a style).
+    pub const STYLE_IN_CODE: &str = "style_in_code";
+    /// A move would leave the element's parent or its component.
+    pub const CROSSES_COMPONENT: &str = "crosses_component";
+    /// Nothing starts at `at` (the file changed since the page was built), or the token or
+    /// property is not defined in the file.
+    pub const NOT_FOUND: &str = "not_found";
+    /// The file, the element or the operation is one this plugin does not edit; `note` says why.
+    pub const UNSUPPORTED: &str = "unsupported";
+}
+
+/// How far a written change reaches ([`RewriteResult::reach`]).
+pub mod reaches {
+    /// This element only.
+    pub const ELEMENT: &str = "element";
+    /// Every use of the component the element belongs to (`places`: the uses).
+    pub const COMPONENT: &str = "component";
+    /// Every item of a list drawn by a loop (`places`: the items, when the list is written out).
+    pub const LIST: &str = "list";
+    /// Every element a stylesheet rule matches (`places`: the elements that use its class).
+    pub const RULE: &str = "rule";
+    /// The whole app: a token (`places`: the files that use it).
+    pub const TOKEN: &str = "token";
+}
+
+/// A place a change reaches.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Place {
+    pub path: String,
+    pub line: u32,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RewriteResult {
+    /// Whether the edit is what was asked and may be saved as it is.
+    pub applied: bool,
+    /// The file `content` is for, relative to the root: the requested file, or the stylesheet or
+    /// token file the change belongs in.
+    #[serde(default)]
+    pub path: String,
+    /// The whole new text of `path`; the caller saves it. Only the bytes of the changed node
+    /// differ from the file. Absent when nothing can be written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<String>,
+    /// How far the change reaches ([`reaches`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<String>,
+    /// The places the change reaches (uses of the component, items of the list, files that use
+    /// the token), for "Changes Button.tsx: all 3 uses" before it is kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Place>,
+    /// Why it was not applied ([`reasons`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// One plain sentence for the person: where the text comes from, how the style was written
+    /// ("written as an inline style"), why the host did not edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+}
+
+impl RewriteResult {
+    /// A written edit of `path`.
+    pub fn written(path: &str, content: String, reach: &str) -> Self {
+        RewriteResult { applied: true, path: path.to_owned(), content: Some(content), reach: Some(reach.to_owned()), ..RewriteResult::default() }
+    }
+
+    /// No edit: `reason` ([`reasons`]) and a sentence saying why.
+    pub fn refused(path: &str, reason: &str, note: impl Into<String>) -> Self {
+        let note = note.into();
+        RewriteResult { applied: false, path: path.to_owned(), reason: Some(reason.to_owned()), note: (!note.is_empty()).then_some(note), ..RewriteResult::default() }
+    }
+
+    pub fn with_note(mut self, note: impl Into<String>) -> Self {
+        let note = note.into();
+        if !note.is_empty() {
+            self.note = Some(note);
+        }
+        self
+    }
+
+    pub fn with_places(mut self, places: Vec<Place>) -> Self {
+        self.places = places;
+        self
+    }
 }
 
 // ----- language server -----

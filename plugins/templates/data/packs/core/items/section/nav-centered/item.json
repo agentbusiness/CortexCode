@@ -1,0 +1,51 @@
+{
+  "name": "nav-centered",
+  "type": "registry:block",
+  "title": "Centered logo header",
+  "description": "Logo in the middle, shop links on the left and account links on the right; for stores and brands.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "commerce"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "header",
+    "tags": [
+      "header",
+      "commerce",
+      "low-density",
+      "light",
+      "dark",
+      "fashion",
+      "retail"
+    ],
+    "keywords": [
+      "header",
+      "centered logo",
+      "shop navigation",
+      "store",
+      "boutique",
+      "menu"
+    ],
+    "mood": [
+      "elegant",
+      "refined"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

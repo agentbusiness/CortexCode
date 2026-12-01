@@ -5,12 +5,27 @@ The frame starts it as `ui/node_modules/.bin/electron ui` with `CORTEX_FRAME_URL
 on `${CORTEX_FRAME_URL}/ui/?token=…`, which the frame serves from the window package (`window@1`,
 the workbench plugin's `ui/window`).
 
-- `main.js`: the window, the preload's IPC (`cortex:pick-folder` (with an optional title), `cortex:pick-file`,
+- `main.js`: the window (and a view's own window, below), the preload's IPC (`cortex:pick-folder` (with an optional title), `cortex:pick-file`,
   `cortex:save-attachment` (pasted bytes into `<CORTEX_HOME>/attachments/incoming/`, where
   `chatflow.attachment.put` takes them into the store),
   `cortex:state-load` (the slot state an earlier shell kept;
-  the frame keeps it now, `frame.ui_state`)), navigation
-  guards, and the shell modules.
+  the frame keeps it now, `frame.ui_state`), `cortex:full-screen`, `cortex:open-window`,
+  `cortex:close-window`, `cortex:windows`), navigation guards (the same for every workbench
+  window), and the shell modules.
+
+## Full screen and a view's own window
+
+| Bridge (`window.cortexShell`) | What |
+|---|---|
+| `setFullScreen(on)` -> whether it is on | the sending window's system full screen |
+| `onFullScreen(listener)` | `cortex:full-screen-changed`: the window entered or left full screen, by any way |
+| `openWindow(view)` -> error or `''` | a second `BrowserWindow` on `<workbench>/ui/?token=…&window=<view>` (`view`: lower-case letters, digits, `-`), with the main window's posture (the same preload, context isolation, no Node, sandbox, the same navigation guards); one per view, asked again it comes to the front |
+| `closeWindow(view)` -> whether one was open | |
+| `openWindows()`, `onWindows(listener)` | the views with their own window now (`cortex:windows`, sent to the main window when one opens or closes) |
+| `placeBrowserTabs(list)` | `cortex:browser-place`: where views show browser tabs (for the browser module) |
+| `onShortcut(listener)` | `cortex:shortcut`: a key a shell module caught while a page had the keyboard (`stage`) |
+
+Closing the main window closes the others and quits.
 - `preload.cjs`: the renderer's only door (context isolation on, no Node integration).
 - `frame-link.js`: a CPP/1 peer over the frame's WebSocket that says `frame.hello` as a category.
 - `modules.js`: the shell-extension loader.
@@ -32,12 +47,13 @@ Its entry exports `async function load(api)` and returns `{ unload(), beforeQuit
 
 | `api.` | What it is |
 |---|---|
-| `window` | the workbench `BrowserWindow` |
+| `window` | the main workbench `BrowserWindow` |
 | `home`, `version` | `CORTEX_HOME`, the shell's version |
 | `log(line)` | the shell's log |
 | `serve(hello, handler)` | say `frame.hello` (with `hello`) on a new frame connection and answer requests with `handler(method, params)`; returns `{ publish(topic, data), stop() }` |
 | `connect()` | a plain frame client (no hello): `{ call(method, params), on(prefix, listener), subscribe(topics, listener), onOpen(listener), connected, publish(topic, data), close() }`. `on`/`subscribe` call `frame.subscribe` and deliver every matching `evt` to the listener; subscriptions are renewed on every reconnect, and `onOpen` listeners run on each (re)connection (and at once if already connected) |
-| `ipc.on(channel, listener)` | messages the workbench page sends on `channel` (only from the workbench) |
+| `ipc.on(channel, listener)` | messages a workbench page sends on `channel` (only from the workbench pages in the shell's windows); `listener(payload, { window })` names the window it came from |
+| `onWindowClosed(listener)` | a workbench window other than the main one is closing (its child views are still there to move) |
 | `onOpenUrl(listener)` | web links the workbench hands over instead of navigating |
 | `focusWindow()` | bring the workbench window to the front |
 | `navigate(target)` | ask the workbench to show a target (below) |

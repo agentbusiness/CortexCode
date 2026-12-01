@@ -1,0 +1,51 @@
+{
+  "name": "hero-signup",
+  "type": "registry:block",
+  "title": "Hero with sign-up field",
+  "description": "Headline and lead with an email field and button beside a product card; for launches and waitlists.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "marketing"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "hero",
+    "tags": [
+      "hero",
+      "marketing",
+      "medium-density",
+      "light",
+      "dark",
+      "saas",
+      "finance"
+    ],
+    "keywords": [
+      "hero",
+      "sign up",
+      "email",
+      "waitlist",
+      "early access",
+      "lead capture"
+    ],
+    "mood": [
+      "confident",
+      "direct"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

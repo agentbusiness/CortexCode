@@ -1,0 +1,91 @@
+{
+  "name": "type-editorial-serif",
+  "type": "registry:style",
+  "title": "Editorial serif",
+  "description": "Soft Fraunces headings over Source Serif text: a warm magazine voice for long reading.",
+  "cssVars": {
+    "theme": {
+      "font-body": "\"Source Serif 4\", ui-serif, Georgia, \"Times New Roman\", serif",
+      "font-heading": "\"Fraunces\", ui-serif, Georgia, \"Times New Roman\", serif",
+      "font-mono": "\"IBM Plex Mono\", ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "leading-body": "1.65",
+      "leading-tight": "1.15",
+      "text-2xl": "2.369rem",
+      "text-3xl": "3.157rem",
+      "text-4xl": "4.209rem",
+      "text-base": "1.0rem",
+      "text-lg": "1.333rem",
+      "text-sm": "0.75rem",
+      "text-xl": "1.777rem",
+      "text-xs": "0.563rem",
+      "tracking-heading": "-0.01em",
+      "weight-body": "400",
+      "weight-heading": "650"
+    }
+  },
+  "font": {
+    "heading": {
+      "family": "Fraunces",
+      "fallback": "ui-serif, Georgia, \"Times New Roman\", serif",
+      "weights": [
+        600,
+        700
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "body": {
+      "family": "Source Serif 4",
+      "fallback": "ui-serif, Georgia, \"Times New Roman\", serif",
+      "weights": [
+        400,
+        600
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    },
+    "mono": {
+      "family": "IBM Plex Mono",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "weights": [
+        400
+      ],
+      "licence": "OFL-1.1",
+      "source": "Google Fonts"
+    }
+  },
+  "categories": [
+    "typography"
+  ],
+  "meta": {
+    "kind": "type-pair",
+    "tags": [
+      "type-pair",
+      "serif",
+      "editorial",
+      "blog",
+      "magazine"
+    ],
+    "keywords": [
+      "serif",
+      "magazine",
+      "blog",
+      "long read",
+      "editorial"
+    ],
+    "mood": [
+      "literary",
+      "warm"
+    ],
+    "licence": "OFL-1.1",
+    "source": "cortexcode-core",
+    "attribution": "Fonts by their designers under the SIL Open Font License 1.1, from Google Fonts by name. The core pack holds no font files: the board shows the system fallback until a full pack with the font files is installed.",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "type-classic-book",
+      "type-literary",
+      "type-instrument"
+    ]
+  }
+}

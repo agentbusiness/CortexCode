@@ -16,7 +16,7 @@ use serde_json::Value;
 pub mod tags {
     /// Writing and changing code: the chat flow, its agents and their background calls.
     pub const CODING: &str = "coding";
-    /// Everyday machine and office work (CortexTerm's terminal flow, other office apps): Gemma by default.
+    /// Everyday machine and office work (CortexTerm's terminal flow and other office apps): Gemma by default.
     /// Apps that accept it also accept a `coding` model, so one model per machine serves them all.
     pub const OFFICE: &str = "office";
     /// The small office model (Gemma 4 E2B), kept apart from `office` so a call for `office` always
@@ -24,6 +24,43 @@ pub mod tags {
     pub const SMALL_OFFICE: &str = "smalloffice";
     /// The large office model (Gemma 4 26B-A4B): only a call that selected it claims it.
     pub const LARGE_OFFICE: &str = "largeoffice";
+    /// Making and changing pictures (CortexCode's `image@1` plugin). Not a language model: a
+    /// computer's card lists its picture model under this tag (family [`super::pictures::FAMILY`])
+    /// so a member that cannot make pictures asks one that can ([`super::pictures`]).
+    pub const IMAGE: &str = "image";
+}
+
+/// Lending the picture model (`docs/BUILDER-PLAN.md` 9.3 step 3, a standard change of
+/// 2026-11-30). A computer whose image plugin can make pictures shows a model card with the tag
+/// [`tags::IMAGE`] and the family [`FAMILY`]; a member lends it under the same switch as its
+/// language model (`mesh.lend`). Only the job methods below cross computers; a job's input files
+/// travel first (`mesh.file.send`), its pictures come back one by one (`image.read`).
+pub mod pictures {
+    /// The family of a picture model on a card: no language-model rule applies to it.
+    pub const FAMILY: &str = "image";
+    /// The card entry's `plugin`: the image plugin's category.
+    pub const PLUGIN: &str = "image";
+    /// The image methods a member may call here.
+    pub const LENT: &[&str] = &[
+        "image.generate.run",
+        "image.edit.run",
+        "image.cutout.run",
+        "image.upscale.run",
+        "image.vector.run",
+        "image.job.get",
+        "image.job.stop",
+        "image.read",
+        "image.machine.get",
+    ];
+
+    /// Whether a member may call `method` here (when this computer lends).
+    pub fn lent(method: &str) -> bool {
+        LENT.contains(&method)
+    }
+
+    /// The params of a lent call that name a file on the lender: each must be a picture key or a
+    /// file a member sent (under `<home>/mesh/inbox/`, `mesh.file.send`).
+    pub const FILE_PARAMS: &[&str] = &["path", "mask_path"];
 }
 
 /// The params key that names which of a computer's models a `model.*` call is for: the model's

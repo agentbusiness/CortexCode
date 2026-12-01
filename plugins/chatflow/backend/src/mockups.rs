@@ -220,6 +220,45 @@ pub async fn plan(env: &RunEnv, journal: &mut Journal) -> Result<bool, RpcError>
             }
         },
     };
+    // A new mockup in a project with no look of its own: its first screen is drawn by the host from
+    // the template library ([`crate::style`]), as options of three styles, and the DRAW loop looks
+    // at them and draws the rest.
+    if existing_lines.is_empty()
+        && let Some((first, first_shows)) = screens.first().cloned()
+        && let Some(drawn) = crate::style::first_draft(env, journal, &mockup_id, &title, &first, &first_shows).await?
+    {
+        let mut by_kind: Vec<(String, Vec<String>)> = Vec::new();
+        for (name, _, kind) in &drawn.tokens {
+            match by_kind.iter_mut().find(|(known, _)| known == kind) {
+                Some((_, names)) => names.push(name.clone()),
+                None => by_kind.push((kind.clone(), vec![name.clone()])),
+            }
+        }
+        let lines: Vec<String> = by_kind.iter().map(|(kind, names)| env.data.text("mockup_style_kind", &[("kind", kind), ("names", &names.join(", "))])).collect();
+        let styles = env.data.text("mockup_styles", &[("tokens", &lines.join("\n"))]);
+        let drawn_lines: Vec<String> =
+            drawn.screens.iter().map(|(id, name)| env.data.text("mockup_drafted_line", &[("name", name), ("screen_id", id), ("mockup_id", &mockup_id)])).collect();
+        let rest: Vec<(String, String)> = screens.iter().skip(1).cloned().collect();
+        let rest_lines: Vec<String> = rest
+            .iter()
+            .enumerate()
+            .map(|(index, (name, shows))| env.data.text("mockup_screen_line", &[("n", &(index + 1).to_string()), ("name", name), ("shows", shows)]).trim_end_matches([':', ' ']).to_owned())
+            .collect();
+        let rest_text = if rest_lines.is_empty() { String::new() } else { env.data.text("mockup_drafted_rest", &[("screens", &rest_lines.join("\n"))]) };
+        let text = env.data.text(
+            "mockup_plan_drafted",
+            &[("title", &title), ("mockup_id", &mockup_id), ("count", &drawn.screens.len().to_string()), ("drawn", &drawn_lines.join("\n")), ("styles", &styles), ("rest", &rest_text)],
+        );
+        let names: Vec<&String> = rest.iter().map(|(name, _)| name).collect();
+        let empty: Vec<String> = Vec::new();
+        journal
+            .append(
+                kinds::NOTE,
+                json!({"text": text, "purpose": "mockup_plan", "run_id": env.run_id, "host_message": true, "mockup_id": mockup_id, "title": title, "screens": names, "options": empty, "drafted": true, "detail": decided, "raw": raw}),
+            )
+            .await?;
+        return Ok(true);
+    }
     let styles = styles_text(env).await;
     let screen_lines: Vec<String> = screens
         .iter()

@@ -1,0 +1,43 @@
+[package]
+name = "cc-publish"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.94"
+publish = false
+description = "CortexCode publish@1 plugin: the running preview on the local network with a QR code; static builds to Cloudflare, GitHub Pages, Netlify and Vercel; images behind Caddy on the person's own server over SSH, or through Fly.io, Render, Railway, Coolify and Dokploy; access at our own gate; the check before publishing; versions, roll back and domains."
+
+# Own workspace: every plugin directory builds independently.
+[workspace]
+
+[[bin]]
+name = "cc-publish"
+path = "src/main.rs"
+
+[dependencies]
+cc-protocol = { path = "../../../protocol", features = ["memory", "mesh", "preview", "publish", "skills", "templates", "tools", "vcs"] }
+cc-stats-kit = { path = "../../../stats-kit" }
+# The skills format (data/skills) the language and skills plugins share.
+cc-lang-kit = { path = "../../../lang-kit" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.53", features = ["full"] }
+tracing = "0.1.44"
+toml = "1.2.1"
+regex = "1.12"
+uuid = { version = "1.29.3", features = ["v4"] }
+# The hosts' HTTP interfaces (Cloudflare, GitHub, Netlify, Vercel, Render, the panels) and the
+# DNS-over-HTTPS lookups of a domain's records.
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "multipart"] }
+base64 = "0.22.1"
+sha2 = "0.10.9"
+hmac = "0.12.1"
+hex = "0.4.3"
+getrandom = "0.3.4"
+# A site's password: only its Argon2 hash is kept (in the Keychain) and sent to the gate.
+argon2 = { version = "0.5.3", features = ["std"] }
+# The phone link's QR code, as SVG.
+qrcode = { version = "0.14.1", default-features = false, features = ["svg"] }
+
+[profile.release]
+debug = 1

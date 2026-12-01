@@ -58,6 +58,31 @@ Methods are called on the category: `lang-typescript.describe`, `lang-typescript
   `toolchains/typescript-language-server/6.0.2/` and `typescript@6.0.3` into
   `toolchains/typescript/6.0.3/` (needs npm and the network; never global, nothing else is
   touched).
+- **rewrite** (`lang-typescript.rewrite`, optional in `lang@1`; `describe`'s `rewrite` lists
+  `*.tsx *.jsx *.js *.mjs *.cjs *.vue *.svelte *.astro` with `set_text set_style set_attr move
+  remove duplicate set_class`): one exact edit of an element, found by where its opening tag's
+  `<` stands (`at {line, col}`, what a build stamp or React's source location gives), answered
+  with the file's whole new text (`content`); only the bytes of that node change. JSX
+  (`src/jsx.rs`, tree-sitter): text only when the children are text alone (or one string
+  literal), attributes with a string value (React names: `class` -> `className`, `for` ->
+  `htmlFor`), `className` / `class` string lists with utility conflicts resolved when the project
+  uses Tailwind, `style={{...}}` object literals, removal as a child, as the right of
+  `cond && <X/>` (the whole `{...}`) or as a ternary branch (`null`), copies and moves within the
+  same parent. A style is written as a utility class when the project uses Tailwind (a
+  `tailwind.config.*`, `@import "tailwindcss"`, `@tailwind`, or the dependency) and the value is
+  one of the project's tokens or a step of Tailwind's scales; else in the `style` object (a
+  custom-property token's `var()` when the value is exactly one token's). Vue, Svelte and Astro
+  templates (tree-sitter-html over the whole file, Astro's frontmatter blanked): the same
+  operations on plain markup (`cc_lang_kit::markup`); bindings (`:class`, `v-bind:`, `class:`,
+  `class:list`, `{...}` values, `{{ }}` text) are answered with a reason. Every case it does not
+  write is a reason, never a guess: `dynamic_text` (with where the text comes from: a prop, a
+  translation key), `computed_class` (`cn()`, `clsx()`, a template with `${}`), `style_in_code`
+  (`style={expr}`, a component that may not take a class or style), `crosses_component` (a move
+  out of the parent), `repeated` (an element drawn by `.map(` / `v-for` / `{#each}`: the edit of
+  the shared template comes with it, with the items' lines when the array is written out in the
+  file), `not_found`, `unsupported`. `reach` and `places` say how far a written change goes: the
+  uses of the component it belongs to (`<Name` in the project's files) when there are several.
+  Tokens are not edited here (`lang-web` edits them where they are defined).
 - **Verifiers**: `npx --no --offline -- tsc --noEmit -p .` (build, with `tsconfig.json`),
   `npm test` (test, with `package.json`), `npx --no --offline -- eslint .` (lint, with an ESLint
   config: `eslint.config.{js,mjs,cjs,ts,mts,cts}` or `.eslintrc*`); they require `npx` / `npm` on

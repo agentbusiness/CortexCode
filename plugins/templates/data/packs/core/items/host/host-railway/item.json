@@ -1,0 +1,32 @@
+{
+  "name": "host-railway",
+  "type": "registry:item",
+  "title": "Railway",
+  "description": "Containers and databases from a repository.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "containers"
+    ],
+    "keywords": [
+      "railway",
+      "containers",
+      "postgres"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "free": "A small monthly cost after a trial.",
+    "cli": "npm i -g @railway/cli@4.10.0",
+    "config_file": "railway.json"
+  }
+}

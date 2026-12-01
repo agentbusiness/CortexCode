@@ -1,0 +1,28 @@
+# Fly.io. Once: `fly launch --no-deploy --copy-config`, `fly volumes create data --size 1`,
+# `fly secrets set BETTER_AUTH_SECRET=<a long random value> BETTER_AUTH_URL=https://{{name}}.fly.dev`.
+# Then each time: `fly deploy`. The database file and uploads live on the volume at /data.
+app = "{{name}}"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NODE_ENV = "production"
+  PORT = "3001"
+
+[http_service]
+  internal_port = 3001
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+[[http_service.checks]]
+  method = "GET"
+  path = "/api/health"
+  interval = "30s"
+  timeout = "5s"
+
+[mounts]
+  source = "data"
+  destination = "/data"

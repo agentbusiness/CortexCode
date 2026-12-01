@@ -864,6 +864,7 @@ impl Runner {
                     checks: task.checks.clone(),
                 })
                 .collect(),
+            asked: job.asked.clone(),
         };
         let put = self.flow(ctx, verbs::PLAN_PUT, serde_json::to_value(PlanPutParams { session_id: session.id.clone(), plan })?).await?;
         let plan_id = str_field(&put, "plan_id").to_owned();
@@ -985,6 +986,7 @@ impl Runner {
             live.job.standard_change = params.standard_change;
             live.job.approve = params.approve.clone();
             live.job.trailers = params.trailers.clone();
+            live.job.asked = params.asked.iter().map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()).collect();
             live.job.started_ms = now_ms();
             live.job.squashed.clear();
             live.job.landed.clear();

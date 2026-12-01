@@ -1,0 +1,50 @@
+{
+  "name": "error-not-found",
+  "type": "registry:block",
+  "title": "Not found page",
+  "description": "404 code, a friendly headline, two ways back and a few popular links; for missing pages.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "error",
+    "tags": [
+      "error",
+      "content",
+      "low-density",
+      "light",
+      "dark",
+      "outdoor",
+      "travel"
+    ],
+    "keywords": [
+      "404",
+      "not found",
+      "error page",
+      "missing page",
+      "broken link"
+    ],
+    "mood": [
+      "friendly",
+      "light-hearted"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

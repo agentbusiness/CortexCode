@@ -69,6 +69,32 @@ Methods are called on the category: `lang-web.describe`, `lang-web.extract`, ...
   own); the CSS server validates syntax, unknown properties and its lint rules.
 - **install**: `npm install --prefix` of vscode-langservers-extracted@4.10.0 into
   `$CORTEX_HOME/toolchains/vscode-langservers-extracted/4.10.0/`. Nothing global is touched.
+- **rewrite** (`lang-web.rewrite`, optional in `lang@1`; `describe`'s `rewrite` lists the files
+  and operations): one exact edit answered with the file's whole new text (`content`, for `path`,
+  which may be another file than the one asked about); only the bytes of the changed value or
+  element differ.
+  - Pages (`*.html`, `*.htm`; `set_text set_style set_attr move remove duplicate set_class
+    set_var`): elements found by where their tag's `<` stands, edited with
+    `cc_lang_kit::markup`. A style is written, in order: in the element's own `style` when it
+    already sets the property (it wins), as a utility class when the project uses Tailwind and
+    the value is a token or on its scales, as the value of the stylesheet rule that sets the
+    property for the element (`src/sheet.rs`: a top-level rule whose selector is exactly the
+    element's `#id` or one of its `.class`es, in a linked stylesheet or the page's `<style>`; an
+    id rule first, then the last in cascade order; the declaration's value edited in place; reach
+    `rule` with the class's uses when several elements use it), else as an inline style, said so.
+    Template loops in pages (`{% for %}`, `{{#each}}`) answer `repeated`.
+  - Stylesheets (`*.css`, `*.scss`, `*.less`; `set_var`): a custom property's value where it is
+    defined: the declaration on `at.line` when given, else the default theme's (`:root`, `html`,
+    `:host`, `@theme`; the last of them), else the only one; defined for several themes and no
+    line given, the answer asks for the line. Reach `token`, `places` every `var(--name)` in the
+    project (and, for a Tailwind v4 theme variable, the classes that use it).
+  - Token files (`set_token`, `src/tokens.rs`): Design Tokens / Style Dictionary JSON
+    (`*.tokens.json`, `tokens.json`, `**/tokens/**/*.json`, ...: the token's `$value` or `value`
+    by its path, a string or number replaced, a `{value, unit}` dimension's two literals; a
+    colour written as components is answered `unsupported`) and Tailwind configs
+    (`tailwind.config.*`: the theme's literal under `theme.extend` first, then `theme`; a group's
+    `DEFAULT`; a computed value is answered `unsupported`). Reach `token`; for Tailwind, `places`
+    are the classes that use the value's name.
 - **Verifiers** (both `lint`, both the project's own tools, never downloaded: `npx --no --offline`,
   `requires: npx`): `npx --no --offline -- html-validate {files}` in a project with
   `node_modules/.bin/html-validate`; `npx --no --offline -- stylelint "**/*.css"` in a project with

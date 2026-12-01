@@ -1,0 +1,73 @@
+{
+  "name": "palette-meadow",
+  "type": "registry:theme",
+  "title": "Meadow",
+  "description": "Fresh leaf green on soft warm whites, for health, nature and sustainability products.",
+  "cssVars": {
+    "light": {
+      "accent": "#128537",
+      "accent-soft": "#def6e1",
+      "accent-text": "#ffffff",
+      "background": "#f8fbf7",
+      "border": "#dce1db",
+      "danger": "#d4302e",
+      "muted": "#646b63",
+      "shadow-color": "#181c17",
+      "success": "#11813c",
+      "surface": "#fefffd",
+      "surface-2": "#f0f4ef",
+      "text": "#121811",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#59be6c",
+      "accent-soft": "#1a351e",
+      "accent-text": "#0d110c",
+      "background": "#0c110b",
+      "border": "#323731",
+      "danger": "#e8605b",
+      "muted": "#8f948e",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#161b15",
+      "surface-2": "#212620",
+      "text": "#ecefec",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "health",
+      "nature",
+      "wellness"
+    ],
+    "keywords": [
+      "green",
+      "organic",
+      "eco",
+      "garden",
+      "health"
+    ],
+    "mood": [
+      "fresh",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-mint-cream",
+      "palette-citrus",
+      "palette-terminal"
+    ]
+  }
+}

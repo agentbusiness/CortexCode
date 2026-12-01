@@ -1,0 +1,19 @@
+# Render: New > Blueprint, pointing at this repository. A disk needs a paid instance; the database
+# file and uploads live on it at /data. Set PUBLIC_URL to the service's address.
+services:
+  - type: web
+    name: {{name}}
+    runtime: docker
+    plan: starter
+    healthCheckPath: /health
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: PUBLIC_URL
+        sync: false

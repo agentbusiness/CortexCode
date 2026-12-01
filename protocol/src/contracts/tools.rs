@@ -34,8 +34,13 @@ pub mod methods {
     pub const WORKSPACE_LIST: &str = "tools.workspace.list";
     /// Files tree of a workspace (for the UI file browser).
     pub const FILES: &str = "tools.files";
-    /// Write a file as the user (UI editor save).
+    /// Write a file as one undoable step: the user's (the editor's save, the default), the host's
+    /// (a hand edit written back to the source) or the model's ([`super::SaveParams`] ->
+    /// [`super::SaveResult`]).
     pub const SAVE: &str = "tools.save";
+    /// Write several files as one undoable step (`tools.undo` of the step puts all of them back):
+    /// [`super::SaveManyParams`] -> [`super::SaveManyResult`].
+    pub const SAVE_MANY: &str = "tools.save.many";
     /// Normalize (repair) a raw model tool call without executing it.
     pub const NORMALIZE: &str = "tools.normalize";
     /// Background jobs, optionally of one session.
@@ -700,6 +705,10 @@ pub mod display_keys {
     pub const MOCKUP: &str = "mockup";
     /// `{target, url, title, width, height}`: what a `look` call captured.
     pub const LOOK: &str = "look";
+    /// `{job_id, kind: generate|edit, prompt, size, count, project_id, edit_of, pictures: [{key,
+    /// path, width, height}]}`: what an `image` call made, written by the chat flow as an `image`
+    /// entry (`chat.entry.image@1`).
+    pub const IMAGE: &str = "image";
 }
 
 /// Host read (`tools.read`, not via the model): a text file comes back as its exact content (what
@@ -763,6 +772,9 @@ pub struct RunParams {
     pub session_id: Option<String>,
     #[serde(default)]
     pub env: Value,
+    /// The project the command runs for (a background job then lists under it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -935,11 +947,35 @@ pub struct FilesResult {
     pub entries: Vec<FileEntry>,
 }
 
+/// Who a saved step is recorded as ([`SaveParams::author`]).
+pub mod authors {
+    /// The person (the editor's save). The default.
+    pub const USER: &str = "user";
+    /// The app on the person's behalf (a hand edit on a page written back to the source).
+    pub const HOST: &str = "host";
+    /// The model (with `session_id`, the step is that session's).
+    pub const MODEL: &str = "model";
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SaveParams {
     pub workspace: String,
     pub path: String,
+    /// The file's text. Empty when `content_base64` gives the bytes.
+    #[serde(default)]
     pub content: String,
+    /// The file's bytes as base64 (a picture), in place of `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_base64: Option<String>,
+    /// Who the step is recorded as ([`authors`]); `user` when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    /// What the step was, in a few words for the timeline ("Padding of the Export button").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// The session the step belongs to (author `model`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -948,6 +984,42 @@ pub struct SaveResult {
     pub bytes: u64,
     /// SHA-256 of the written content.
     pub hash: String,
+    /// The step the save was recorded as (`tools.undo {seqs: [step]}` puts it back); absent when
+    /// the content was already what the log knew.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<u64>,
+}
+
+/// One file of [`SaveManyParams`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SaveFile {
+    pub path: String,
+    #[serde(default)]
+    pub content: String,
+    /// The bytes as base64, in place of `content`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_base64: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SaveManyParams {
+    pub workspace: String,
+    pub files: Vec<SaveFile>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SaveManyResult {
+    /// One per file, in order (each `step` is the shared one).
+    pub files: Vec<SaveResult>,
+    /// The one step all the files were recorded as; absent when nothing changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<u64>,
 }
 
 /// Result of `tools.artifact`: the stored bytes, as UTF-8 text when valid, else base64.

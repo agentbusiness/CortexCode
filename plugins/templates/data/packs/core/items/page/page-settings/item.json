@@ -1,0 +1,39 @@
+{
+  "name": "page-settings",
+  "type": "registry:page",
+  "title": "Settings page",
+  "description": "An app's settings: form sections for the workspace and a list of team members.",
+  "registryDependencies": [
+    "nav-bar",
+    "settings-form",
+    "list-people"
+  ],
+  "categories": [
+    "account"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "account",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "settings",
+      "preferences",
+      "account settings",
+      "workspace",
+      "team members"
+    ],
+    "mood": [
+      "neutral",
+      "orderly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

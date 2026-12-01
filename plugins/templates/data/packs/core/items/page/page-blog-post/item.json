@@ -1,0 +1,41 @@
+{
+  "name": "page-blog-post",
+  "type": "registry:page",
+  "title": "Blog post page",
+  "description": "One article with a newsletter sign-up and more posts after it.",
+  "registryDependencies": [
+    "nav-bar",
+    "blog-post",
+    "newsletter-box",
+    "blog-list",
+    "footer-simple"
+  ],
+  "categories": [
+    "content"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "content",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "article page",
+      "blog post",
+      "story",
+      "reading",
+      "long form"
+    ],
+    "mood": [
+      "editorial",
+      "calm"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

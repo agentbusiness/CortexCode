@@ -1,0 +1,86 @@
+.form-contact {
+  max-width: 48em;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-5);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+.form-contact__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-heading);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-heading);
+}
+.form-contact__lead {
+  margin: var(--space-2) 0 var(--space-6);
+  color: var(--muted);
+  font-size: var(--text-base);
+}
+.form-contact__form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-4);
+}
+.form-contact__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.form-contact__field--full {
+  grid-column: 1 / -1;
+}
+.form-contact__label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-heading);
+}
+.form-contact__optional {
+  color: var(--muted);
+  font-weight: var(--weight-body);
+}
+.form-contact__input {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-base);
+  transition: border-color var(--duration) var(--ease);
+}
+.form-contact__input:focus {
+  border-color: var(--accent);
+  outline: 2px solid var(--accent-soft);
+}
+.form-contact__area {
+  resize: vertical;
+  line-height: var(--leading-body);
+}
+.form-contact__foot {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+}
+.form-contact__check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+.form-contact__button {
+  padding: var(--space-3) var(--space-6);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: var(--weight-heading);
+  cursor: pointer;
+}
+@media (max-width: 720px) {
+  .form-contact__form { grid-template-columns: 1fr; }
+  .form-contact__title { font-size: var(--text-2xl); }
+}

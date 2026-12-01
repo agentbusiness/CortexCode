@@ -1,0 +1,73 @@
+{
+  "name": "palette-slate-teal",
+  "type": "registry:theme",
+  "title": "Slate teal",
+  "description": "Reassuring teal on slate greys, for healthcare, clinics and public services.",
+  "cssVars": {
+    "light": {
+      "accent": "#028380",
+      "accent-soft": "#dcf4f3",
+      "accent-text": "#ffffff",
+      "background": "#f5fcfd",
+      "border": "#d7e2e4",
+      "danger": "#d4302e",
+      "muted": "#5d6c6f",
+      "shadow-color": "#131d1e",
+      "success": "#11813c",
+      "surface": "#feffff",
+      "surface-2": "#ecf4f6",
+      "text": "#0c181b",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#4ab8b5",
+      "accent-soft": "#163332",
+      "accent-text": "#091112",
+      "background": "#071113",
+      "border": "#2c383a",
+      "danger": "#e8605b",
+      "muted": "#8a9496",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#111b1d",
+      "surface-2": "#1b2628",
+      "text": "#e9f0f1",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "healthcare",
+      "medical",
+      "government"
+    ],
+    "keywords": [
+      "teal",
+      "medical",
+      "clinic",
+      "care",
+      "public service"
+    ],
+    "mood": [
+      "reassuring",
+      "clear"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-lagoon",
+      "palette-mint-cream",
+      "palette-glacier"
+    ]
+  }
+}

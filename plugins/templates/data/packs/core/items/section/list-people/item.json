@@ -1,0 +1,51 @@
+{
+  "name": "list-people",
+  "type": "registry:block",
+  "title": "People list with meta",
+  "description": "Rows of people with avatar initials, name, details and a role tag, plus an invite action.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "application"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "list",
+    "tags": [
+      "list",
+      "application",
+      "medium-density",
+      "light",
+      "dark",
+      "app",
+      "team"
+    ],
+    "keywords": [
+      "list",
+      "members",
+      "users",
+      "avatars",
+      "team",
+      "roles"
+    ],
+    "mood": [
+      "neutral",
+      "friendly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

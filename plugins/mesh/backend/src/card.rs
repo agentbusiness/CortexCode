@@ -135,8 +135,12 @@ pub fn fingerprint(card: &Card) -> String {
     hex::encode(Sha256::digest(value.to_string().as_bytes()))
 }
 
-/// The model's load now: busy slots, those a person waits for, the queue.
+/// The model's load now: busy slots, those a person waits for, the queue. (A picture model has
+/// no slots: it is read again with the card.)
 pub async fn refresh_load(ctx: &Ctx, model: &mut ModelCard) {
+    if model.family == cc_protocol::contracts::model::pictures::FAMILY {
+        return;
+    }
     if let Some(slots) = get::<SlotsResult>(ctx, "model.slots", for_model(&model.plugin)).await {
         model.slots_busy = slots.busy;
         model.busy_foreground = slots.slots.iter().filter(|slot| slot.busy && slot.priority == Some(cc_protocol::contracts::model::Priority::Foreground)).count() as u32;
@@ -193,6 +197,11 @@ pub async fn build(ctx: &Ctx, node: &str, name: &str) -> Card {
             loaded: slots.as_ref().is_some_and(|slots| slots.loaded),
         });
     }
+    // The picture model, when this computer's image plugin can make pictures: lent like a
+    // language model, under the tag `image` (`cc_protocol::contracts::model::pictures`).
+    if let Some(card) = picture_card(ctx, &plugins).await {
+        models.push(card);
+    }
     let sessions: Vec<Session> = get::<Value>(ctx, "frame.session.list", json!({})).await.and_then(|v| serde_json::from_value(v.get("sessions").cloned().unwrap_or(Value::Null)).ok()).unwrap_or_default();
     let now = now_ms();
     let running = sessions.iter().filter(|session| session.status == SessionStatus::Running).count() as u32;
@@ -243,6 +252,32 @@ pub async fn build(ctx: &Ctx, node: &str, name: &str) -> Card {
         projects: project_cards,
         updated_ms: now,
     }
+}
+
+/// The picture model as a card entry: present when an image plugin is active and says this
+/// computer makes pictures.
+async fn picture_card(ctx: &Ctx, plugins: &[PluginInfo]) -> Option<ModelCard> {
+    use cc_protocol::contracts::model::{pictures, tags};
+    plugins.iter().find(|plugin| plugin.category == pictures::PLUGIN && plugin.state == "active")?;
+    let machine = get::<Value>(ctx, "image.machine.get", json!({})).await?;
+    if machine.get("can_make").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    Some(ModelCard {
+        plugin: pictures::PLUGIN.to_owned(),
+        model_id: machine.get("model").and_then(Value::as_str).unwrap_or_default().to_owned(),
+        variant: if machine.get("can_edit").and_then(Value::as_bool) == Some(true) { "edit".to_owned() } else { String::new() },
+        family: pictures::FAMILY.to_owned(),
+        tags: vec![tags::IMAGE.to_owned()],
+        ctx_total: 0,
+        ctx_needed: 0,
+        slots: 1,
+        slots_busy: 0,
+        busy_foreground: 0,
+        queued: 0,
+        tok_s: 0.0,
+        loaded: machine.get("loaded").and_then(Value::as_bool) == Some(true),
+    })
 }
 
 /// The project's description from its memory: its opening paragraph (the sidebar shows a line).

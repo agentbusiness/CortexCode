@@ -1,0 +1,91 @@
+/* card.publish@1: the row in the project card, and the card over the window. Theme tokens only. */
+#cc .cx-publish .cx-cs-row .t{font-family:var(--font-reading);font-size:13px;color:var(--ink);}
+#cc .cx-publish .cx-cs-row .t.cx-mono{font-family:var(--font-mono);font-size:11.5px;}
+#cc .cx-publish .cx-cs-row .t.faint{color:var(--ink-3);}
+
+#cc .cx-publish-layer{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-start;justify-content:center;padding:56px 16px 16px;background:color-mix(in srgb,var(--ground) 55%,transparent);}
+#cc .cx-publish-card{width:min(560px,100%);max-height:calc(100vh - 80px);display:flex;flex-direction:column;box-shadow:0 12px 40px color-mix(in srgb,var(--ink) 18%,transparent);}
+#cc .cx-publish-head{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--rule);}
+#cc .cx-publish-head .grow{flex:1;}
+#cc .cx-publish-title{font-family:var(--font-reading);font-size:15px;color:var(--ink);}
+#cc .cx-publish-body{padding:14px;overflow:auto;display:flex;flex-direction:column;gap:10px;}
+
+#cc .cx-publish-q{margin:6px 0 0;font-family:var(--font-reading);font-size:14px;color:var(--ink);}
+#cc .cx-publish-say{margin:0;font-family:var(--font-reading);font-size:13px;color:var(--ink-2);}
+#cc .cx-publish-faint{color:var(--ink-3);font-size:12px;}
+#cc .cx-publish-note{margin:0;font-size:12.5px;color:var(--rubric-deep);}
+#cc .cx-publish-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+#cc .cx-publish-acts .grow{flex:1;}
+#cc .cx-publish-wide{width:100%;justify-content:center;}
+#cc .cx-publish-linkish{background:none;border:0;padding:0;font:inherit;font-size:12px;color:var(--rubric);text-decoration:underline;cursor:pointer;}
+
+/* The one question: three big choices with pictures. */
+#cc .cx-publish-bigs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}
+@media (max-width:520px){#cc .cx-publish-bigs{grid-template-columns:1fr;}}
+#cc .cx-publish-big{display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:14px 12px;text-align:left;background:var(--ground);border:1px solid var(--rule-2);color:var(--ink);cursor:pointer;font:inherit;}
+#cc .cx-publish-big:hover:not(:disabled){border-color:var(--rubric);background:var(--rubric-wash);}
+#cc .cx-publish-big:disabled{cursor:default;color:var(--ink-3);}
+#cc .cx-publish-pic svg{width:40px;height:40px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+#cc .cx-publish-big-t{font-family:var(--font-reading);font-size:14px;}
+#cc .cx-publish-big-l{font-size:12px;color:var(--ink-2);}
+#cc .cx-publish-big:disabled .cx-publish-big-l{color:var(--ink-3);}
+
+/* The places. */
+#cc .cx-publish-place{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 12px;text-align:left;background:var(--ground);border:1px solid var(--rule);color:var(--ink);cursor:pointer;font:inherit;}
+#cc .cx-publish-place:hover:not(:disabled){border-color:var(--rubric);background:var(--rubric-wash);}
+#cc .cx-publish-place-t{font-family:var(--font-reading);font-size:14px;}
+#cc .cx-publish-place-l{font-size:12px;color:var(--ink-2);}
+#cc .cx-publish-setup{display:flex;flex-direction:column;gap:10px;}
+#cc .cx-publish-label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2);}
+#cc .cx-publish-label .field input,#cc .cx-publish-inline .field input{font-family:var(--font-mono);font-size:12.5px;letter-spacing:0;text-transform:none;}
+#cc .cx-publish-inline{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+#cc .cx-publish-inline .field{flex:1;min-width:160px;}
+
+/* The check. */
+#cc .cx-publish-findings{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;}
+#cc .cx-publish-finding{padding:6px 8px;border-left:2px solid var(--rule-2);font-size:12.5px;color:var(--ink-2);}
+#cc .cx-publish-finding.block{border-left-color:var(--rubric);color:var(--ink);}
+
+/* The steps. */
+#cc .cx-publish-steps{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px;}
+#cc .cx-publish-step{display:flex;gap:10px;align-items:flex-start;}
+#cc .cx-publish-step .cx-pip{margin-top:7px;}
+#cc .cx-publish-step-b{display:flex;flex-direction:column;gap:2px;min-width:0;}
+#cc .cx-publish-step-t{font-family:var(--font-reading);font-size:13.5px;color:var(--ink);}
+#cc .cx-publish-step.waiting .cx-publish-step-t,#cc .cx-publish-step.skipped .cx-publish-step-t{color:var(--ink-3);}
+#cc .cx-publish-line{font-size:11.5px;color:var(--ink-2);white-space:pre-wrap;word-break:break-word;max-height:140px;overflow:auto;}
+#cc .cx-publish-step.failed .cx-publish-line{color:var(--rubric-deep);}
+
+/* The site. */
+#cc .cx-publish-address{font-size:16px;color:var(--ink);word-break:break-all;margin:0;}
+#cc .cx-publish-access{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+#cc .cx-publish-choice{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:8px 10px;text-align:left;background:var(--ground);border:1px solid var(--rule);color:var(--ink);cursor:pointer;font:inherit;}
+#cc .cx-publish-choice[aria-checked="true"]{border-color:var(--rubric);background:var(--rubric-wash);}
+#cc .cx-publish-choice:disabled{cursor:default;color:var(--ink-3);}
+#cc .cx-publish-choice-t{font-family:var(--font-reading);font-size:13.5px;}
+#cc .cx-publish-choice-l{font-size:11.5px;color:var(--ink-2);}
+#cc .cx-publish-choice:disabled .cx-publish-choice-l{color:var(--ink-3);}
+#cc .cx-publish-link{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;}
+#cc .cx-publish-invite .t,#cc .cx-publish-version .t{font-family:var(--font-reading);font-size:13px;color:var(--ink);}
+#cc .cx-publish-foot{margin-top:6px;padding-top:10px;border-top:1px solid var(--rule);}
+
+/* The phone. */
+#cc .cx-publish-phone{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;}
+#cc .cx-publish-qr{width:232px;height:232px;background:#fff;padding:8px;}
+#cc .cx-publish-qr svg{width:100%;height:100%;}
+#cc .cx-publish-url{font-size:11.5px;color:var(--ink-3);word-break:break-all;margin:0;}
+
+/* A domain. */
+#cc .cx-publish-domain{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--rule);}
+#cc .cx-publish-records{width:100%;border-collapse:collapse;font-size:12px;}
+#cc .cx-publish-records th{text-align:left;font-weight:normal;color:var(--ink-3);padding:2px 6px;}
+#cc .cx-publish-records td{padding:4px 6px;border-top:1px solid var(--rule);word-break:break-all;}
+
+/* A failure, with its next step. */
+#cc .cx-publish-problem{margin:0 14px 14px;padding:8px 10px;border:1px solid var(--rule-2);border-left:2px solid var(--rubric);background:var(--ground);display:flex;flex-direction:column;gap:6px;}
+#cc .cx-publish-body .cx-publish-problem{margin:0;}
+#cc .cx-publish-problem-text{font-family:var(--font-reading);font-size:13px;color:var(--ink);white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto;}
+#cc .cx-publish-problem-next{font-size:12.5px;color:var(--ink-2);}
+
+/* Commands to run on a server (Add a server). */
+#cc .cx-publish-code{flex:1;min-width:0;margin:0;padding:6px 8px;font-size:11.5px;color:var(--ink);background:var(--ground);border:1px solid var(--rule);white-space:pre-wrap;word-break:break-all;}

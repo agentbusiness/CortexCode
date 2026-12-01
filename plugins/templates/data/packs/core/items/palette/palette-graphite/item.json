@@ -1,0 +1,73 @@
+{
+  "name": "palette-graphite",
+  "type": "registry:theme",
+  "title": "Graphite",
+  "description": "Near-monochrome greys with an ink-blue accent: quiet, precise, for tools and docs.",
+  "cssVars": {
+    "light": {
+      "accent": "#667493",
+      "accent-soft": "#e8effc",
+      "accent-text": "#ffffff",
+      "background": "#f9fafc",
+      "border": "#dee0e2",
+      "danger": "#d4302e",
+      "muted": "#67696d",
+      "shadow-color": "#191b1d",
+      "success": "#11813c",
+      "surface": "#fefeff",
+      "surface-2": "#f1f2f5",
+      "text": "#151619",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#95a5c5",
+      "accent-soft": "#292e38",
+      "accent-text": "#0f0f11",
+      "background": "#0e0f12",
+      "border": "#343538",
+      "danger": "#e8605b",
+      "muted": "#919295",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#18191c",
+      "surface-2": "#232427",
+      "text": "#eeeef0",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "developer",
+      "minimal",
+      "productivity"
+    ],
+    "keywords": [
+      "grey",
+      "monochrome",
+      "neutral",
+      "developer",
+      "minimal"
+    ],
+    "mood": [
+      "minimal",
+      "serious"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-nordic",
+      "palette-harbor",
+      "palette-royal"
+    ]
+  }
+}

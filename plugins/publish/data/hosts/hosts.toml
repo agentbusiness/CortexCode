@@ -1,0 +1,202 @@
+# The places a project can go live, in the order a person is shown them (publish@1, `kinds`).
+#
+# - `takes`: what app it can run: `static` (a build folder), `server` (a program that answers).
+# - `fits`: the starters' `meta.hosts` it serves (`static`, `functions`, `containers`, `workers`);
+#   a project from a starter is shown only the hosts that fit one of its starter's.
+# - `needs`: what it asks for once: `token`, `server` (an SSH address), `panel` (an address and a
+#   token).
+# - `access`: who-may-see-it modes it can enforce; `anyone` only when the host's own feature is not
+#   simple or not on the free plan.
+# - `token_page`: where the person makes the token ("Where do I find this?"); `token_hint`: which
+#   one to make.
+# - `cli`: the host's command-line tool, run with npx (`package`) or found on the PATH (`program`);
+#   `version` pins it, empty runs the newest.
+# - `verified`: YYYY-MM-DD when a person published with it end to end; empty until then. Every
+#   line below was written from the hosts' documentation and has not been tried yet.
+
+[[host]]
+kind = "server"
+label = "My own server"
+line = "A server you rent with SSH (Hetzner and the like): the app runs there behind HTTPS."
+takes = ["static", "server"]
+fits = ["static", "functions", "containers", "workers"]
+needs = "server"
+access = ["anyone", "password", "invited"]
+rollback = true
+domain = true
+verified = ""
+
+[[host]]
+kind = "mesh-node"
+label = "My own server"
+line = "A server joined to your mesh: the app is sent over the mesh and runs there behind HTTPS. No SSH keys."
+takes = ["static", "server"]
+fits = ["static", "functions", "containers", "workers"]
+needs = "server"
+access = ["anyone", "password", "invited"]
+rollback = true
+domain = false
+# The server node's release (`node-v<version>`, `node/README.md`) whose install steps "Add a
+# server" shows; kept current by the release script when it releases the node.
+version = "0.1.0"
+verified = ""
+
+[[host]]
+kind = "gateway"
+label = "A link to share"
+line = "An address for the people you send it to, with nothing to sign up for."
+takes = ["static", "server"]
+fits = ["static", "functions", "containers", "workers"]
+needs = "nothing"
+access = ["anyone", "password", "invited"]
+rollback = true
+domain = false
+verified = ""
+
+# Cloudflare's quick tunnels (`cloudflared tunnel --url`): its terms say testing only. A server app
+# answers through this computer, so only while it is on. `invite_flag` names cloudflared's flag for
+# invited people once it is confirmed (the research named `--allowed-mail`; not checked).
+[[host]]
+kind = "quick-link"
+label = "A quick link, for testing"
+line = "A Cloudflare address to the app running here, for testing only. It closes when you stop it."
+takes = ["static", "server"]
+fits = ["static", "functions", "containers", "workers"]
+needs = "nothing"
+access = ["anyone"]
+rollback = false
+domain = false
+program = "cloudflared"
+invite_flag = ""
+verified = ""
+
+[[host]]
+kind = "cloudflare"
+label = "Cloudflare"
+line = "Free static hosting on your Cloudflare account."
+takes = ["static"]
+fits = ["static", "workers"]
+needs = "token"
+access = ["anyone"]
+rollback = true
+domain = true
+token_page = "https://dash.cloudflare.com/profile/api-tokens"
+token_hint = "Create a token from the template \"Edit Cloudflare Workers\", then paste it here."
+verified = ""
+
+[[host]]
+kind = "github-pages"
+label = "GitHub Pages"
+line = "Free static hosting from this project's GitHub repository."
+takes = ["static"]
+fits = ["static"]
+needs = "nothing"
+access = ["anyone"]
+rollback = true
+domain = true
+verified = ""
+
+[[host]]
+kind = "netlify"
+label = "Netlify"
+line = "Static sites on your Netlify account."
+takes = ["static"]
+fits = ["static", "functions"]
+needs = "token"
+access = ["anyone"]
+rollback = true
+domain = true
+token_page = "https://app.netlify.com/user/applications#personal-access-tokens"
+token_hint = "Create a personal access token, then paste it here."
+cli = "netlify-cli"
+version = ""
+verified = ""
+
+[[host]]
+kind = "vercel"
+label = "Vercel"
+line = "Sites and functions on your Vercel account (the free plan is for personal use)."
+takes = ["static", "server"]
+fits = ["static", "functions"]
+needs = "token"
+access = ["anyone"]
+rollback = false
+domain = true
+token_page = "https://vercel.com/account/settings/tokens"
+token_hint = "Create a token for your account, then paste it here."
+cli = "vercel"
+version = ""
+verified = ""
+
+[[host]]
+kind = "fly"
+label = "Fly.io"
+line = "Your app in a container on Fly.io, close to your visitors."
+takes = ["server"]
+fits = ["containers"]
+needs = "token"
+access = ["anyone"]
+rollback = false
+domain = true
+token_page = "https://fly.io/user/personal_access_tokens"
+token_hint = "Create an access token, then paste it here."
+program = "fly"
+verified = ""
+
+[[host]]
+kind = "render"
+label = "Render"
+line = "Your app on Render from its GitHub repository (free services sleep when idle)."
+takes = ["static", "server"]
+fits = ["static", "containers"]
+needs = "token"
+access = ["anyone"]
+rollback = true
+domain = false
+token_page = "https://dashboard.render.com/u/settings#api-keys"
+token_hint = "Create an API key, then paste it here."
+verified = ""
+
+[[host]]
+kind = "railway"
+label = "Railway"
+line = "Your app on Railway (a small monthly cost)."
+takes = ["server"]
+fits = ["containers"]
+needs = "token"
+access = ["anyone"]
+rollback = false
+domain = false
+token_page = "https://railway.com/dashboard"
+token_hint = "Make a project on Railway, open its Settings, Tokens, create a project token, then paste it here."
+cli = "@railway/cli"
+version = ""
+verified = ""
+
+[[host]]
+kind = "coolify"
+label = "Coolify"
+line = "Your own Coolify panel builds and runs the app from its GitHub repository."
+takes = ["static", "server"]
+fits = ["static", "functions", "containers"]
+needs = "panel"
+access = ["anyone"]
+rollback = false
+domain = false
+token_page = "https://coolify.io/docs/api-reference/authorization"
+token_hint = "In your panel: Keys & Tokens, API tokens, create one with deploy rights, then paste it here."
+verified = ""
+
+[[host]]
+kind = "dokploy"
+label = "Dokploy"
+line = "Your own Dokploy panel builds and runs the app from its Git repository."
+takes = ["static", "server"]
+fits = ["static", "functions", "containers"]
+needs = "panel"
+access = ["anyone"]
+rollback = false
+domain = false
+token_page = "https://docs.dokploy.com/docs/api"
+token_hint = "In your panel: Settings, Profile, API/CLI, generate a token, then paste it here."
+verified = ""

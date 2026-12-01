@@ -1,0 +1,74 @@
+{
+  "name": "palette-paper",
+  "type": "registry:theme",
+  "title": "Paper",
+  "description": "Black ink on warm paper, no colour at all: classic and quiet, for writing and blogs.",
+  "cssVars": {
+    "light": {
+      "accent": "#1b1b1b",
+      "accent-soft": "#e8e8e8",
+      "accent-text": "#ffffff",
+      "background": "#fcfaf6",
+      "border": "#e3dfd8",
+      "danger": "#d4302e",
+      "muted": "#6d685f",
+      "shadow-color": "#1d1a14",
+      "success": "#11813c",
+      "surface": "#fefefe",
+      "surface-2": "#f5f2ec",
+      "text": "#19160e",
+      "warning": "#c47d04"
+    },
+    "dark": {
+      "accent": "#e8e8e8",
+      "accent-soft": "#2e2e2e",
+      "accent-text": "#121212",
+      "background": "#120f09",
+      "border": "#38352e",
+      "danger": "#e8605b",
+      "muted": "#95928b",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#1c1913",
+      "surface-2": "#27241d",
+      "text": "#f0eeea",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "light",
+      "dark",
+      "editorial",
+      "blog",
+      "writing",
+      "minimal"
+    ],
+    "keywords": [
+      "black and white",
+      "paper",
+      "ink",
+      "newspaper",
+      "writing"
+    ],
+    "mood": [
+      "quiet",
+      "classic"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-copper",
+      "palette-sandstone",
+      "palette-ember"
+    ]
+  }
+}

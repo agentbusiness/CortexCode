@@ -1,0 +1,35 @@
+{
+  "name": "hono-api",
+  "type": "registry:item",
+  "title": "API",
+  "description": "A JSON API on Node with Hono and TypeScript, with checked input; for apps and other services.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-api" },
+    { "name": "title", "type": "text", "label": "API name", "default": "My API" }
+  ],
+  "steps": [
+    { "title": "Create the Hono project", "run": "npm create hono@0.19.2 -- . --template nodejs --install --pm npm" },
+    { "title": "Add input checking", "run": "npm install zod@4.1.11 @hono/zod-validator@0.7.3" }
+  ],
+  "categories": ["api", "backend"],
+  "meta": {
+    "kind": "starter",
+    "framework": "hono",
+    "tags": ["api", "backend", "rest", "json", "node"],
+    "keywords": ["api", "rest api", "backend", "web service", "json api", "server", "webhook"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by the framework's own creator (create-hono, MIT), with Zod (MIT).",
+    "preview": "",
+    "hosts": ["containers", "functions", "workers"],
+    "pins": ["create-hono@0.19.2", "zod@4.1.11", "@hono/zod-validator@0.7.3"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "preview": "npm run start" },
+    "verified": "",
+    "backend": "optional"
+  }
+}

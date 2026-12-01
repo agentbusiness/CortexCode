@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * The Electron shell: one window that loads the workbench the frame serves, plus the agent
- * browser (`browser@1`), which the shell serves to the frame over its own WebSocket.
+ * The Electron shell: the window that loads the workbench the frame serves (and, when the person
+ * asks, a second one that shows one view of it, for a second monitor), plus the agent browser
+ * (`browser@1`), which the shell serves to the frame over its own WebSocket.
  *
  * The frame starts it as `ui/node_modules/.bin/electron ui` with CORTEX_FRAME_URL and
  * CORTEX_FRAME_TOKEN; without them it reads <CORTEX_HOME>/run/frame.json. No application logic
@@ -144,10 +145,20 @@ async function start() {
   const origin = new URL(frame.url).origin;
   const workbenchUrl = `${frame.url}/ui/?token=${encodeURIComponent(frame.token)}`;
 
-  /** IPC is answered only for the workbench page the frame served. */
+  /** Windows that show the workbench: the main one, and the views opened in their own window. */
+  /** @type {Map<string, BrowserWindow>} */
+  const viewWindows = new Map();
+  /** @type {Set<(window: BrowserWindow) => void>} */
+  const closedListeners = new Set();
+  const workbenchWindow = (/** @type {Electron.WebContents} */ sender) => {
+    if (sender === window.webContents) return window;
+    for (const other of viewWindows.values()) if (!other.isDestroyed() && other.webContents === sender) return other;
+    return null;
+  };
+  /** IPC is answered only for the workbench pages the frame served, in the shell's own windows. */
   const fromWorkbench = (/** @type {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} */ event) => {
     const url = event.senderFrame?.url ?? '';
-    return event.sender === window.webContents && url.startsWith(`${origin}/ui/`);
+    return workbenchWindow(event.sender) !== null && url.startsWith(`${origin}/ui/`);
   };
   /** @type {Set<(url: string) => void>} */
   const urlListeners = new Set();
@@ -210,6 +221,67 @@ async function start() {
       return error instanceof Error ? error.message : String(error);
     }
   });
+  // Full screen of the window the request came from; the page hears every change, the system's
+  // own way out (the green button, the menu) included.
+  ipcMain.handle('cortex:full-screen', (event, on) => {
+    if (!fromWorkbench(event)) return false;
+    const target = workbenchWindow(event.sender);
+    if (!target) return false;
+    if (typeof on === 'boolean') target.setFullScreen(on);
+    return target.isFullScreen();
+  });
+  // A view of the workbench in a window of its own (a second monitor). One per view; asked again,
+  // the open one comes to the front.
+  ipcMain.handle('cortex:open-window', (event, view) => {
+    if (!fromWorkbench(event)) return 'not allowed';
+    if (typeof view !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(view)) return 'no such view';
+    const open = viewWindows.get(view);
+    if (open && !open.isDestroyed()) {
+      if (open.isMinimized()) open.restore();
+      open.focus();
+      return '';
+    }
+    const other = new BrowserWindow({
+      icon: ICON,
+      width: 1280,
+      height: 860,
+      minWidth: 480,
+      minHeight: 360,
+      title: 'CortexCode',
+      backgroundColor: '#14171A',
+      show: true,
+      webPreferences: {
+        preload: path.join(here, 'preload.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        spellcheck: false,
+      },
+    });
+    viewWindows.set(view, other);
+    const url = `${workbenchUrl}&window=${encodeURIComponent(view)}`;
+    guardWorkbench(other, url);
+    // Views it held go back to the main window before it is gone.
+    other.on('close', () => {
+      for (const listener of closedListeners) listener(other);
+    });
+    other.on('closed', () => {
+      if (viewWindows.get(view) === other) viewWindows.delete(view);
+      if (!window.isDestroyed()) window.webContents.send('cortex:windows', [...viewWindows.keys()]);
+    });
+    void other.loadURL(url).catch((error) => log(`${view} window load: ${error instanceof Error ? error.message : String(error)}`));
+    window.webContents.send('cortex:windows', [...viewWindows.keys()]);
+    return '';
+  });
+  ipcMain.handle('cortex:close-window', (event, view) => {
+    if (!fromWorkbench(event)) return false;
+    const open = typeof view === 'string' ? viewWindows.get(view) : undefined;
+    if (!open || open.isDestroyed()) return false;
+    open.close();
+    return true;
+  });
+  ipcMain.handle('cortex:windows', (event) => (fromWorkbench(event) ? [...viewWindows.keys()] : []));
+
   ipcMain.handle('cortex:state-load', (event) => {
     if (!fromWorkbench(event)) return {};
     try {
@@ -229,24 +301,42 @@ async function start() {
     }
   });
 
-  // The workbench never navigates away from itself; links open in the agent browser instead.
-  window.webContents.on('will-navigate', (event, url) => {
-    if (url.startsWith(`${origin}/ui/`)) return;
-    event.preventDefault();
-    if (/^https?:/i.test(url)) openUrl(url);
-  });
-  window.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) openUrl(url);
-    return { action: 'deny' };
-  });
-  window.webContents.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
-    if (!isMainFrame || !url.startsWith(origin)) return;
-    log(`workbench did not load (${code} ${description}); retrying`);
-    setTimeout(() => void window.loadURL(workbenchUrl).catch(() => undefined), 1000);
-  });
-  window.webContents.on('render-process-gone', (_event, details) => {
-    log(`workbench renderer gone (${details.reason}); reloading`);
-    setTimeout(() => void window.loadURL(workbenchUrl).catch(() => undefined), 500);
+  /**
+   * What every workbench window keeps: it never navigates away from itself (links open in the
+   * agent browser instead), opens no window of its own, loads again when its page fails, and
+   * tells its page when it enters or leaves full screen.
+   * @param {BrowserWindow} target
+   * @param {string} url its workbench page
+   */
+  function guardWorkbench(target, url) {
+    target.webContents.on('will-navigate', (event, next) => {
+      if (next.startsWith(`${origin}/ui/`)) return;
+      event.preventDefault();
+      if (/^https?:/i.test(next)) openUrl(next);
+    });
+    target.webContents.setWindowOpenHandler(({ url: next }) => {
+      if (/^https?:/i.test(next)) openUrl(next);
+      return { action: 'deny' };
+    });
+    target.webContents.on('did-fail-load', (_event, code, description, failed, isMainFrame) => {
+      if (!isMainFrame || !failed.startsWith(origin)) return;
+      log(`workbench did not load (${code} ${description}); retrying`);
+      setTimeout(() => void (target.isDestroyed() ? undefined : target.loadURL(url).catch(() => undefined)), 1000);
+    });
+    target.webContents.on('render-process-gone', (_event, details) => {
+      log(`workbench renderer gone (${details.reason}); reloading`);
+      setTimeout(() => void (target.isDestroyed() ? undefined : target.loadURL(url).catch(() => undefined)), 500);
+    });
+    for (const [event, on] of /** @type {const} */ ([['enter-full-screen', true], ['leave-full-screen', false]])) {
+      target.on(event, () => {
+        if (!target.isDestroyed()) target.webContents.send('cortex:full-screen-changed', on);
+      });
+    }
+  }
+  guardWorkbench(window, workbenchUrl);
+  // The main window closing ends the app, even while a view's own window is open.
+  window.on('close', () => {
+    for (const other of viewWindows.values()) if (!other.isDestroyed()) other.close();
   });
 
   // Shell modules (the browser, …) serve their categories over their own frame connections.
@@ -318,8 +408,9 @@ async function start() {
       },
       ipc: {
         on(channel, listener) {
+          // The second argument names the workbench window that sent the message.
           const wrapped = (/** @type {Electron.IpcMainEvent} */ event, /** @type {unknown} */ payload) => {
-            if (fromWorkbench(event)) listener(payload);
+            if (fromWorkbench(event)) listener(payload, { window: workbenchWindow(event.sender) ?? window });
           };
           ipcMain.on(channel, wrapped);
           return () => ipcMain.removeListener(channel, wrapped);
@@ -328,6 +419,10 @@ async function start() {
       onOpenUrl(listener) {
         urlListeners.add(listener);
         return () => urlListeners.delete(listener);
+      },
+      onWindowClosed(listener) {
+        closedListeners.add(listener);
+        return () => closedListeners.delete(listener);
       },
       };
     },

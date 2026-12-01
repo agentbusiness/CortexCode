@@ -1,0 +1,51 @@
+{
+  "name": "nav-bar",
+  "type": "registry:block",
+  "title": "Navigation bar with action",
+  "description": "Logo, main links, sign-in link and a primary button in one bar; fits sites and app shells.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "application"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "header",
+    "tags": [
+      "header",
+      "application",
+      "low-density",
+      "light",
+      "dark",
+      "saas",
+      "app"
+    ],
+    "keywords": [
+      "navigation",
+      "header",
+      "navbar",
+      "menu",
+      "top bar",
+      "sign in"
+    ],
+    "mood": [
+      "clean",
+      "modern"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

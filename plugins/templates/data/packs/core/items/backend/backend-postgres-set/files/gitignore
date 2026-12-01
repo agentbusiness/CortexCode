@@ -1,0 +1,5 @@
+# Data, sign-in and files: data and copies stay on this computer
+.env
+server/node_modules/
+server/data/
+server/backups/

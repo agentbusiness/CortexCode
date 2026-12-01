@@ -1,0 +1,39 @@
+{
+  "name": "page-sign-in",
+  "type": "registry:page",
+  "title": "Sign-in page",
+  "description": "A sign-in screen with a slim header and footer around the sign-in card.",
+  "registryDependencies": [
+    "nav-bar",
+    "sign-in-card",
+    "footer-simple"
+  ],
+  "categories": [
+    "account"
+  ],
+  "meta": {
+    "kind": "page",
+    "tags": [
+      "page",
+      "account",
+      "light",
+      "dark"
+    ],
+    "keywords": [
+      "sign in",
+      "login page",
+      "log in",
+      "authentication",
+      "account access"
+    ],
+    "mood": [
+      "calm",
+      "trustworthy"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

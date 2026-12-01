@@ -1,0 +1,34 @@
+{
+  "name": "sveltekit-app",
+  "type": "registry:item",
+  "title": "Web app (Svelte)",
+  "description": "A web app with pages, forms and server code in one SvelteKit project, written in Svelte 5.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-svelte-app" },
+    { "name": "title", "type": "text", "label": "App name", "default": "My app" }
+  ],
+  "steps": [
+    { "title": "Create the SvelteKit project", "run": "npx sv@0.9.14 create . --template minimal --types ts --no-add-ons --install npm" }
+  ],
+  "categories": ["web-app"],
+  "meta": {
+    "kind": "starter",
+    "framework": "sveltekit",
+    "tags": ["web-app", "full-stack", "svelte", "server", "forms"],
+    "keywords": ["svelte app", "sveltekit", "web app", "full stack app", "forms", "small fast app"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by the framework's own creator (the Svelte CLI sv, MIT).",
+    "preview": "",
+    "hosts": ["static", "functions", "containers"],
+    "pins": ["sv@0.9.14"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "test": "npm run check", "preview": "npm run preview" },
+    "verified": "",
+    "backend": "optional"
+  }
+}

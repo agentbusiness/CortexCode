@@ -245,6 +245,31 @@ impl Files {
         Ok(path.to_string_lossy().into_owned())
     }
 
+    /// The folder of the crops of a project's comments on its running app:
+    /// `<home>/designs/live/<project>`.
+    pub fn live_dir(&self, project_id: &str) -> PathBuf {
+        self.root.join("live").join(segment(project_id))
+    }
+
+    /// Write a crop of an element of a running page; the file's path.
+    pub fn write_crop(&self, project_id: &str, name: &str, bytes: &[u8]) -> Result<String, RpcError> {
+        let dir = self.live_dir(project_id);
+        std::fs::create_dir_all(&dir).map_err(|error| failed("create", &dir, error))?;
+        let path = dir.join(format!("{}.jpg", segment(name)));
+        std::fs::write(&path, bytes).map_err(|error| failed("write", &path, error))?;
+        Ok(path.to_string_lossy().into_owned())
+    }
+
+    /// Remove the crops of a project's live comments (the project was deleted).
+    pub fn remove_live(&self, project_id: &str) -> Result<(), RpcError> {
+        let dir = self.live_dir(project_id);
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(failed("remove", &dir, error)),
+        }
+    }
+
     /// Remove a project's part files (the project was deleted).
     pub fn remove_styles(&self, project_id: &str) -> Result<(), RpcError> {
         let dir = self.styles_dir(project_id);

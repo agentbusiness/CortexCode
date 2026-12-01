@@ -1,0 +1,30 @@
+{
+  "name": "host-azure-container-apps",
+  "type": "registry:item",
+  "title": "Azure Container Apps",
+  "description": "Containers, for people already on Azure.",
+  "categories": [
+    "host"
+  ],
+  "meta": {
+    "kind": "host",
+    "tags": [
+      "host",
+      "containers"
+    ],
+    "keywords": [
+      "azure",
+      "containers"
+    ],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode; facts as reported, to check against the host's own pages.",
+    "preview": "",
+    "takes": [
+      "containers"
+    ],
+    "verified": "",
+    "free": "A monthly free allowance.",
+    "cli": "az"
+  }
+}

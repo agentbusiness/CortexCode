@@ -1,0 +1,51 @@
+{
+  "name": "settings-form",
+  "type": "registry:block",
+  "title": "Settings with form sections",
+  "description": "Settings page in labelled sections: fields, notification toggles, a danger zone and save actions.",
+  "files": [
+    {
+      "path": "section.html",
+      "type": "registry:file",
+      "role": "markup"
+    },
+    {
+      "path": "section.css",
+      "type": "registry:file",
+      "role": "style"
+    }
+  ],
+  "categories": [
+    "account"
+  ],
+  "meta": {
+    "kind": "section",
+    "role": "settings",
+    "tags": [
+      "settings",
+      "account",
+      "high-density",
+      "light",
+      "dark",
+      "app",
+      "saas"
+    ],
+    "keywords": [
+      "settings",
+      "preferences",
+      "account",
+      "notifications",
+      "form",
+      "danger zone"
+    ],
+    "mood": [
+      "neutral",
+      "orderly"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": ""
+  }
+}

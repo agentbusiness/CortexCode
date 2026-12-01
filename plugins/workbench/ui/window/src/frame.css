@@ -34,3 +34,26 @@ body{overflow:hidden;}
 /* A failed slot's card floats over the window, so the region it failed in keeps its layout. */
 #cc .cx-slot-alert{position:fixed;top:56px;right:16px;z-index:86;width:min(440px,calc(100vw - 32px));margin:0;}
 #cc .cx-slot-alert p{overflow-wrap:anywhere;}
+
+/* The Stage (`layout.stage`): the right pane over the whole window. The sidebar and the dividers
+   step out; the conversation becomes the row at the foot: the Stage's bar alone, or, opened, the
+   bar over the conversation. Nothing is unmounted, only moved, and nothing slides: the browser's
+   native page follows the boxes exactly, so it never trails behind an animation. */
+#cc[data-stage="on"]>.band,#cc[data-stage="on"]>.reg{display:none;}
+#cc .cx-work[data-stage="on"]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;}
+#cc .cx-work[data-stage="on"]>.cx-left,#cc .cx-work[data-stage="on"]>.cx-divider{display:none;}
+#cc .cx-work[data-stage="on"]>.cx-right{grid-column:1;grid-row:1;}
+#cc .cx-work[data-stage="on"][data-pane]>.cx-right>.cx-slot[data-slot="workbench.rightPane@1"]{display:flex;}
+#cc .cx-work[data-stage="on"]>.cx-center{grid-column:1;grid-row:2;}
+#cc .cx-work[data-stage="on"]>.cx-center>.cx-slot{display:none;}
+#cc .cx-work[data-stage="on"][data-talk="open"]>.cx-center{height:min(46vh,560px);}
+#cc .cx-work[data-stage="on"][data-talk="open"]>.cx-center>.cx-slot{display:flex;flex:1;min-height:0;}
+#cc .cx-stage-bar{flex:none;flex-wrap:wrap;row-gap:6px;padding-left:16px;}
+#cc .cx-stage-bar .grow{flex:1;}
+#cc .cx-stage-say{flex:1 1 240px;min-width:0;}
+#cc .cx-stage-bar .detent{white-space:nowrap;}
+#cc .cx-stage-problem{max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+
+/* A view's own window: the view alone, under nothing. */
+#cc .cx-own{flex:1;min-height:0;display:flex;flex-direction:column;}
+#cc .cx-own>.cx-slot{flex:1;min-height:0;}

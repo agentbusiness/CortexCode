@@ -12,7 +12,7 @@ use cc_protocol::contracts::model::ToolCall;
 use cc_protocol::contracts::tools::{
     AgentEnvParams, AgentEnvResult, ApproveParams, CallEffect, CallEffectsParams, CallEffectsResult, CallRun, ApproveResult, ArtifactListParams, ArtifactListResult, ArtifactParams, ArtifactPutParams, ArtifactPutResult, ArtifactResult, ExecContext, ExecuteParams, FileEntry, FilesParams, FilesResult,
     JobListParams, JobParams, JobStatus, McpAnswerParams, McpCallParams, McpCallResult, McpConnectParams, McpEnableParams, McpListParams, McpListResult, McpRemoveParams, McpServersResult, McpTool, NormalizeParams, NormalizeResult, ReadParams, ReadResult, RedoParams, RunParams, RunResult,
-    SaveParams, SaveResult, SchemasParams, SkillsShownParams, TimelineDiffParams, TimelineParams, UndoParams, WorkspaceCreateParams, WorkspaceListParams,
+    SaveManyParams, SaveManyResult, SaveParams, SaveResult, SchemasParams, SkillsShownParams, TimelineDiffParams, TimelineParams, UndoParams, WorkspaceCreateParams, WorkspaceListParams,
     WorkspaceListResult, WorkspaceRemoveParams, methods, topics,
 };
 use crate::undo::Attribution;
@@ -43,6 +43,7 @@ pub const PROVIDES: &[&str] = &[
     methods::WORKSPACE_LIST,
     methods::FILES,
     methods::SAVE,
+    methods::SAVE_MANY,
     methods::NORMALIZE,
     methods::APPROVE,
     methods::SKILLS_SHOWN,
@@ -212,6 +213,10 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
                     result.tools.push(spec);
                 }
             }
+            // The picture tool, while this computer makes pictures (a lead session only plans).
+            if !params.lead && crate::image::available(host.as_ref()).await {
+                schemas::with_image_tool(&mut result);
+            }
             to_value(&result)
         }
         methods::EXECUTE => {
@@ -293,7 +298,7 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
         }
         methods::RUN => {
             let params: RunParams = parse_params(params)?;
-            let context = host_context(&params.workspace, None, params.session_id.as_deref());
+            let context = host_context(&params.workspace, params.project_id.as_deref(), params.session_id.as_deref());
             let session =
                 Session { workspace: util::canonical_lenient(&util::expand_home(&params.workspace)), context: &context, python_env: true, call_id: "" };
             let runtime = core
@@ -576,19 +581,76 @@ pub async fn dispatch(core: Arc<Core>, host: Arc<dyn Host>, call: Call) -> Resul
         }
         methods::SAVE => {
             let params: SaveParams = parse_params(params)?;
+            let who = save_attribution(params.author.as_deref(), params.detail.as_deref(), params.session_id.as_deref())?;
+            let bytes = save_bytes(&params.path, &params.content, params.content_base64.as_deref())?;
             let (root, target) = workspace_path(&params.workspace, Some(&params.path))?;
             let before = std::fs::read(&target).ok();
             let log = core.steps.open(&root).await;
             log.begin();
-            let result = save(&core, &params);
+            let result = save(&core, &params.workspace, &params.path, &bytes);
+            let mut step = None;
             if let Ok(result) = &result {
-                let mode = std::fs::metadata(&target).ok().map(|meta| { use std::os::unix::fs::PermissionsExt; meta.permissions().mode() & 0o777 }).unwrap_or(0o644);
-                log.record_edit(&Attribution { actor: "user".to_owned(), session_id: None, label: "edit".to_owned(), detail: "editor".to_owned(), call_id: None }, &result.path, before.as_deref(), Some(params.content.as_bytes()), mode);
+                step = log.record_edit(&who, &result.path, before.as_deref(), Some(bytes.as_slice()), file_mode(&target)).map(|record| record.seq);
             }
             log.end_quiet();
-            let result = result?;
-            host.publish(topics::FILES_CHANGED, json!({ "workspace": params.workspace, "paths": [result.path.clone()], "by": "user" }));
+            let mut result = result?;
+            result.step = step;
+            host.publish(topics::FILES_CHANGED, json!({ "workspace": params.workspace, "paths": [result.path.clone()], "by": save_by(&who) }));
             to_value(&result)
+        }
+        methods::SAVE_MANY => {
+            let params: SaveManyParams = parse_params(params)?;
+            let who = save_attribution(params.author.as_deref(), params.detail.as_deref(), params.session_id.as_deref())?;
+            if params.files.is_empty() {
+                return Err(RpcError::invalid_params("no files to save"));
+            }
+            // Every file is checked and read before any is written, so a bad one writes nothing.
+            let mut planned = Vec::with_capacity(params.files.len());
+            for file in &params.files {
+                let bytes = save_bytes(&file.path, &file.content, file.content_base64.as_deref())?;
+                let (root, target) = workspace_path(&params.workspace, Some(&file.path))?;
+                if target == root || target.is_dir() {
+                    return Err(RpcError::invalid_params(format!("{} is a directory", file.path)));
+                }
+                if core.sandbox.protected(&target) || core.sandbox.git_control_write_denied(&root, &target) {
+                    return Err(RpcError::new(codes::CONTRACT_VIOLATION, format!("{}: app control files and Git worktree pointers are managed by the app; save a project file instead", file.path)));
+                }
+                let before = std::fs::read(&target).ok();
+                planned.push((file.path.clone(), target, bytes, before));
+            }
+            let (root, _) = workspace_path(&params.workspace, None)?;
+            let log = core.steps.open(&root).await;
+            log.begin();
+            let mut saved: Vec<SaveResult> = Vec::new();
+            let mut edits: Vec<(String, Option<Vec<u8>>, Option<Vec<u8>>, u32)> = Vec::new();
+            let mut failure = None;
+            for (path, target, bytes, before) in &planned {
+                match save(&core, &params.workspace, path, bytes) {
+                    Ok(result) => {
+                        edits.push((result.path.clone(), before.clone(), Some(bytes.clone()), file_mode(target)));
+                        saved.push(result);
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                }
+            }
+            // What was written is one step, even when a later file failed: undo puts it back.
+            let step = log.record_edits(&who, &edits).map(|record| record.seq);
+            log.end_quiet();
+            if !saved.is_empty() {
+                let paths: Vec<String> = saved.iter().map(|result| result.path.clone()).collect();
+                host.publish(topics::FILES_CHANGED, json!({ "workspace": params.workspace, "paths": paths, "by": save_by(&who) }));
+            }
+            if let Some(error) = failure {
+                let written: Vec<String> = saved.iter().map(|result| result.path.clone()).collect();
+                return Err(RpcError::new(&error.code, format!("{} (written before it: {}; step {})", error.message, if written.is_empty() { "none".to_owned() } else { written.join(", ") }, step.map(|seq| seq.to_string()).unwrap_or_else(|| "none".to_owned()))));
+            }
+            for result in &mut saved {
+                result.step = step;
+            }
+            to_value(&SaveManyResult { files: saved, step })
         }
         methods::TIMELINE => {
             let params: TimelineParams = parse_params(params)?;
@@ -918,20 +980,59 @@ fn list_files(params: &FilesParams) -> Result<FilesResult, RpcError> {
     Ok(FilesResult { entries })
 }
 
-fn save(core: &Core, params: &SaveParams) -> Result<SaveResult, RpcError> {
-    let (root, target) = workspace_path(&params.workspace, Some(&params.path))?;
+fn save(core: &Core, workspace: &str, path: &str, bytes: &[u8]) -> Result<SaveResult, RpcError> {
+    let (root, target) = workspace_path(workspace, Some(path))?;
     if target == root || target.is_dir() {
-        return Err(RpcError::invalid_params(format!("{} is a directory", params.path)));
+        return Err(RpcError::invalid_params(format!("{path} is a directory")));
     }
     if core.sandbox.protected(&target) || core.sandbox.git_control_write_denied(&root, &target) {
         return Err(RpcError::new(codes::CONTRACT_VIOLATION, "app control files and Git worktree pointers are managed by the app; save a project file instead"));
     }
-    util::atomic_write_checked(&target, params.content.as_bytes(), |path| util::is_inside(path, &root) && !core.sandbox.protected(path) && !core.sandbox.git_control_write_denied(&root, path)).map_err(|error| RpcError::internal(format!("{}: {error}", target.display())))?;
-    Ok(SaveResult {
-        path: util::display_rel(&target, &root),
-        bytes: params.content.len() as u64,
-        hash: util::content_hash(params.content.as_bytes()),
-    })
+    util::atomic_write_checked(&target, bytes, |path| util::is_inside(path, &root) && !core.sandbox.protected(path) && !core.sandbox.git_control_write_denied(&root, path)).map_err(|error| RpcError::internal(format!("{}: {error}", target.display())))?;
+    Ok(SaveResult { path: util::display_rel(&target, &root), bytes: bytes.len() as u64, hash: util::content_hash(bytes), step: None })
+}
+
+/// A save's bytes: `content`, or `content_base64` decoded (a picture).
+fn save_bytes(path: &str, content: &str, base64_content: Option<&str>) -> Result<Vec<u8>, RpcError> {
+    match base64_content {
+        Some(encoded) => {
+            use base64::Engine as _;
+            if !content.is_empty() {
+                return Err(RpcError::invalid_params(format!("{path}: give content or content_base64, not both")));
+            }
+            base64::engine::general_purpose::STANDARD
+                .decode(encoded.trim().as_bytes())
+                .map_err(|error| RpcError::invalid_params(format!("{path}: content_base64 is not base64 ({error})")))
+        }
+        None => Ok(content.as_bytes().to_vec()),
+    }
+}
+
+/// Who a save is recorded as: the person (default, the editor's save), the host, or the model
+/// (a session's step when its id is given).
+fn save_attribution(author: Option<&str>, detail: Option<&str>, session_id: Option<&str>) -> Result<Attribution, RpcError> {
+    use cc_protocol::contracts::tools::authors;
+    let detail = detail.map(str::trim).filter(|d| !d.is_empty());
+    match author.unwrap_or(authors::USER) {
+        authors::USER => Ok(Attribution { actor: "user".to_owned(), session_id: None, label: "edit".to_owned(), detail: detail.unwrap_or("editor").to_owned(), call_id: None }),
+        authors::HOST => Ok(Attribution::host("edit", detail.unwrap_or("hand edit"))),
+        authors::MODEL => Ok(match session_id.filter(|s| !s.is_empty()) {
+            Some(session) => Attribution::session(session, "edit", detail.unwrap_or("")),
+            None => Attribution { actor: "model".to_owned(), session_id: None, label: "edit".to_owned(), detail: detail.unwrap_or("").to_owned(), call_id: None },
+        }),
+        other => Err(RpcError::invalid_params(format!("author `{other}`: use user, host or model"))),
+    }
+}
+
+/// The `by` of a `files_changed` event for a save.
+fn save_by(who: &Attribution) -> &str {
+    if who.actor.starts_with("session:") { "model" } else { &who.actor }
+}
+
+/// A file's permission bits (0o644 when it cannot be read).
+fn file_mode(target: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(target).ok().map(|meta| meta.permissions().mode() & 0o777).unwrap_or(0o644)
 }
 
 /// The probe exercises the real tools in a scratch directory: hashline read, anchored edit with

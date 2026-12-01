@@ -1,0 +1,19 @@
+# Render: New > Blueprint, pointing at this repository. A disk needs a paid instance; the database
+# file and uploads live on it at /data. Set BETTER_AUTH_URL to the service's address.
+services:
+  - type: web
+    name: {{name}}
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: BETTER_AUTH_URL
+        sync: false

@@ -475,7 +475,58 @@ async fn stored(core: &Core, project_id: &str) -> Result<StylesReadResult, RpcEr
         .into_iter()
         .map(|record| Part { html: record.html_path.as_deref().and_then(|path| std::fs::read_to_string(path).ok()).filter(|html| !html.trim().is_empty()), ..record.part })
         .collect();
-    Ok(StylesReadResult { tokens, parts })
+    let (mood, template_tags) = from_templates(core, project_id).await;
+    Ok(StylesReadResult { tokens, parts, mood, template_tags })
+}
+
+/// The moods and tags of the template items the project's look was mixed from
+/// (`(:StyleSet)-[:FROM]->(:Template)`, the templates plugin's edge, read with one read-only
+/// statement; the moods from `templates.get`). Only live edges: not retired, not put aside by a
+/// later style (`current: false`), and of the newest choice (`chosen_ms`, for edges written before
+/// `current` was). Empty when the look was not mixed from templates, or the templates plugin is
+/// not there.
+async fn from_templates(core: &Core, project_id: &str) -> (Vec<String>, Vec<String>) {
+    let mut mood: Vec<String> = Vec::new();
+    let mut tags: Vec<String> = Vec::new();
+    let answer = core
+        .frame
+        .call(
+            "memory.graph.query",
+            json!({
+                "cypher": "MATCH (s:StyleSet)-[r:FROM]->(t:Template) WHERE s.key = $project AND s.ended_ms IS NULL AND r.ended_ms IS NULL AND (r.current IS NULL OR r.current = true) AND t.ended_ms IS NULL RETURN t.name, t.tags, r.chosen_ms",
+                "params": { "project": project_id },
+                "limit": 50
+            }),
+        )
+        .await;
+    let Ok(answer) = answer else { return (mood, tags) };
+    let rows: Vec<Value> = answer.get("rows").and_then(Value::as_array).cloned().unwrap_or_default();
+    let newest = rows.iter().filter_map(|row| row.get(2).and_then(Value::as_u64)).max();
+    // One choice's edges share one `chosen_ms`; edges written before that each took their own
+    // moment, a few milliseconds apart: the newest choice is what is within ten seconds of it.
+    let rows = rows.into_iter().filter(|row| match (newest, row.get(2).and_then(Value::as_u64)) {
+        (Some(newest), Some(chosen)) => chosen.saturating_add(10_000) >= newest,
+        (Some(_), None) => false,
+        (None, _) => true,
+    });
+    let add = |list: &mut Vec<String>, value: &str| {
+        let value = value.trim();
+        if !value.is_empty() && !list.iter().any(|known| known == value) {
+            list.push(value.to_owned());
+        }
+    };
+    for row in rows {
+        let Some(name) = row.get(0).and_then(Value::as_str).filter(|name| !name.is_empty()) else { continue };
+        for tag in row.get(1).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            add(&mut tags, tag);
+        }
+        if let Ok(item) = core.frame.call("templates.get", json!({ "name": name })).await {
+            for word in item.get("meta").and_then(|meta| meta.get("mood")).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                add(&mut mood, word);
+            }
+        }
+    }
+    (mood, tags)
 }
 
 pub async fn read(core: &Core, p: StylesReadParams) -> Result<StylesReadResult, RpcError> {

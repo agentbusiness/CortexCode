@@ -1,0 +1,27 @@
+# The app as it runs live, on one computer: `docker compose up --build -d`.
+# Mail in development: `docker compose --profile dev up -d mail`, then http://localhost:8025.
+services:
+  app:
+    build: .
+    ports:
+      - "3001:3001"
+    environment:
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-http://localhost:3001}
+      SMTP_URL: ${SMTP_URL:-smtp://mail:1025}
+    volumes:
+      - data:/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 30s
+    restart: unless-stopped
+
+  mail:
+    image: axllent/mailpit:v1.27.9
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  data:

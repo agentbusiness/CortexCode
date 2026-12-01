@@ -1,0 +1,74 @@
+{
+  "name": "palette-midnight",
+  "type": "registry:theme",
+  "title": "Midnight",
+  "description": "Indigo glow on midnight blues, dark first, for developer tools and focused apps.",
+  "cssVars": {
+    "light": {
+      "accent": "#6469d3",
+      "accent-soft": "#eaedff",
+      "accent-text": "#ffffff",
+      "background": "#f8fafe",
+      "border": "#dbdfeb",
+      "danger": "#d4302e",
+      "muted": "#636978",
+      "shadow-color": "#171a24",
+      "success": "#11813c",
+      "surface": "#fefefe",
+      "surface-2": "#eff2fb",
+      "text": "#121621",
+      "warning": "#c07b03"
+    },
+    "dark": {
+      "accent": "#909afe",
+      "accent-soft": "#272b49",
+      "accent-text": "#0d0f17",
+      "background": "#0c0f19",
+      "border": "#313540",
+      "danger": "#e8605b",
+      "muted": "#8e929c",
+      "shadow-color": "#000000",
+      "success": "#54b66e",
+      "surface": "#161923",
+      "surface-2": "#20242e",
+      "text": "#eceef5",
+      "warning": "#e1a035"
+    }
+  },
+  "categories": [
+    "palette"
+  ],
+  "meta": {
+    "kind": "palette",
+    "tags": [
+      "palette",
+      "dark-first",
+      "light",
+      "dark",
+      "developer",
+      "technology",
+      "gaming"
+    ],
+    "keywords": [
+      "dark",
+      "indigo",
+      "night",
+      "developer",
+      "code"
+    ],
+    "mood": [
+      "deep",
+      "focused"
+    ],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "palette-royal",
+      "palette-harbor",
+      "palette-lavender-mist"
+    ]
+  }
+}

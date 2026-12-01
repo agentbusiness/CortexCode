@@ -1,0 +1,24 @@
+# The app as it runs live, on one computer: `docker compose up --build -d`.
+# Mail in development: `docker compose --profile dev up -d mail`, then http://localhost:8025.
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8000}
+      SMTP_HOST: ${SMTP_HOST:-mail}
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+  mail:
+    image: axllent/mailpit:v1.27.9
+    profiles: ["dev"]
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+
+volumes:
+  data:

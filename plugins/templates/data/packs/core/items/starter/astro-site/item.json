@@ -1,0 +1,34 @@
+{
+  "name": "astro-site",
+  "type": "registry:item",
+  "title": "Website",
+  "description": "A fast static website: landing page, portfolio or small business site, built with Astro.",
+  "files": [
+    { "path": "overlay/AGENTS.md", "type": "registry:file", "role": "overlay", "target": "AGENTS.md" },
+    { "path": "overlay/.claude/launch.json", "type": "registry:file", "role": "overlay", "target": ".claude/launch.json" },
+    { "path": "overlay/first-plan.md", "type": "registry:file", "role": "plan", "target": ".cortexcode/first-plan.md" }
+  ],
+  "variables": [
+    { "name": "name", "type": "text", "label": "Folder name", "default": "my-website" },
+    { "name": "title", "type": "text", "label": "Site title", "default": "My website" }
+  ],
+  "steps": [
+    { "title": "Create the Astro project", "run": "npm create astro@4.11.3 -- . --template minimal --install --no-git --skip-houston --yes" }
+  ],
+  "categories": ["website"],
+  "meta": {
+    "kind": "starter",
+    "framework": "astro",
+    "tags": ["website", "landing", "portfolio", "static", "marketing"],
+    "keywords": ["website", "landing page", "homepage", "portfolio", "business site", "static site", "marketing site"],
+    "licence": "MIT",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode overlay; the project itself is made by the framework's own creator (Astro, MIT).",
+    "preview": "",
+    "hosts": ["static"],
+    "pins": ["create-astro@4.11.3"],
+    "commands": { "dev": "npm run dev", "build": "npm run build", "preview": "npm run preview" },
+    "verified": "",
+    "backend": "optional"
+  }
+}

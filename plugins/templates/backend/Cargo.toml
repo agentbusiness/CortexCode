@@ -1,0 +1,33 @@
+[package]
+name = "cc-templates"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.94"
+publish = false
+description = "CortexCode templates@1 plugin: the library of palettes, type pairs, scales, sections, pages, starters and backends; search by structure and meaning, the host's mixes, palettes from one colour (HCT), styles applied to mockups, and new projects made from starters."
+
+# Own workspace: every plugin directory builds independently.
+[workspace]
+
+[[bin]]
+name = "cc-templates"
+path = "src/main.rs"
+
+[dependencies]
+cc-protocol = { path = "../../../protocol", features = ["design", "memory", "release", "skills", "templates"] }
+cc-stats-kit = { path = "../../../stats-kit" }
+# The skills format (data/skills) the language and skills plugins share.
+cc-lang-kit = { path = "../../../lang-kit" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+tokio = { version = "1.53", features = ["full"] }
+tracing = "0.1.44"
+uuid = { version = "1.29.3", features = ["v4"] }
+# The full pack: a release file checked against the catalog's SHA-256 (the versions the memory
+# and updater plugins build with).
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "http2"] }
+sha2 = "0.11.1"
+
+[profile.release]
+debug = 1

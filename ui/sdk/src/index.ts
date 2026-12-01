@@ -41,8 +41,10 @@ export {
   useNow,
   useUiPlugins,
 } from './runtime';
+export { placeBrowser, useBrowserPlacement } from './place';
 export type {
   BrowserBounds,
+  BrowserPlacement,
   Host,
   QueryOptions,
   QueryResult,

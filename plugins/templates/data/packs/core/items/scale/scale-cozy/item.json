@@ -1,0 +1,59 @@
+{
+  "name": "scale-cozy",
+  "type": "registry:style",
+  "title": "Cozy",
+  "description": "Balanced spacing and gentle corners: the everyday default for apps and sites.",
+  "cssVars": {
+    "theme": {
+      "container": "72rem",
+      "duration": "160ms",
+      "ease": "cubic-bezier(0.2, 0, 0, 1)",
+      "radius-full": "999px",
+      "radius-lg": "12px",
+      "radius-md": "8px",
+      "radius-sm": "4px",
+      "shadow-lg": "0 4px 8px color-mix(in srgb, var(--shadow-color) 8%, transparent), 0 18px 40px color-mix(in srgb, var(--shadow-color) 12%, transparent)",
+      "shadow-md": "0 2px 4px color-mix(in srgb, var(--shadow-color) 8%, transparent), 0 6px 16px color-mix(in srgb, var(--shadow-color) 8%, transparent)",
+      "shadow-sm": "0 1px 2px color-mix(in srgb, var(--shadow-color) 8%, transparent)",
+      "space-1": "0.25rem",
+      "space-2": "0.5rem",
+      "space-3": "0.75rem",
+      "space-4": "1rem",
+      "space-5": "1.5rem",
+      "space-6": "2rem",
+      "space-7": "3rem",
+      "space-8": "4rem"
+    }
+  },
+  "categories": [
+    "scale"
+  ],
+  "meta": {
+    "kind": "scale",
+    "tags": [
+      "scale",
+      "cozy",
+      "medium-density",
+      "default",
+      "apps"
+    ],
+    "keywords": [
+      "cozy",
+      "spacing",
+      "corners",
+      "shadows",
+      "cozy",
+      "medium-density"
+    ],
+    "mood": [],
+    "licence": "Apache-2.0",
+    "source": "cortexcode-core",
+    "attribution": "CortexCode",
+    "preview": "",
+    "verified": "",
+    "neighbours": [
+      "scale-compact",
+      "scale-airy"
+    ]
+  }
+}

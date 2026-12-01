@@ -1,0 +1,16 @@
+{
+  "name": "{{name}}-server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "docker compose -f ../compose.yaml up -d --wait db storage mail && npm run db:migrate && npm run seed && tsx watch src/index.ts",
+    "start": "npm run db:migrate && tsx src/index.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "db:check": "drizzle-kit check",
+    "seed": "tsx scripts/seed.ts",
+    "backup": "sh scripts/backup.sh",
+    "restore": "sh scripts/restore.sh",
+    "typecheck": "tsc --noEmit"
+  }
+}
