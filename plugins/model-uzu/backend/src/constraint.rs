@@ -367,11 +367,13 @@ pub fn tool_choice(value: Option<&Value>, tools: &[ToolSpec]) -> Result<ToolChoi
     }
 }
 
-/// A Lark grammar for `tool_choice: "none"` with tools listed: any text, never the `<tool_call>`
-/// token (a text lexeme cannot produce a special token), so the tools can stay in the prompt (and
-/// its cached system block match the other calls') while the answer stays an answer.
+/// A Lark grammar for `tool_choice: "none"` with tools listed: any text, ended by the `<tool_call>`
+/// token when the model reaches for a tool (the grammar is complete there, so the generation
+/// stops, and the output parser drops the token). The tools can stay in the prompt (and its cached
+/// system block match the other calls') while the answer stays an answer. The token is not masked:
+/// masked, each reach became one more line saying what the model was about to look at, without end.
 pub fn no_tool_call_grammar() -> String {
-    "start: /(?s:.*)/\n".to_owned()
+    "start: TEXT | TEXT <tool_call>\nTEXT: /(?s:.*)/\n".to_owned()
 }
 
 /// A Lark grammar forcing one native Qwen3.8 tool call (of `name`, or of any of `tools`): the exact

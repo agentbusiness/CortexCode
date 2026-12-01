@@ -328,7 +328,18 @@ impl OutputParser {
             }
             Mode::Content => {
                 if !self.parse_tools {
-                    let text = std::mem::take(&mut self.buffer);
+                    // A `<tool_call>` that ends the output is the reach for a tool that closed a
+                    // call without tool use: held here, dropped in `finish`. One the text goes on
+                    // after was written as text and stays.
+                    let hold = if self.raw {
+                        0
+                    } else if self.buffer.ends_with(TOOL_START) {
+                        TOOL_START.len()
+                    } else {
+                        held_suffix(&self.buffer, &[TOOL_START])
+                    };
+                    let cut = self.buffer.len() - hold;
+                    let text: String = self.buffer.drain(..cut).collect();
                     self.emit_content(&text, out);
                     return false;
                 }
@@ -528,6 +539,8 @@ impl OutputParser {
         let rest = std::mem::take(&mut self.buffer);
         match self.mode {
             Mode::Reasoning => self.emit_reasoning(&rest, &mut out),
+            // Without tool use, a `<tool_call>` at the very end is not part of the answer.
+            Mode::Content if !self.raw && !self.parse_tools && rest == TOOL_START => {}
             Mode::Content => self.emit_content(&rest, &mut out),
             Mode::ToolHeader => {
                 if rest.trim().is_empty() {

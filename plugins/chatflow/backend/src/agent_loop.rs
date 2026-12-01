@@ -237,6 +237,11 @@ pub struct StepSpec {
     pub of: u32,
     pub text: String,
     pub done: Vec<crate::plan::StepDone>,
+    /// What the REVIEW after each earlier task found (`flow::reviews_found`), empty when nothing:
+    /// shown with the earlier tasks, so a task the work already made true is answered as such
+    /// (seen: the review found the next task "a duplicate, already satisfied", the task never
+    /// saw it and changed code the task before had shown right).
+    pub found: String,
     /// The whole work in one sentence (the plan's goal): the frame the task sits in.
     pub goal: String,
     /// The titles of the tasks after this one, done later (named so the model leaves them).
@@ -274,6 +279,7 @@ pub fn step_live(data: &Dataset, step: &StepSpec) -> String {
             .collect();
         data.text("do_step_done", &[("items", &items)])
     };
+    let done = if step.found.trim().is_empty() { done } else { format!("{done}{}", data.text("do_step_found", &[("found", step.found.trim_end())])) };
     let later = if step.later.is_empty() { String::new() } else { data.text("do_step_later", &[("titles", &step.later.join("; "))]) };
     let goal = if step.goal.trim().is_empty() { String::new() } else { data.text("do_step_goal", &[("goal", step.goal.trim())]) };
     let asks = if step.asks.is_empty() {
@@ -1878,6 +1884,9 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
         // model re-read it meanwhile.
         prewarm = crate::fit::prepare(env, journal, step_start, env.data.limits.compact_early_tokens, crate::prewarm::When::Soon, conversation).await;
         let mut verdicts = Vec::new();
+        // Whether a command run again with nothing changed passed: its note then names the reply
+        // as the step, not an edit.
+        let mut rerun_passed = false;
         let mut stopped = false;
         for (index, call) in result.tool_calls.iter().enumerate() {
             if index > 0 {
@@ -2247,7 +2256,11 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                     // task stopped as "kept repeating" an edit the lock refused six times, two
                     // minutes before the holder applied it for it).
                     if outcome.error_kind.as_deref() != Some("reserved") {
-                        verdicts.push(detector.observe_call(&outcome.tool, &outcome.args, &outcome.output));
+                        let verdict = detector.observe_call(&outcome.tool, &outcome.args, &outcome.output);
+                        if matches!(verdict, Verdict::Rerun(_)) {
+                            rerun_passed = outcome.ok;
+                        }
+                        verdicts.push(verdict);
                     }
                     if !outcome.changed_files.is_empty() {
                         detector.changed();
@@ -2287,8 +2300,17 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             // A command run again with nothing changed. After the task's edits the step is the
             // next edit, or to finish on a passing check; before any edit the task is still
             // finding out, and its step comes from the output it has (seen: "your next step is an
-            // edit" sent 22 times to an agent that had not yet found what to change).
-            let key = if detector.edited() { "rerun" } else { "rerun_before_edit" };
+            // edit" sent 22 times to an agent that had not yet found what to change). After the
+            // edits, a rerun that passed has nothing left to fix: its step is the reply (seen: a
+            // task whose fix was in and whose check passed was told "your next step is an edit"
+            // three times, and spent its steps looking for one).
+            let key = if !detector.edited() {
+                "rerun_before_edit"
+            } else if rerun_passed {
+                "rerun_passed"
+            } else {
+                "rerun"
+            };
             journal.note(&env.run_id, "repeat", &env.data.text(key, &[("what", what)]), true).await?;
         }
         // A plan task that used its calls without finishing is stuck: it ends here and the flow

@@ -861,7 +861,7 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                                 reads::run(journal, &env.run_id, &env.scope, files, &mut fresh, &any, env.data.limits.reads_per_round).await?;
                             }
                         }
-                        (Some(task), Some(agent_loop::StepSpec { n: *n, of: plan.tasks.len() as u32, text, done: plan.steps_done.clone(), goal, later, direction, asks }))
+                        (Some(task), Some(agent_loop::StepSpec { n: *n, of: plan.tasks.len() as u32, text, done: plan.steps_done.clone(), found: reviews_found(&journal.entries_vec(), &env.run_id), goal, later, direction, asks }))
                     }
                     None => (foreground_task(env, journal, &decision).await?, None),
                 };
@@ -2347,7 +2347,26 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         }
     }
     let mut tasks = plan::merge_same_touches(tasks);
+    // A runner's plan reviewed before task 1 is the manager's advice, and the review writes the
+    // whole plan again from the request's words: a task of the advice that the review neither
+    // named in `from` nor dropped is replaced by it, not put back. Put back, it ran after the
+    // review's own task as a second task for the same work (seen: the review's task found the
+    // code already right, then the manager's vaguer "modify the logic" task ran and changed it).
+    // Nothing was done yet, so no finished work is lost; the manager answers the plan as held.
+    let reviewed = matches!(&mode, PlanMode::Replan { outcome, .. } if outcome == "review") && !tasks.is_empty();
+    let (pending, replaced): (Vec<plan::PlanTask>, Vec<plan::PlanTask>) = if reviewed {
+        let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+        pending.into_iter().partition(|before| {
+            output.tasks.iter().any(|new| same(&new.title, &before.title) || new.from.iter().any(|from| same(from, &before.title))) || output.dropped.iter().any(|drop| same(&drop.task, &before.title) && !drop.why.trim().is_empty())
+        })
+    } else {
+        (pending, Vec::new())
+    };
     let (restored, mut dropped) = plan::carry_pending(&pending, &output, &mut doc, &mut tasks);
+    if !replaced.is_empty() {
+        let why = env.data.text("plan_reviewed_why", &[]);
+        dropped.extend(replaced.iter().map(|task| format!("{}: {why}", task.title)));
+    }
     if let (PlanMode::Asked, Some(previous)) = (&mode, &previous) {
         plan::keep_dependencies(previous, &mut tasks);
     }
@@ -2494,7 +2513,7 @@ pub(crate) const PLAN_NOTES: &str = "PLAN_NOTES";
 
 /// PLAN_NOTES: the planner thinks the work through before the constrained PLAN call writes it:
 /// one free call with thinking on and no tool use (the tools stay listed so the system block
-/// matches the other calls'; `none` refuses the tool-call token). Its answer streams into the
+/// matches the other calls'; with `none` a reach for a tool ends the call). Its answer streams into the
 /// transcript as it is written and is the newest thing in the conversation when the plan is
 /// written (seen: a plan for a whole system decided in one constrained generation, with a
 /// 1500-character field as its only thought). `live`: what the plan is made from (the direction,

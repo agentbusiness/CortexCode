@@ -723,7 +723,7 @@ impl Runtime {
         match &choice {
             ToolChoice::Required => constraints.push(Constraint::Lark(constraint::tool_call_grammar(&params.tools, None))),
             ToolChoice::Named(name) => constraints.push(Constraint::Lark(constraint::tool_call_grammar(&params.tools, Some(name)))),
-            // With tools listed and no other constraint, `none` is enforced: no tool-call token.
+            // With tools listed and no other constraint, `none` is enforced: the tool-call token ends the answer.
             ToolChoice::None if !params.tools.is_empty() && constraints.is_empty() => constraints.push(Constraint::Lark(constraint::no_tool_call_grammar())),
             ToolChoice::Auto | ToolChoice::None => {}
         }

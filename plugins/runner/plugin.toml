@@ -7,7 +7,7 @@
 [plugin]
 id = "runner"
 name = "Runner"
-version = "0.1.16"
+version = "0.1.17"
 description = "Builds for a manager (CortexManage): a job works in the project that has the source (or a clone of it in the dev folder), on the branch it is on: a finished plan carried out by the chat flow, a commit after each task, the facts of the run every 20 s, a build into the proving home, and the landing on the main branch. No window."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]
