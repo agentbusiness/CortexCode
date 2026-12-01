@@ -408,6 +408,7 @@ managed_moved = "{agent} stopped; {new} takes its task with {worker}, from what 
 managed_same_worker = "{agent} already works with {worker}; nothing was moved."
 managed_failed = "{action} {agent} failed: {error}"
 managed_replan = "The work is planned again: {brief}"
+managed_replan_manager = "The plan no longer fits: {brief} This job's plan is its manager's, so it stays as it is until the manager plans again."
 managed_nothing = "Nothing was changed: the agents go on as they are."
 # With no background work going on MANAGE is not a route at all (the grammar leaves it out); this
 # line says what such a message is instead (seen: "continue working on the tasks" after every agent
@@ -494,7 +495,6 @@ review_failed = "The manager's plan could not be checked ({error}); it is carrie
 # The requests' own words, shown to every stage of a runner job's session (a host message).
 manager_asked = "The manager sent this work. What was asked, in the words it came with (a reported error as the app sent it):\n{asked}\n\nThe manager's plan for it was written by a small model from these words. It is advice, not orders: it can be wrong, incomplete or aimed at the wrong code. These words decide what must be true. Where the plan differs from them or from the code, follow the words and the code."
 replan_refused = "The manager kept the plan as it was."
-managed_flags = "The agents' state was reported to the manager; nothing was changed."
 # A lead session's plan, asked of a frontier planning agent (docs/FRONTIER-AGENTS.md).
 frontier_plan_goal = "{work}\n\nThe user's own words:\n{message}"
 frontier_plan_failed = "The planning agent could not write the plan ({error}); the local planner writes it."

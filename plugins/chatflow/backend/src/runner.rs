@@ -10,7 +10,9 @@
 //!    manager's steers are fixed sentences about the task in work);
 //! 3. a replan is held: recorded as a `note` (purpose `replan_held`), published as
 //!    `chatflow.replan.held`, and applied only when `chatflow.replan.answer` accepts it;
-//! 4. MANAGE publishes its flags (`chatflow.manage.flags`) and does nothing else.
+//! 4. MANAGE publishes its flags (`chatflow.manage.flags`); a routine check-in ends there, and an
+//!    agent's question or block is answered by the session's own MANAGE decision, which does
+//!    not plan again (the plan is the manager's).
 
 use crate::agent_loop::RunEnv;
 use crate::journal::Journal;

@@ -133,12 +133,33 @@ impl Live {
     /// The job's session handed its tasks to agents and they still work on them (its newest
     /// agent was not stopped): the session's own run ended, the job's work did not.
     pub(crate) fn agents_at_work(&self) -> bool {
-        self.track.agents_at_work() && self.track.spawned.last().and_then(|session| self.children.get(session)).is_none_or(|agent| agent.state != "cancelled")
+        self.track.agents_at_work() && self.blocked().is_none() && self.track.spawned.last().and_then(|session| self.children.get(session)).is_none_or(|agent| agent.state != "cancelled")
+    }
+
+    /// What a blocked agent said, while it is still blocked: the job's session hears the block
+    /// and decides (restart, another worker, stop), so an agent that runs again is not blocked.
+    pub(crate) fn blocked(&self) -> Option<&str> {
+        let track = &self.track;
+        if track.blocked.is_empty() {
+            return None;
+        }
+        // Resumed: the session's decision sent it back to work (it may not run yet), or it runs.
+        let working = track.blocked_resumed || self.children.get(&track.blocked_session).is_some_and(|agent| agent.running());
+        (!working).then_some(track.blocked.as_str())
     }
 
     /// The job's work goes on: its session runs, or its agents work.
     pub(crate) fn at_work(&self) -> bool {
         self.track.running() || self.agents_at_work()
+    }
+
+    /// The files the job changed: its earlier sessions' (`own`), its session's and its agents'.
+    /// The folder is shared with the person and other jobs: every other change in it is theirs.
+    pub(crate) fn own_files(&self) -> HashSet<String> {
+        let mut own: HashSet<String> = self.job.own.iter().cloned().collect();
+        own.extend(self.track.changed_files.iter().cloned());
+        own.extend(self.children.values().flat_map(|child| child.changed_files.iter().cloned()));
+        own
     }
 }
 
@@ -551,10 +572,10 @@ impl Runner {
     /// `changed_files`) go into the commit; every other change in the folder stays as it is. When none
     /// of the job's files is changed any more, the task is recorded at the commit that is there.
     async fn checkpoint(&self, ctx: &Ctx, job_id: &str, n: u32) {
-        let Some((job, task, sessions)) = lock(&self.inner.jobs).get(job_id).map(|live| {
+        let Some((job, task, sessions, mut own)) = lock(&self.inner.jobs).get(job_id).map(|live| {
             let mut sessions = vec![live.job.session_id.clone()];
             sessions.extend(live.children.keys().cloned());
-            (live.job.clone(), Self::manager_task(&live.job, &live.track, n), sessions)
+            (live.job.clone(), Self::manager_task(&live.job, &live.track, n), sessions, live.own_files())
         }) else {
             return;
         };
@@ -563,7 +584,7 @@ impl Runner {
             Ok(status) => status,
             Err(error) => return self.failed(job_id, format!("the checkpoint of task {} could not be made: {}", task.n, error.message)),
         };
-        let mut own: HashSet<String> = HashSet::new();
+        // Read again here: the journals may hold a result the tracks have not taken in yet.
         for session_id in sessions.iter().filter(|id| !id.is_empty()) {
             match host.journal_read(session_id, 1).await {
                 Ok(entries) => own.extend(changed_files_of(&entries)),
@@ -618,7 +639,7 @@ impl Runner {
 
     /// Measure the worktree: against the last checkpoint (its HEAD) at every call, against the
     /// base only when the first moved.
-    async fn measure(&self, ctx: &Ctx, job: &Job, tree: Tree) -> Tree {
+    async fn measure(&self, ctx: &Ctx, job: &Job, own: &HashSet<String>, tree: Tree) -> Tree {
         if job.root.is_empty() || !Path::new(&job.root).is_dir() {
             return Tree::default();
         }
@@ -627,9 +648,11 @@ impl Runner {
         if !status.is_repo {
             return Tree::default();
         }
-        let files = status.files.len() as u32;
-        let lines = status.added_lines + status.removed_lines;
-        let key = format!("{}:{}:{}:{}", status.head.as_deref().unwrap_or(""), files, lines, job.base);
+        // Since the last checkpoint, the job's own files only (the folder is shared).
+        let since: Vec<&vcs::FileStatus> = status.files.iter().filter(|file| own.contains(&file.path)).collect();
+        let files = since.len() as u32;
+        let lines = since.iter().map(|file| file.added + file.removed).sum::<u32>();
+        let key = format!("{}:{}:{}:{}:{}", status.head.as_deref().unwrap_or(""), files, lines, job.base, own.len());
         if key == tree.key {
             return tree;
         }
@@ -639,9 +662,12 @@ impl Runner {
         }
         match host.get::<vcs::Diff>(vcs_methods::DIFF, json!({"root": job.root, "scope": format!("since:{}", job.base)})).await {
             Ok(diff) => {
-                next.total_files = diff.files.len() as u32;
-                next.total_lines = diff.added + diff.removed;
-                next.changed = diff.files.iter().map(|file| file.path.clone()).collect();
+                // Only the job's own files: the folder is shared, and the person's or another
+                // job's edits in it are not this job's change.
+                let mine: Vec<&vcs::FileDiff> = diff.files.iter().filter(|file| own.contains(&file.path)).collect();
+                next.total_files = mine.len() as u32;
+                next.total_lines = mine.iter().map(|file| file.added + file.removed).sum();
+                next.changed = mine.iter().map(|file| file.path.clone()).collect();
                 let scopes: Vec<String> = job.tasks.iter().flat_map(|task| task.touches.iter()).filter_map(|touch| scope_path(touch)).collect();
                 if !scopes.is_empty() {
                     next.out_of_scope = next.changed.iter().filter(|path| !scopes.iter().any(|scope| under(path, scope))).cloned().collect();
@@ -662,12 +688,12 @@ impl Runner {
 
     /// The job's facts now.
     pub(crate) async fn facts(&self, ctx: &Ctx, job_id: &str) -> Result<Facts, RpcError> {
-        let (job, tree) = {
+        let (job, own, tree) = {
             let jobs = lock(&self.inner.jobs);
             let live = jobs.get(job_id).ok_or_else(|| RpcError::not_found(self.text(ctx, "no_job", &[("job", job_id)])))?;
-            (live.job.clone(), live.tree.clone())
+            (live.job.clone(), live.own_files(), live.tree.clone())
         };
-        let tree = self.measure(ctx, &job, tree).await;
+        let tree = self.measure(ctx, &job, &own, tree).await;
         let mut jobs = lock(&self.inner.jobs);
         let live = jobs.get_mut(job_id).ok_or_else(|| RpcError::not_found(self.text(ctx, "no_job", &[("job", job_id)])))?;
         live.tree = tree.clone();
@@ -722,7 +748,7 @@ impl Runner {
         let ended = if state == "running" || state == "waiting" { now } else { last_ms.max(live.job.started_ms) };
         let error = match state {
             "failed" if !live.error.is_empty() => live.error.clone(),
-            "failed" if !track.blocked.is_empty() => track.blocked.clone(),
+            "failed" if live.blocked().is_some() => live.blocked().unwrap_or_default().to_owned(),
             "failed" if !track.error_message.is_empty() => track.error_message.clone(),
             "failed" => track.detail.clone(),
             _ => live.error.clone(),
@@ -759,7 +785,12 @@ impl Runner {
         })
     }
 
-    /// Every file changed since the job's base, as last measured ([`Self::facts`] measures).
+    /// The files the job changed ([`Live::own_files`]).
+    pub(crate) fn own(&self, job_id: &str) -> HashSet<String> {
+        lock(&self.inner.jobs).get(job_id).map(Live::own_files).unwrap_or_default()
+    }
+
+    /// Every file the job changed since its base, as last measured ([`Self::facts`] measures).
     pub(crate) fn changed(&self, job_id: &str) -> Vec<String> {
         lock(&self.inner.jobs).get(job_id).map(|live| live.tree.changed.clone()).unwrap_or_default()
     }
@@ -873,6 +904,10 @@ impl Runner {
             let mut jobs = lock(&self.inner.jobs);
             let live = jobs.get_mut(job_id).ok_or_else(|| RpcError::not_found(self.text(ctx, "no_job", &[("job", job_id)])))?;
             let old = std::mem::replace(&mut live.job.session_id, session.id.clone());
+            // What the old session and its agents changed stays the job's.
+            let mut own: Vec<String> = live.own_files().into_iter().collect();
+            own.sort();
+            live.job.own = own;
             live.spent_tokens += live.track.tokens + live.children.values().map(|child| child.tokens).sum::<u64>();
             live.track = Track::default();
             live.rev = 0;
@@ -1030,6 +1065,10 @@ impl Runner {
         }
         let before = job.clone();
         self.update(&params.job_id, |live| {
+            // A new attempt: what an earlier one changed is not this one's.
+            if live.job.attempt != params.attempt {
+                live.job.own.clear();
+            }
             live.job.attempt = params.attempt;
             live.job.title = params.title.trim().to_owned();
             live.job.goal = params.goal.trim().to_owned();
@@ -1329,11 +1368,17 @@ async fn ignore_scratch(root: &std::path::Path) {
     }
 }
 
-/// The files a session changed, from its tool results' `changed_files`.
+/// The files a session changed: its tool results' `changed_files`, and its runs' results
+/// (`status` entries' `result.changed_files`), the only list a frontier agent's journal has: its
+/// CLI's tool results carry none, its run's files are worked out from the step log when it ends.
 fn changed_files_of(entries: &[JournalEntry]) -> Vec<String> {
     entries
         .iter()
-        .filter(|entry| entry.kind == frame_kinds::TOOL_RESULT)
-        .flat_map(|entry| entry.data.get("changed_files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned))
+        .filter_map(|entry| match entry.kind.as_str() {
+            frame_kinds::TOOL_RESULT => entry.data.get("changed_files"),
+            frame_kinds::STATUS => entry.data.pointer("/result/changed_files"),
+            _ => None,
+        })
+        .flat_map(|files| files.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned))
         .collect()
 }

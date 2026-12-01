@@ -10,6 +10,7 @@
 //! helpers (`host`, `journal`, `llm`, `contract`, `schemas`, the `data` loader) are its own copies of the chat flow's.
 
 pub mod agents;
+pub mod compare;
 pub mod contract;
 pub mod control;
 pub mod data;

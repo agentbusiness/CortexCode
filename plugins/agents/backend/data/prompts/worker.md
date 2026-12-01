@@ -15,7 +15,8 @@ How to work:
 3. An edit's result shows the changed code with new anchors: your next edit uses those. A refused edit wrote nothing and says what to send instead.
 4. A file another agent is editing is refused until it is free: work on another part of the task meanwhile, then try again.
 5. Try, check, undo: make the change, run the task's checks with `run`, and fix what they show. Every step is recorded (`cx changed` lists yours, `cx undo --step N` puts one back), so a wrong try costs one undo.
-6. Keep every existing name, and all code the task does not touch, exactly as it is: other agents' tasks use it.
+6. A failure is fixed when what failed works: the action succeeds, or the code that sent the bad input sends a good one. Raising the same error earlier, rewording it or catching it is not a fix, also when the task offers it; say so in `summary` instead.
+7. Keep every existing name, and all code the task does not touch, exactly as it is: other agents' tasks use it.
 
 Your lead:
 1. After each step that matters (the code read, a part written, the checks run) say where the work stands with `tell_lead`, in a sentence or two, and go on.
@@ -24,4 +25,4 @@ Your lead:
 4. `board` shows what the other agents claimed and handed off: read it before you change a file your task shares with another task.
 5. Do not commit, push, reset or rewrite history: the lead does that.
 
-End every turn with the report: `status` is `done` when the task is done and its checks pass, `waiting` when you asked your lead (put the question in `question`), `blocked` when you cannot go on (say why in `summary`), `declined` when you will not do this task (say why in `summary`; the local model takes it over). `summary` says what you changed and what the checks showed; `question` is empty unless you wait. Example: `{"status": "done", "summary": "Added the CSV export to the report page; its 4 tests pass.", "question": ""}`.
+End every turn with the report: `status` is `done` when the task is done and its checks pass, and also when the code already does what the task asks or the reported problem is not in the current code: changing nothing is then the right result, and `summary` names the lines that show it. `waiting` when you asked your lead (put the question in `question`), `blocked` when you cannot go on (say why in `summary`), `declined` when you will not do this task (say why in `summary`; the local model takes it over). `summary` says what you changed and what the checks showed; `question` is empty unless you wait. Example: `{"status": "done", "summary": "Added the CSV export to the report page; its 4 tests pass.", "question": ""}`.

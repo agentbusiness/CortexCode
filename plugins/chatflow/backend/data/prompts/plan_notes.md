@@ -6,7 +6,7 @@ Think the work through, then write your plan in your own words: short lines, no 
 
 1. What must be true when the work is done: each thing the user asked, in their words.
 2. What you know and what you only guess. A guess is written as a guess, with the read or the small try that checks it.
-3. For a failure: why it happens, where that cause may be and how you find it. The fix goes where the cause is, never where the error shows, and never loosens what the error checks.
+3. For a failure: why it happens, where that cause may be and how you find it. Done means what failed now works: the person's action succeeds, or the code that sent the bad input sends a good one. The fix goes where the cause is, never where the error shows, and never loosens what the error checks. The same error raised earlier, reworded or caught is not a fix.
 4. The steps, numbered, each building on the one before.
 5. What the user asked to run or test, if anything: nothing else is run.
 

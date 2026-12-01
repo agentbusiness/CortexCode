@@ -173,6 +173,11 @@ pub async fn chat(journal: &mut Journal, spec: CallSpec, cancel: &CancellationTo
     };
     let params = serde_json::to_value(&params)?;
     dump(&spec.stage, &params);
+    // A comparison's try (`replay.rs`): every prompt, for the people comparing its run with a
+    // frontier agent's, named by the step it decides.
+    if let Some(dir) = crate::replay::dump_dir(journal.entries()) {
+        dump_markdown(&dir, spec.stream.step, &spec.stage, &params);
+    }
     let started = Instant::now();
     let mut delay = Duration::from_millis(200);
     let session = spec.cache_key.clone();
@@ -266,6 +271,45 @@ fn dump(stage: &str, params: &Value) {
     if std::fs::create_dir_all(&dir).is_ok() {
         let name = format!("{}-{stage}-{}.json", cc_protocol::contracts::now_ms(), uuid::Uuid::new_v4().simple());
         let _ = std::fs::write(dir.join(name), params.to_string());
+    }
+}
+
+/// One prompt as text for a person (`NNNN-<stage>-<ms>.md` in `dir`): each message under its role,
+/// the calls an assistant message made, then the tools offered by name.
+fn dump_markdown(dir: &std::path::Path, step: u64, stage: &str, params: &Value) {
+    use std::fmt::Write as _;
+    let text_of = |value: &Value, field: &str| value.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
+    let mut out = String::new();
+    for message in params.get("messages").and_then(Value::as_array).into_iter().flatten() {
+        let role = text_of(message, "role");
+        let name = text_of(message, "name");
+        let _ = writeln!(out, "## {role}{}\n", if name.is_empty() { String::new() } else { format!(" ({name})") });
+        let reasoning = text_of(message, "reasoning_content");
+        if !reasoning.trim().is_empty() {
+            let _ = writeln!(out, "_thinking:_ {}\n", reasoning.trim());
+        }
+        let content = text_of(message, "content");
+        if !content.is_empty() {
+            let _ = writeln!(out, "{content}\n");
+        }
+        for call in message.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
+            let _ = writeln!(out, "→ `{}` {}\n", text_of(call, "name"), text_of(call, "arguments"));
+        }
+    }
+    let tools: Vec<String> = params.get("tools").and_then(Value::as_array).into_iter().flatten().map(|tool| text_of(tool, "name")).filter(|name| !name.is_empty()).collect();
+    if !tools.is_empty() {
+        let _ = writeln!(out, "## tools offered\n\n{}", tools.join(", "));
+    }
+    let constrained = params.get("json_schema").is_some_and(|schema| !schema.is_null()) || params.get("grammar").is_some_and(|grammar| !grammar.is_null());
+    if constrained {
+        out.push_str("\n## answer\n\nA constrained decision (its schema or grammar).\n");
+    }
+    if std::fs::create_dir_all(dir).is_ok() {
+        let safe: String = stage.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+        let name = format!("{step:04}-{safe}-{}.md", cc_protocol::contracts::now_ms());
+        if let Err(error) = std::fs::write(dir.join(name), out) {
+            tracing::warn!(%error, dir = %dir.display(), "a comparison's prompt was not written");
+        }
     }
 }
 

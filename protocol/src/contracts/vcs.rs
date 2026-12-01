@@ -27,6 +27,11 @@ pub mod methods {
     pub const CHECKPOINTS: &str = "vcs.checkpoints";
     /// [`RestoreParams`] -> [`RestoreResult`]. Takes a backup checkpoint of the current tree first.
     pub const RESTORE: &str = "vcs.restore";
+    /// [`super::CheckpointExportParams`] -> [`super::CheckpointExportResult`]: checkpoints (of one
+    /// root or several) as a new repository of their own at `into`, one commit per checkpoint in
+    /// the order given, each on the one before; the last is checked out. Its objects are copied,
+    /// so it needs no shadow repository afterwards. Host code only.
+    pub const CHECKPOINT_EXPORT: &str = "vcs.checkpoint.export";
     /// Merge a branch (e.g. an agent's) into the current branch of `root`.
     pub const MERGE: &str = "vcs.merge";
     /// [`RootParams`] -> [`MergeAbortResult`]: abandon a conflicted merge and restore the pre-merge state.
@@ -360,6 +365,27 @@ pub struct MergeResult {
 pub struct MergeAbortResult {
     #[serde(default)]
     pub head: Option<String>,
+}
+
+/// One checkpoint of one root, as [`methods::CHECKPOINT_EXPORT`] takes it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CheckpointRef {
+    pub root: String,
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CheckpointExportParams {
+    /// Absolute path of the new repository: absent or an empty folder.
+    pub into: String,
+    pub checkpoints: Vec<CheckpointRef>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CheckpointExportResult {
+    pub path: String,
+    /// The commit of each checkpoint, in the order given.
+    pub commits: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

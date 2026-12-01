@@ -396,6 +396,16 @@ impl Shadow {
         Ok(CheckpointsResult { checkpoints })
     }
 
+    /// Checkpoint `id` of this root: its tree, its label, and the shadow's object folder.
+    async fn tree_of(&self, id: &str) -> Result<(String, String, PathBuf), RpcError> {
+        let known = self.store.of(&self.root_key, self.scratch).await?;
+        let meta = known
+            .iter()
+            .find(|m| m.id == id)
+            .ok_or_else(|| RpcError::new(codes::NOT_FOUND, format!("no checkpoint `{id}` for {}", self.root_text)))?;
+        Ok((meta.tree.clone(), meta.label.clone(), self.dir.join("objects")))
+    }
+
     /// Put the working tree back to checkpoint `id`: files it had are written back, files created
     /// since (and not ignored) are removed, ignored files are left alone. The state just before is
     /// checkpointed first, so a restore can itself be undone.
@@ -414,4 +424,69 @@ impl Shadow {
         self.cmd().args(["read-tree", "-u", "--reset", target.commit.as_str()]).ok().await?;
         Ok(RestoreResult { restored: self.contract(&target), backup: self.contract(&backup) })
     }
+}
+
+/// `vcs.checkpoint.export`: checkpoints as a new repository of their own at `into`, one commit per
+/// checkpoint on the one before, the last checked out. The shadows lend their objects while the
+/// commits are made, then the new repository copies what it needs and stops borrowing, so it
+/// stands alone (a shadow's `gc` never reaches it).
+pub async fn export(git: &Git, store: &Arc<Checkpoints>, into: &str, checkpoints: &[(String, String)]) -> Result<(PathBuf, Vec<String>), RpcError> {
+    let dest = PathBuf::from(into);
+    if into.is_empty() || !dest.is_absolute() {
+        return Err(RpcError::invalid_params(format!("`into` must be an absolute path, got `{into}`")));
+    }
+    if checkpoints.is_empty() {
+        return Err(RpcError::invalid_params("name at least one checkpoint"));
+    }
+    if dest.exists() && std::fs::read_dir(&dest).map(|mut entries| entries.next().is_some()).unwrap_or(true) {
+        return Err(RpcError::invalid_params(format!("{} already exists and is not empty", dest.display())));
+    }
+    std::fs::create_dir_all(&dest).map_err(|e| io("cannot create the export folder", e))?;
+    let mut trees = Vec::new();
+    let mut borrowed: Vec<PathBuf> = Vec::new();
+    for (root, id) in checkpoints {
+        let shadow = Shadow::new(git, store, root)?;
+        let (tree, label, objects) = shadow.tree_of(id).await?;
+        if !borrowed.contains(&objects) {
+            borrowed.push(objects);
+        }
+        trees.push((tree, label));
+    }
+    let run = |args: Vec<String>| {
+        git.cmd(&dest)
+            .args(["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgSign=false", "-c", "core.autocrlf=false", "-c", "core.symlinks=true"])
+            .args(args)
+            .env("GIT_AUTHOR_NAME", IDENTITY_NAME)
+            .env("GIT_AUTHOR_EMAIL", IDENTITY_EMAIL)
+            .env("GIT_COMMITTER_NAME", IDENTITY_NAME)
+            .env("GIT_COMMITTER_EMAIL", IDENTITY_EMAIL)
+    };
+    run(vec!["init".into(), "--quiet".into()]).env("GIT_TEMPLATE_DIR", "").ok().await?;
+    let info = dest.join(".git").join("objects").join("info");
+    std::fs::create_dir_all(&info).map_err(|e| io("cannot write the export's alternates", e))?;
+    let alternates = info.join("alternates");
+    let lines: String = borrowed.iter().map(|dir| format!("{}\n", dir.display())).collect();
+    std::fs::write(&alternates, lines).map_err(|e| io("cannot write the export's alternates", e))?;
+    let mut commits: Vec<String> = Vec::new();
+    for (tree, label) in &trees {
+        let mut args = vec!["commit-tree".to_owned(), tree.clone()];
+        if let Some(parent) = commits.last() {
+            args.push("-p".into());
+            args.push(parent.clone());
+        }
+        args.push("-F".into());
+        args.push("-".into());
+        let message = if label.trim().is_empty() { "checkpoint\n".to_owned() } else { format!("{}\n", label.trim()) };
+        let commit = run(args).stdin(message.into_bytes()).ok().await?;
+        commits.push(String::from_utf8_lossy(&commit).trim().to_owned());
+    }
+    let last = commits.last().cloned().unwrap_or_default();
+    run(vec!["update-ref".into(), "refs/heads/main".into(), last.clone()]).ok().await?;
+    run(vec!["symbolic-ref".into(), "HEAD".into(), "refs/heads/main".into()]).ok().await?;
+    // Its own copy of every object it uses, then no more borrowing.
+    run(vec!["repack".into(), "-a".into(), "-d".into(), "-q".into()]).ok().await?;
+    std::fs::remove_file(&alternates).map_err(|e| io("cannot stop borrowing the shadow's objects", e))?;
+    run(vec!["read-tree".into(), "-u".into(), "--reset".into(), last]).ok().await?;
+    let dest = std::fs::canonicalize(&dest).unwrap_or(dest);
+    Ok((dest, commits))
 }

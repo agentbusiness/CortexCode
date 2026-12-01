@@ -101,6 +101,35 @@ fn s<'a>(value: &'a Value, key: &str) -> &'a str {
     value.get(key).and_then(Value::as_str).unwrap_or("")
 }
 
+/// One comparison: its id, state and where its report is.
+fn comparison_line(value: &Value) -> String {
+    let text = |field: &str| value.get(field).and_then(Value::as_str).unwrap_or("").to_owned();
+    let tries = value.get("tries").and_then(Value::as_u64).unwrap_or(0);
+    let mut line = format!("{} @{} \"{}\": {}, {} {}", text("id"), text("agent"), text("title"), text("status"), tries, if tries == 1 { "try" } else { "tries" });
+    let judge = text("judge");
+    if !judge.is_empty() && judge != "none" {
+        line.push_str(&format!(", judge {judge}"));
+    }
+    if !text("detail").is_empty() {
+        line.push_str(&format!(" ({})", text("detail")));
+    }
+    let report = text("report");
+    line.push_str(&format!("\n  {}", if report.is_empty() { format!("folder: {}", text("folder")) } else { format!("report: {report}") }));
+    line
+}
+
+fn format_comparison(value: &Value) -> String {
+    format!("{}\n", comparison_line(value))
+}
+
+fn format_comparisons(value: &Value) -> String {
+    let list = value.get("comparisons").and_then(Value::as_array).cloned().unwrap_or_default();
+    if list.is_empty() {
+        return "No comparisons yet: `cx agent compare <agent>` starts one for a finished frontier agent.\n".to_owned();
+    }
+    list.iter().map(|item| format!("{}\n", comparison_line(item))).collect()
+}
+
 pub fn format_json(value: &Value) -> String {
     match value {
         Value::Null => "ok\n".to_owned(),
@@ -1074,6 +1103,51 @@ pub fn commands() -> Vec<Command> {
                 Ok(with(args, json!({"project_id": context.project()?})))
             },
             format: format_restarted,
+        },
+        Command {
+            path: "agent compare",
+            method: "agents.compare",
+            summary: "For the person tuning the local model: redo a finished frontier agent's task with the local model and compare.",
+            positional: &["agent"],
+            schema: schema(json!({"agent": name("The frontier agent's name (@name works too).")}), &["agent"]),
+            prepare: Prepare::None,
+            build: |context, mut args| {
+                if let Some(Value::String(agent)) = args.get_mut("agent") {
+                    *agent = agent.trim_start_matches('@').to_owned();
+                }
+                Ok(with(args, json!({"project_id": context.project()?})))
+            },
+            format: format_comparison,
+        },
+        Command {
+            path: "compare list",
+            method: "agents.comparisons",
+            summary: "The comparisons of this project's frontier agents with the local model, and their reports.",
+            positional: &[],
+            schema: schema(json!({}), &[]),
+            prepare: Prepare::None,
+            build: project_args,
+            format: format_comparisons,
+        },
+        Command {
+            path: "compare again",
+            method: "agents.compare.again",
+            summary: "One more local try of a comparison, from the same start, with the prompts as they are now.",
+            positional: &["id"],
+            schema: schema(json!({"id": name("The comparison's id (cx compare list).")}), &["id"]),
+            prepare: Prepare::None,
+            build: |_, args| Ok(Value::Object(args)),
+            format: format_comparison,
+        },
+        Command {
+            path: "compare judge",
+            method: "agents.compare.judge",
+            summary: "A frontier agent reads a comparison's report and prompts and says where the local model went another way.",
+            positional: &["id"],
+            schema: schema(json!({"id": name("The comparison's id (cx compare list).")}), &["id"]),
+            prepare: Prepare::None,
+            build: |_, args| Ok(Value::Object(args)),
+            format: format_comparison,
         },
         Command {
             path: "task cancel",

@@ -253,6 +253,20 @@ pub fn arm(entries: &[JournalEntry]) -> Option<(String, String, String)> {
         .map(|entry| (str_field(&entry.data, "arm").to_owned(), str_field(&entry.data, "lesson").to_owned(), str_field(&entry.data, "lesson_text").to_owned()))
 }
 
+/// The arm of a comparison's try (the agents plugin's `compare.rs`): a local agent doing a frontier
+/// agent's task again from the same start. It is a replay (never learned from, nothing waits for an
+/// approval) whose prompts are written for the people who compare the two runs.
+pub const COMPARE_ARM: &str = "compare";
+
+/// Where a comparison's try writes each prompt it sends the model: its replay note's `dump`.
+pub fn dump_dir<'a>(mut entries: impl Iterator<Item = &'a JournalEntry>) -> Option<PathBuf> {
+    entries
+        .find(|entry| entry.kind == kinds::NOTE && str_field(&entry.data, "purpose") == NOTE_PURPOSE && str_field(&entry.data, "arm") == COMPARE_ARM)
+        .map(|entry| str_field(&entry.data, "dump").trim().to_owned())
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+}
+
 /// Owns a complete replay, including preparation and both arms.
 pub struct ReplayGuard {
     pub cancel: CancellationToken,

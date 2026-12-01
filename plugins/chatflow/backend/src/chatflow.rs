@@ -945,7 +945,21 @@ impl Chatflow {
                 }
             }
             let _ = host.call(mesh_methods::PLACE_END, json!({"session_id": session_id})).await;
-            journal.append(kinds::STATUS, json!({"state": state, "detail": detail, "run_id": run_id, "data_version": self.inner.data.get().version()})).await?;
+            // A run is quiet when it ends done without an answer to the person (its plan notes are
+            // not one): a check-in that only looked at the agents, a plan handed to agents that
+            // still work. Every run of a runner job is quiet too: its manager reports the job. Only
+            // an answer says "done" (seen: a popup for each of a job's check-ins).
+            let quiet = {
+                let entries = journal.entries_vec();
+                crate::runner::on(&entries)
+                    || !entries.iter().any(|entry| {
+                        entry.kind == kinds::ASSISTANT_MESSAGE
+                            && str_field(&entry.data, "run_id") == run_id
+                            && str_field(&entry.data, "stage") != crate::flow::PLAN_NOTES
+                            && !str_field(&entry.data, "text").trim().is_empty()
+                    })
+            };
+            journal.append(kinds::STATUS, json!({"state": state, "detail": detail, "run_id": run_id, "quiet": quiet, "data_version": self.inner.data.get().version()})).await?;
             self.learn(session_id, &run_id);
             let session_status = match state.as_str() {
                 "done" => SessionStatus::Done,
@@ -1639,7 +1653,7 @@ impl Chatflow {
             return Ok(());
         }
         let set = self.inner.data.get();
-        let vars =[("agent", event.agent.as_str()), ("title", event.title.as_str()), ("text", event.text.trim())];
+        let vars = [("agent", event.agent.as_str()), ("title", event.title.as_str()), ("text", event.text.trim())];
         let check = event.event == agent_events::CHECK;
         let text = match event.event.as_str() {
             agent_events::NEED => set.text("supervise_need", &vars),
@@ -1973,7 +1987,8 @@ impl Chatflow {
             usage: usage_of(&journal, &run_id),
         };
         journal
-            .append(kinds::STATUS, json!({"state": outcome.outcome, "detail": outcome.summary, "run_id": run_id, "task_id": task.id, "result": result, "data_version": env.data.version()}))
+            // An agent's task ending done is quiet: its lead session's answer is what the person reads.
+            .append(kinds::STATUS, json!({"state": outcome.outcome, "detail": outcome.summary, "run_id": run_id, "task_id": task.id, "result": result, "quiet": true, "data_version": env.data.version()}))
             .await?;
         self.learn(&params.session_id, &run_id);
         let status = match outcome.outcome.as_str() {

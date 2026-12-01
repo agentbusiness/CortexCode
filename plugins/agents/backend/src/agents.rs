@@ -17,6 +17,7 @@ use crate::schemas::{self, Plan, PlannedTask, Review, parse_json};
 use cc_protocol::contracts::agents::{
     AgentRefParams, AgentSteerParams, AgentWorkerParams, CancelParams, HandoffParams, CancelResult, DelegateParams, DelegateResult, ListParams, ListResult, MergeOutcome,
     MergeParams, ProposeParams, ProposeResult, SchedulerState, SpawnParams, Supervise, VerifyParams, VerifyReport, events, methods, topics, workers,
+    Comparison, ComparisonRefParams, ComparisonsParams, ComparisonsResult,
 };
 use cc_protocol::contracts::chatflow::{AgentRunResult, verbs as chatflow_verbs};
 use cc_protocol::contracts::frame::{JournalEntry, Project, ProjectListResult, SessionCreateParams, SessionKind, flows, kinds, methods as frame_methods};
@@ -73,6 +74,11 @@ pub fn hello() -> Hello {
         methods::WORKER_SET,
         methods::AGENT_WORKER,
         methods::PLAN,
+        methods::COMPARE,
+        methods::COMPARE_AGAIN,
+        methods::COMPARE_JUDGE,
+        methods::COMPARISONS,
+        methods::COMPARE_DELETE,
         methods::PAUSE,
         methods::PAUSE_STATE,
         lent::methods::OFFERS,
@@ -85,7 +91,20 @@ pub fn hello() -> Hello {
     .map(|method| (*method).to_owned())
     .collect();
     // What a session's shell may call through `cx`: the session controls the agents it started.
-    hello.commands = [methods::HANDOFF, methods::LIST, methods::STEER, methods::STOP, methods::FINISH, methods::RESTART, methods::CANCEL, methods::SCHEDULER]
+    hello.commands = [
+        methods::HANDOFF,
+        methods::LIST,
+        methods::STEER,
+        methods::STOP,
+        methods::FINISH,
+        methods::RESTART,
+        methods::CANCEL,
+        methods::SCHEDULER,
+        methods::COMPARE,
+        methods::COMPARE_AGAIN,
+        methods::COMPARE_JUDGE,
+        methods::COMPARISONS,
+    ]
         .iter()
         .map(|method| (*method).to_owned())
         .collect();
@@ -724,6 +743,12 @@ impl Agents {
     }
 
     async fn spawn(&self, ctx: Ctx, params: SpawnParams) -> Result<AgentRecord, RpcError> {
+        self.spawn_with(ctx, params, None).await
+    }
+
+    /// [`Self::spawn`], with a note its session starts with before its first run (a comparison's
+    /// try: the replay note).
+    async fn spawn_with(&self, ctx: Ctx, params: SpawnParams, note: Option<Value>) -> Result<AgentRecord, RpcError> {
         if !MODES.contains(&params.mode.as_str()) {
             return Err(RpcError::invalid_params(format!("unknown mode `{}` (expected one of {})", params.mode, MODES.join(", "))));
         }
@@ -754,6 +779,9 @@ impl Agents {
                 flow: params.flow.clone(),
             })
             .await?;
+        if let Some(note) = note {
+            host.journal_append(&session.id, kinds::NOTE, note).await?;
+        }
         // Who does its work: the worker that can work now (a frontier CLI when chosen and signed
         // in, else the local model's agent loop).
         // A task its plan holds to the local model stays there, whoever asks.
@@ -1243,7 +1271,13 @@ impl Agents {
             let current = task(&host, &task_id).await?;
             let project = host.project_get(&record.project_id).await?;
             let data = self.inner.data.get();
+            // Its start and end are kept, so the local model can do the same task from the same
+            // files later and the two runs be compared (`compare.rs`).
+            let started = crate::compare::capture_start(&host, &record, &current, &project.root).await;
             let ended = self.inner.frontier.run(&host, &data, &record, &current, &project.root, &cancel).await?;
+            if !ended.start_failed {
+                crate::compare::capture_end(&host, &record, &project.root, &ended.result.outcome, started).await;
+            }
             if ended.start_failed {
                 // It never got to the work (e.g. a CLI too old for its model): the local model
                 // takes the task now, in the same run, and the lead is told why.
@@ -1313,7 +1347,8 @@ impl Agents {
             }
         };
         let task = task(&host, &task_id).await?;
-        match result.outcome.as_str() {
+        let local = !workers::frontier(&record.worker);
+        let ended = match result.outcome.as_str() {
             "done" => {
                 if self.steward(&ctx, &host, &record, &task, &result, false).await?.done() {
                     self.start_dependents(&ctx, &host, &task, &session_id, &record.mode).await;
@@ -1337,7 +1372,186 @@ impl Agents {
                 supervise(&ctx, lead.as_deref(), event_of(&key.project_id, events::BLOCKED, &key.name, Some(&task), &text));
                 Ok(())
             }
+        };
+        // A comparison's local try ended (checked as any task is): its report is written.
+        if local
+            && result.outcome != "cancelled"
+            && let Some(compared) = crate::compare::try_ended(&host, &session_id).await
+        {
+            ctx.publish(topics::COMPARISON_CHANGED, to_value(&compared).unwrap_or_default());
         }
+        ended
+    }
+
+    // ---- comparisons (docs/FRONTIER-COMPARE.md) ---------------------------------------------
+
+    /// The local model on a finished frontier agent's task, from the files as they were when it
+    /// started: the comparison, and its first try started.
+    async fn compare(&self, ctx: Ctx, params: AgentRefParams) -> Result<Comparison, RpcError> {
+        let host = Host::new(ctx.clone());
+        let record = agent(&host, &params.project_id, &params.agent).await?;
+        let begun = crate::compare::begin(&host, &ctx.env.home, &record).await?;
+        self.compare_try(ctx, &begun.id).await
+    }
+
+    /// One more try of a comparison, from the same start, with the data as it is now.
+    async fn compare_again(&self, ctx: Ctx, params: ComparisonRefParams) -> Result<Comparison, RpcError> {
+        let host = Host::new(ctx.clone());
+        let found = crate::compare::get(&host, &params.id).await?;
+        if found.status == "running" && found.tries > 0 {
+            return Err(RpcError::invalid_params(format!("try {} of this comparison is still running", found.tries)));
+        }
+        self.compare_try(ctx, &params.id).await
+    }
+
+    /// A try: the start copied into a folder of its own, opened as a project, the task copied
+    /// there, and a local agent of the same name on it whose session carries the replay note.
+    async fn compare_try(&self, ctx: Ctx, id: &str) -> Result<Comparison, RpcError> {
+        let host = Host::new(ctx.clone());
+        let found = crate::compare::get(&host, id).await?;
+        let plan = match crate::compare::prepare_try(&host, id).await {
+            Ok(plan) => plan,
+            Err(error) => {
+                if let Ok(failed) = crate::compare::set(&host, id, json!({"status": "failed", "detail": format!("the try could not be set up: {}", error.message)})).await {
+                    ctx.publish(topics::COMPARISON_CHANGED, to_value(&failed).unwrap_or_default());
+                }
+                return Err(error);
+            }
+        };
+        let note = crate::compare::note(id, &plan);
+        let params = SpawnParams {
+            project_id: plan.project.id.clone(),
+            task_id: plan.task_id.clone(),
+            name: Some(found.agent.clone()),
+            role: Some("worker".to_owned()),
+            from_session: None,
+            mode: "auto".to_owned(),
+            flow: None,
+            worker: Some(workers::LOCAL.to_owned()),
+        };
+        let record = self.spawn_with(ctx.clone(), params, Some(note)).await?;
+        let session_id = record.session_id.clone().unwrap_or_default();
+        let compared = crate::compare::tried(&host, id, plan.number, &session_id, &plan.project.id).await?;
+        ctx.publish(topics::COMPARISON_CHANGED, to_value(&compared).unwrap_or_default());
+        Ok(compared)
+    }
+
+    /// A frontier agent that only reads goes through the comparison's report and the local
+    /// prompts; its answer is added to the report. It runs in the background.
+    async fn compare_judge(&self, ctx: Ctx, params: ComparisonRefParams) -> Result<Comparison, RpcError> {
+        let host = Host::new(ctx.clone());
+        let found = crate::compare::get(&host, &params.id).await?;
+        if found.report.is_empty() {
+            return Err(RpcError::invalid_params("no try of this comparison has ended yet: the judge reads its report"));
+        }
+        if found.judge == "running" {
+            return Err(RpcError::invalid_params("this comparison's judge is reading already"));
+        }
+        let listed = self.inner.frontier.workers(&host, false).await;
+        if !workers::frontier(&listed.active) {
+            return Err(RpcError::invalid_params(listed.fallback.unwrap_or_else(|| "no frontier worker can work now".to_owned())));
+        }
+        let report = std::fs::read_to_string(&found.report).map_err(|error| RpcError::internal(format!("cannot read {}: {error}", found.report)))?;
+        // The judge's project is the comparison's folder: the report and the prompts are its files.
+        let project: Project = host.get(frame_methods::PROJECT_OPEN, json!({"root": found.folder})).await?;
+        let existing = agents_of(&host, &project.id).await.unwrap_or_default();
+        let taken: BTreeSet<&str> = existing.iter().map(|agent| agent.name.as_str()).collect();
+        let name = pick_name(&taken);
+        let data = self.inner.data.get();
+        let session = host
+            .session_create(&SessionCreateParams {
+                project_id: project.id.clone(),
+                kind: SessionKind::Agent,
+                title: data.text("compare_judge_title", &[("title", &found.title)]),
+                agent: Some(name.clone()),
+                parent: None,
+                workspace: Some(project.root.clone()),
+                task_id: None,
+                flow: None,
+            })
+            .await?;
+        let record = upsert(&ctx, &host, AgentRecord {
+            name: name.clone(),
+            project_id: project.id.clone(),
+            role: "judge".into(),
+            charter: String::new(),
+            status: "working".into(),
+            session_id: Some(session.id.clone()),
+            task_id: None,
+            workspace: Some(project.root.clone()),
+            tasks_done: 0,
+            tasks_failed: 0,
+            updated_ms: now_ms(),
+            mode: "auto".into(),
+            worker: listed.active.clone(),
+            external_session: None,
+        })
+        .await?;
+        let compared = crate::compare::set(&host, &params.id, json!({"judge": "running", "judge_project": project.id})).await?;
+        ctx.publish(topics::COMPARISON_CHANGED, to_value(&compared).unwrap_or_default());
+        let this = self.clone();
+        let id = params.id.clone();
+        let text = crate::compare::judge_request(&data, &report, found.tries);
+        self.inner.tasks.spawn(async move {
+            let host = Host::new(ctx.clone());
+            let key = AgentKey { project_id: project.id.clone(), name: name.clone() };
+            let token = this.cancellation(&key);
+            let data = this.inner.data.get();
+            let ended = this.inner.frontier.look(&host, &data, &record, &text, &crate::compare::judge_schema(), "frontier_judge", &project.root, &token).await;
+            lock(&this.inner.cancellations).remove(&key);
+            let mut record = record;
+            let outcome = match ended {
+                Ok(end) => {
+                    record.external_session = end.external_session.clone();
+                    match end.report {
+                        Some(answer) => {
+                            record.status = "done".into();
+                            record.tasks_done += 1;
+                            crate::compare::judged(&host, &id, &answer).await
+                        }
+                        None => {
+                            record.status = "stopped".into();
+                            crate::compare::set(&host, &id, json!({"judge": "failed", "detail": format!("the judge gave no answer: {}", end.error.unwrap_or(end.result.summary))})).await
+                        }
+                    }
+                }
+                Err(error) => {
+                    record.status = "stopped".into();
+                    crate::compare::set(&host, &id, json!({"judge": "failed", "detail": format!("the judge stopped: {}", error.message)})).await
+                }
+            };
+            let _ = upsert(&ctx, &host, record).await;
+            match outcome {
+                Ok(compared) => {
+                    ctx.publish(topics::COMPARISON_CHANGED, to_value(&compared).unwrap_or_default());
+                }
+                Err(error) => tracing::warn!(error = %error.message, comparison = %id, "the judge's answer was not recorded"),
+            }
+        });
+        Ok(compared)
+    }
+
+    /// A comparison goes: its local agents stop, its projects are deleted, its folder removed,
+    /// and its record retired.
+    async fn compare_delete(&self, ctx: Ctx, params: ComparisonRefParams) -> Result<Value, RpcError> {
+        let host = Host::new(ctx.clone());
+        let found = crate::compare::get(&host, &params.id).await?;
+        for project_id in crate::compare::projects(&host, &params.id).await {
+            for record in agents_of(&host, &project_id).await.unwrap_or_default() {
+                if matches!(record.status.as_str(), "working" | "waiting") {
+                    let _ = self.stop(ctx.clone(), AgentRefParams { project_id: project_id.clone(), agent: record.name.clone() }).await;
+                }
+            }
+            let _ = host.call(frame_methods::PROJECT_DELETE, json!({"id": project_id})).await;
+        }
+        crate::compare::retire(&host, &params.id).await?;
+        let folder = std::path::PathBuf::from(&found.folder);
+        // Only a folder under the app's own `compare/` is removed.
+        if folder.starts_with(ctx.env.home.join("compare")) {
+            let _ = std::fs::remove_dir_all(&folder);
+        }
+        ctx.publish(topics::COMPARISON_CHANGED, json!({"id": params.id, "status": "deleted"}));
+        Ok(json!({"ok": true}))
     }
 
     // ---- merge steward ----------------------------------------------------------------------
@@ -2958,6 +3172,15 @@ impl Plugin for Agents {
                 }
                 methods::PAUSE_STATE => to_value(&this.pause_state()),
                 methods::PLAN => to_value(&this.plan_frontier(ctx, parse_params(params)?, call.cancel.clone()).await?),
+                methods::COMPARE => to_value(&this.compare(ctx, parse_params(params)?).await?),
+                methods::COMPARE_AGAIN => to_value(&this.compare_again(ctx, parse_params(params)?).await?),
+                methods::COMPARE_JUDGE => to_value(&this.compare_judge(ctx, parse_params(params)?).await?),
+                methods::COMPARISONS => {
+                    let p: ComparisonsParams = parse_params(params)?;
+                    let host = Host::new(ctx);
+                    to_value(&ComparisonsResult { comparisons: crate::compare::list(&host, p.project_id.as_deref()).await? })
+                }
+                methods::COMPARE_DELETE => this.compare_delete(ctx, parse_params(params)?).await,
                 methods::WORKERS => {
                     // `{fresh: true}` asks the CLIs again (the settings panel when it opens).
                     let fresh = params.get("fresh").and_then(Value::as_bool).unwrap_or(false);

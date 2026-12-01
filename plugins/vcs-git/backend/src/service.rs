@@ -8,7 +8,7 @@ use crate::repo::{Repo, require};
 use crate::watch::{Publish, Watches};
 use crate::{clone, ops, remote, status, work};
 use cc_protocol::contracts::vcs::{
-    AdvanceParams, BranchParams, CheckpointParams, CloneParams, CommitParams, DevFolderParams, DiffParams, FetchParams, ForkParams,
+    AdvanceParams, BranchParams, CheckpointExportParams, CheckpointExportResult, CheckpointParams, CloneParams, CommitParams, DevFolderParams, DiffParams, FetchParams, ForkParams,
     GithubPrParams, GithubPrStateParams, GrepParams, LogParams, MergeParams, MirrorParams, PathsParams, PrCreateParams, PushParams,
     RebaseParams, RemoteResult, RepoCreateParams, ReposParams, ResetParams, RestoreParams, RevParams, RootParams, ShowParams, SquashParams, TokenParams,
     TreeParams, WorktreeAddParams, WorktreeRemoveParams, methods,
@@ -208,6 +208,12 @@ impl Vcs {
                 let p: RestoreParams = parse_params(params)?;
                 to_value(&Shadow::new(git, &self.checkpoints, &p.root)?.restore(&p.id).await?)
             }
+            methods::CHECKPOINT_EXPORT => {
+                let p: CheckpointExportParams = parse_params(params)?;
+                let refs: Vec<(String, String)> = p.checkpoints.into_iter().map(|c| (c.root, c.id)).collect();
+                let (path, commits) = crate::checkpoint::export(git, &self.checkpoints, &p.into, &refs).await?;
+                to_value(&CheckpointExportResult { path: path.to_string_lossy().into_owned(), commits })
+            }
             methods::MERGE => {
                 let p: MergeParams = parse_params(params)?;
                 let repo = self.repo(&p.root).await?;
@@ -380,6 +386,7 @@ pub const PROVIDES: &[&str] = &[
     methods::CHECKPOINT,
     methods::CHECKPOINTS,
     methods::RESTORE,
+    methods::CHECKPOINT_EXPORT,
     methods::MERGE,
     methods::MERGE_ABORT,
     methods::PUSH,

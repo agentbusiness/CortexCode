@@ -374,6 +374,25 @@ function agentState(agent: AgentRecord, running: readonly string[], queued: read
   return 'stopped';
 }
 
+/** An agent record with who does its work (`local`, `claude`, `openai`). */
+type WorkerRecord = AgentRecord & { worker?: string };
+
+/** A frontier agent's task done again by the local model from the same start (`agents.comparisons`). */
+interface Comparison {
+  id: string;
+  agent: string;
+  title: string;
+  status: string;
+  detail?: string;
+  folder: string;
+  report?: string;
+  tries: number;
+  judge?: string;
+  updated_ms: number;
+}
+
+const FRONTIER_WORKERS = new Set(['claude', 'openai']);
+
 function Agents({ projectId, onOpen }: { projectId: string; onOpen: (sessionId: string) => void }) {
   const client = useClient();
   const now = useNow(30_000, true);
@@ -394,12 +413,18 @@ function Agents({ projectId, onOpen }: { projectId: string; onOpen: (sessionId: 
     async (c) => (await c.call<{ tasks: Task[] }>('memory.task.list', { project_id: projectId }))?.tasks ?? [],
     { topics: ['memory.task.changed', 'agents.changed'] },
   );
+  const comparisons = useQuery<Comparison[]>(
+    `agents.comparisons:${projectId}`,
+    async (c) => (await c.call<{ comparisons: Comparison[] }>('agents.comparisons', { project_id: projectId }))?.comparisons ?? [],
+    { topics: ['agents.comparison.changed'] },
+  );
   const act = async (key: string, method: string, params: Record<string, unknown>) => {
     setBusy(key);
     setError(null);
     try {
       await client.call(method, params);
       await agents.refresh();
+      await comparisons.refresh();
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -456,11 +481,63 @@ function Agents({ projectId, onOpen }: { projectId: string; onOpen: (sessionId: 
                     {busy === `stop:${agent.name}` ? 'Stopping…' : 'Stop'}
                   </button>
                 )}
+                {!working && agent.task_id && agent.role === 'worker' && FRONTIER_WORKERS.has((agent as WorkerRecord).worker ?? '') && (
+                  <button className="detent tiny" type="button" disabled={busy !== null}
+                    title="Do this task again with the local model, from the files as they were when this agent started, and compare the two runs"
+                    onClick={() => void act(`compare:${agent.name}`, 'agents.compare', { project_id: projectId, agent: agent.name })}>
+                    {busy === `compare:${agent.name}` ? 'Starting…' : 'Compare locally'}
+                  </button>
+                )}
               </span>
             </li>
           );
         })}
       </ul>
+      {(comparisons.data ?? []).length > 0 && (
+        <>
+          <p className="empty-line">Comparisons with the local model</p>
+          <ul className="cx-agent-list">
+            {(comparisons.data ?? []).map((item) => (
+              <li key={item.id} className="cx-agent-row" data-state={item.status === 'running' ? 'running' : item.status === 'failed' ? 'failed' : 'done'}>
+                <i className="cx-agent-pip" aria-hidden />
+                <span className="cx-at">@{item.agent}</span>
+                <span className="ap cx-agent-state">{item.status}{item.judge && item.judge !== 'none' ? ` · judge ${item.judge}` : ''}</span>
+                <span className="cx-agent-task" title={item.detail || item.title}>{item.title}</span>
+                <span className="ap faint cx-agent-count">{item.tries} {item.tries === 1 ? 'try' : 'tries'}</span>
+                <span className="ap faint cx-agent-ago">{ago(item.updated_ms, now)}</span>
+                <span className="cx-agent-acts">
+                  {item.report && (
+                    <button className="detent tiny" type="button" title={item.report}
+                      onClick={() => void navigator.clipboard?.writeText(item.report ?? '')}>Copy report path</button>
+                  )}
+                  {item.status !== 'running' && (
+                    <button className="detent tiny" type="button" disabled={busy !== null}
+                      title="One more local try from the same start, with the prompts as they are now"
+                      onClick={() => void act(`again:${item.id}`, 'agents.compare.again', { id: item.id })}>
+                      {busy === `again:${item.id}` ? 'Starting…' : 'Again'}
+                    </button>
+                  )}
+                  {item.report && item.judge !== 'running' && (
+                    <button className="detent tiny" type="button" disabled={busy !== null}
+                      title="A frontier agent reads the report and the local prompts and says where the local model went another way"
+                      onClick={() => void act(`judge:${item.id}`, 'agents.compare.judge', { id: item.id })}>
+                      {busy === `judge:${item.id}` ? 'Asking…' : 'Judge'}
+                    </button>
+                  )}
+                  <button className="detent tiny warn" type="button" disabled={busy !== null}
+                    onClick={() => {
+                      if (window.confirm(`Delete this comparison? Its folder (${item.folder}), its tries' projects and their sessions are removed; this cannot be undone.`)) {
+                        void act(`delete:${item.id}`, 'agents.compare.delete', { id: item.id });
+                      }
+                    }}>
+                    {busy === `delete:${item.id}` ? 'Deleting…' : 'Delete'}
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </>
   );
 }

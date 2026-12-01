@@ -31,6 +31,7 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("schemas/review.json", include_str!("../data/schemas/review.json")),
     ("prompts/worker.md", include_str!("../data/prompts/worker.md")),
     ("prompts/frontier_planner.md", include_str!("../data/prompts/frontier_planner.md")),
+    ("prompts/frontier_judge.md", include_str!("../data/prompts/frontier_judge.md")),
 ];
 
 const EFFORTS: &[&str] = &["none", "low", "medium", "high", "xhigh"];

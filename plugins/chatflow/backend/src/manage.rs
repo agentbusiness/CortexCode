@@ -415,12 +415,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
         let text = env.data.text("manage_none", &[]);
         return journal.note(&env.run_id, "managed", &text, true).await.map(|_| ());
     }
-    // One supervisor, not two: a runner job's manager gets the flags and decides.
-    if crate::runner::on(&entries) {
-        publish_flags(env, &work).await;
-        let text = env.data.text("managed_flags", &[]);
-        return journal.note(&env.run_id, "managed", &text, false).await.map(|_| ());
-    }
     // A routine check-in (not an agent's need or block) when no agent needs the session: nothing to
     // decide, so no model call (seen: 52 check-ins in four hours, most of them telling a working
     // agent again what it was told minutes before).
@@ -430,6 +424,18 @@ pub async fn run(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
         .find(|entry| entry.kind == kinds::ROUTE && str_field(&entry.data, "run_id") == env.run_id)
         .and_then(|entry| entry.data.get("detail").and_then(|detail| detail.get("check")).and_then(Value::as_bool))
         == Some(true);
+    // A runner job's manager watches how its agents move (the flags); a routine check-in ends there.
+    // An agent's question or block is the session's to answer: it made the plan the agent works
+    // from, and the manager has no way to answer an agent (seen: two agents asked whether a report
+    // was already fixed, and waited with no answer while their jobs counted as running).
+    if crate::runner::on(&entries) {
+        publish_flags(env, &work).await;
+        // Nothing happened, so nothing is written (seen: the transcript filled with one line per
+        // check-in, "nothing was changed").
+        if check {
+            return Ok(());
+        }
+    }
     // A run that stopped moving is started again by the host, not left to a decision: nothing the
     // session could say reaches it.
     let (stalled_names, restarted) = restart_stalled(env, &entries, &work).await;
@@ -467,6 +473,9 @@ pub async fn run(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
     let live = format!("{}{}{}{asked}", plan_lines(env, &entries, &work).await, folder_line(env), env.data.text("manage_live", &[("work", &lines)]));
     let (decision, _) = crate::flow::decide_json::<Manage>(env, journal, "MANAGE", &shape, &live).await?;
     let mut done = restarted;
+    // The agents this decision sent back to work (a runner job counts a blocked one as working
+    // again from here, before its run starts).
+    let mut resumed: Vec<String> = Vec::new();
     for action in &decision.actions {
         let Some(item) = work.iter().find(|item| item.agent.name == action.agent) else { continue };
         let name = item.agent.name.as_str();
@@ -495,16 +504,21 @@ pub async fn run(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
                 if !text.is_empty() {
                     outcome = env.host.call(agents_methods::STEER, json!({"project_id": env.scope.project_id, "agent": name, "text": text, "kind": "followup"})).await;
                 }
-                match outcome {
+                let restarted = match outcome {
                     Ok(_) => env.host.call(agents_methods::RESTART, params).await.map(|_| env.data.text("managed_restart", &[("agent", name)])),
                     Err(error) => Err(error),
+                };
+                if restarted.is_ok() {
+                    resumed.push(name.to_owned());
                 }
+                restarted
             }
             // The agent's task goes to the other worker: a new agent takes it (agents.agent.worker);
             // `text` reaches the new agent as its first steer.
             "local" | "frontier" => match env.host.get::<AgentRecord>(agents_methods::AGENT_WORKER, json!({"project_id": env.scope.project_id, "agent": name, "worker": action.action})).await {
                 Ok(moved) if moved.name == name => Ok(env.data.text("managed_same_worker", &[("agent", name), ("worker", worker_label(&moved.worker))])),
                 Ok(moved) => {
+                    resumed.push(name.to_owned());
                     if !text.is_empty() {
                         let _ = env.host.call(agents_methods::STEER, json!({"project_id": env.scope.project_id, "agent": moved.name, "text": text, "kind": "steer"})).await;
                     }
@@ -523,23 +537,32 @@ pub async fn run(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
             }
             "message" if !text.is_empty() => {
                 let kind = if item.agent.status == "working" { "steer" } else { "followup" };
-                env.host
+                let sent = env.host
                     .call(agents_methods::STEER, json!({"project_id": env.scope.project_id, "agent": name, "text": text, "kind": kind}))
                     .await
-                    .map(|_| env.data.text("managed_message", &[("agent", name), ("text", text)]))
+                    .map(|_| env.data.text("managed_message", &[("agent", name), ("text", text)]));
+                if sent.is_ok() {
+                    resumed.push(name.to_owned());
+                }
+                sent
             }
             _ => continue,
         };
         done.push(outcome.unwrap_or_else(|error| env.data.text("managed_failed", &[("action", &action.action), ("agent", name), ("error", &error.message)])));
     }
-    let replan = decision.replan.trim() == "yes" && !decision.brief.trim().is_empty();
+    let wants_replan = decision.replan.trim() == "yes" && !decision.brief.trim().is_empty();
+    // A runner job's plan is its manager's: this decision does not plan again (a replan made here
+    // would be written and carried out at once, past the manager's hold).
+    let replan = wants_replan && !crate::runner::on(&entries);
     if replan {
         done.push(env.data.text("managed_replan", &[("brief", decision.brief.trim())]));
+    } else if wants_replan {
+        done.push(env.data.text("managed_replan_manager", &[("brief", decision.brief.trim())]));
     }
     if done.is_empty() {
         done.push(env.data.text("managed_nothing", &[]));
     }
-    let managed = journal.note(&env.run_id, "managed", &done.join("\n"), true).await?;
+    let managed = journal.append(kinds::NOTE, json!({"text": done.join("\n"), "purpose": "managed", "run_id": env.run_id, "host_message": true, "resumed": resumed})).await?;
     if !stalled_names.is_empty() {
         journal.set(managed, "stalled", json!(stalled_names)).await?;
     }

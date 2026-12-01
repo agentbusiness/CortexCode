@@ -133,6 +133,12 @@ pub fn from_journal_patch(data: &Value) -> Option<Trigger> {
             if !matches!(state.as_str(), "done" | "failed" | "cancelled" | "blocked" | "stopped") {
                 return None;
             }
+            // A run that ended done without an answer to the person (a check-in, an agent's task, a
+            // runner job's run; the chat flow marks it `quiet`) says nothing; a failure or a block
+            // still does.
+            if state == "done" && d.get("quiet").and_then(Value::as_bool) == Some(true) {
+                return None;
+            }
             Some(Trigger::Status {
                 session_id,
                 seq,

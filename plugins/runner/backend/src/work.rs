@@ -119,8 +119,12 @@ impl Runner {
         let limit = params.get("limit").and_then(Value::as_u64).map(|limit| limit as usize).filter(|limit| *limit > 0).unwrap_or(DIFF_LIMIT);
         let scope = if whole && !job.base.is_empty() { format!("since:{}", job.base) } else { "uncommitted".to_owned() };
         let diff: vcs::Diff = Host::new(ctx.clone()).get(vcs_methods::DIFF, json!({"root": job.root, "scope": scope})).await?;
-        let mut answer = DiffAnswer { files: diff.files.iter().map(|file| file.path.clone()).collect(), ..DiffAnswer::default() };
-        for file in &diff.files {
+        // The job's own files only: the folder is shared, and the person's or another job's edits
+        // in it are not this job's change.
+        let own = self.own(&job.job_id);
+        let files: Vec<&vcs::FileDiff> = diff.files.iter().filter(|file| own.contains(&file.path)).collect();
+        let mut answer = DiffAnswer { files: files.iter().map(|file| file.path.clone()).collect(), ..DiffAnswer::default() };
+        for file in files {
             let text = unified(file);
             if answer.diff.len() + text.len() > limit {
                 answer.truncated = true;

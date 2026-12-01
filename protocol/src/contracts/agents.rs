@@ -66,6 +66,27 @@ pub mod methods {
     pub const PAUSE: &str = "agents.pause";
     /// `{}` -> [`super::PauseState`].
     pub const PAUSE_STATE: &str = "agents.pause.state";
+    /// [`super::AgentRefParams`] -> [`super::Comparison`]: the local model on a frontier agent's
+    /// task, from the files as they were when that agent started (docs/FRONTIER-COMPARE.md). A
+    /// copy of that start is made in a folder of its own and opened as a project; a local agent
+    /// does the same task there; when it ends, the report puts the two runs side by side. The
+    /// person's folder is never touched. Refused for an agent that is not a frontier worker's,
+    /// that is still working, or whose start was not captured.
+    pub const COMPARE: &str = "agents.compare";
+    /// [`super::ComparisonRefParams`] -> [`super::Comparison`]: the same comparison once more,
+    /// from the same start, with the data (prompts, texts, stages) as it is now: a new try.
+    pub const COMPARE_AGAIN: &str = "agents.compare.again";
+    /// [`super::ComparisonRefParams`] -> [`super::Comparison`]: a frontier agent that only reads
+    /// goes through the report and the local prompts and adds what each side decided, the first
+    /// step where the local side went another way, the text it saw last before it, and one
+    /// candidate fix. It proposes; nothing is changed.
+    pub const COMPARE_JUDGE: &str = "agents.compare.judge";
+    /// [`super::ComparisonsParams`] -> [`super::ComparisonsResult`]: a project's comparisons,
+    /// newest first.
+    pub const COMPARISONS: &str = "agents.comparisons";
+    /// [`super::ComparisonRefParams`] -> `{ok}`: the comparison is retired, its folder removed
+    /// and its projects deleted.
+    pub const COMPARE_DELETE: &str = "agents.compare.delete";
 }
 
 /// The error code of [`methods::PLAN`] when no frontier agent wrote the plan (it declined, its
@@ -213,6 +234,8 @@ pub mod topics {
     /// done. The chat flow tells the session and, when nothing runs in it, wakes it to decide (a
     /// task done is only recorded on the session's plan).
     pub const SUPERVISE: &str = "agents.supervise";
+    /// A [`super::Comparison`]: a comparison started, a try of it ended, or its judge answered.
+    pub const COMPARISON_CHANGED: &str = "agents.comparison.changed";
 }
 
 /// What a supervision event is about.
@@ -475,4 +498,53 @@ pub struct SchedulerState {
     pub max_parallel: u32,
     #[serde(default)]
     pub detail: Value,
+}
+
+/// [`methods::COMPARE_AGAIN`], [`methods::COMPARE_JUDGE`], [`methods::COMPARE_DELETE`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ComparisonRefParams {
+    pub id: String,
+}
+
+/// [`methods::COMPARISONS`].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ComparisonsParams {
+    /// The project of the frontier agents (absent: every project).
+    #[serde(default)]
+    pub project_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct ComparisonsResult {
+    pub comparisons: Vec<Comparison>,
+}
+
+/// A frontier agent's task done again by the local model from the same start
+/// ([`methods::COMPARE`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Comparison {
+    pub id: String,
+    /// The frontier agent's project, name, session and worker.
+    pub project_id: String,
+    pub agent: String,
+    pub session_id: String,
+    pub worker: String,
+    pub title: String,
+    /// `running` (a local try works), `ready` (its report is written), `failed` (with `detail`).
+    pub status: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
+    /// The comparison's folder: `compare.md` (the report), `prompts/` (the local prompts),
+    /// one folder per try.
+    pub folder: String,
+    /// The report's path once a try has ended.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub report: String,
+    /// Tries so far (each a local agent from the same start).
+    pub tries: u32,
+    /// `none`, `running`, `done` or `failed`.
+    #[serde(default)]
+    pub judge: String,
+    pub created_ms: u64,
+    pub updated_ms: u64,
 }

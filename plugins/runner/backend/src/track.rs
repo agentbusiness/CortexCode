@@ -193,6 +193,8 @@ pub struct Track {
     replan_seq: u64,
     /// Sessions of agents this session started.
     pub spawned: Vec<String>,
+    /// The files this session changed (relative to the project's folder), in the order first seen.
+    pub changed_files: Vec<String>,
     /// The name of the newest agent it started (the one a steer goes to while agents work).
     pub agent: String,
     /// The plan's root task, when its tasks went to agents (to stop them with the job).
@@ -202,6 +204,15 @@ pub struct Track {
     /// What an agent that ended without its task done said (a `blocked` supervision note), until
     /// another agent starts.
     pub blocked: String,
+    /// The session of the agent that said it (empty: none is blocked, or it is not known).
+    pub blocked_session: String,
+    /// The blocked agent's name.
+    pub blocked_agent: String,
+    /// The session's decision after the block sent that agent back to work (a `managed` note's
+    /// `resumed`).
+    pub blocked_resumed: bool,
+    /// Each agent this session started, by name: its session.
+    pub agent_sessions: HashMap<String, String>,
     seen: HashMap<u64, Kind>,
     /// The highest seq taken in: an entry at or below it is a repeat.
     pub through: u64,
@@ -224,6 +235,18 @@ impl Track {
         self.last_ms = self.last_ms.max(entry.ts_ms);
         let data = &entry.data;
         let mut changes = Vec::new();
+        // The files this session changed: its tool results' `changed_files`, and its runs' results
+        // (`result.changed_files`), the only list a frontier agent's journal has.
+        let changed = match entry.kind.as_str() {
+            kinds::TOOL_RESULT => data.get("changed_files"),
+            kinds::STATUS => data.pointer("/result/changed_files"),
+            _ => None,
+        };
+        for path in changed.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            if !self.changed_files.iter().any(|known| known == path) {
+                self.changed_files.push(path.to_owned());
+            }
+        }
         match entry.kind.as_str() {
             kinds::STATUS => {
                 let state = str_field(data, "state");
@@ -265,6 +288,16 @@ impl Track {
                 "delegation_done" => self.tree_done = true,
                 "supervise" if data.pointer("/supervise/event").and_then(Value::as_str) == Some("blocked") => {
                     self.blocked = str_field(data, "text").to_owned();
+                    let agent = data.pointer("/supervise/agent").and_then(Value::as_str).unwrap_or("");
+                    self.blocked_session = self.agent_sessions.get(agent).cloned().unwrap_or_default();
+                    self.blocked_agent = agent.to_owned();
+                    self.blocked_resumed = false;
+                }
+                "managed" if !self.blocked.is_empty() => {
+                    let resumed = data.get("resumed").and_then(Value::as_array).is_some_and(|names| names.iter().any(|name| name.as_str() == Some(self.blocked_agent.as_str())));
+                    if resumed {
+                        self.blocked_resumed = true;
+                    }
                 }
                 "replan_held" => {
                     self.seen.insert(entry.seq, Kind::Held);
@@ -323,7 +356,13 @@ impl Track {
                     changes.push(Change::Spawned(session));
                 }
                 self.blocked.clear();
+                self.blocked_session.clear();
+                self.blocked_agent.clear();
+                self.blocked_resumed = false;
                 self.agent = str_field(data, "agent").to_owned();
+                if !session.is_empty() && !self.agent.is_empty() {
+                    self.agent_sessions.insert(self.agent.clone(), session.clone());
+                }
                 // The plan's tasks are agents' work: the task in work is the one its agent took.
                 let task_id = str_field(data, "task_id");
                 if let Some(n) = self.plan_tasks.iter().find(|task| !task_id.is_empty() && task.task_id == task_id).map(|task| task.n) {
@@ -461,13 +500,14 @@ impl Track {
         self.calls.iter().rev().find(|call| !call.host).map(|call| (call.tool.as_str(), call.target.as_str()))
     }
 
-    /// Whether every task of the plan ended done.
-    /// The session handed its plan's tasks to agents and they still work on them: the session's
-    /// own run ended, the job's work did not.
+    /// The session handed its plan's tasks to agents and the tree did not end: the session's own
+    /// run ended, the job's work did not (whether an agent is blocked is the job's to say,
+    /// from the agent's own journal).
     pub fn agents_at_work(&self) -> bool {
-        !self.spawned.is_empty() && !self.tree_done && self.blocked.is_empty() && !self.plan_done()
+        !self.spawned.is_empty() && !self.tree_done && !self.plan_done()
     }
 
+    /// Whether every task of the plan ended done.
     pub fn plan_done(&self) -> bool {
         !self.plan_tasks.is_empty() && self.plan_tasks.iter().all(|task| self.steps_done.iter().any(|(n, outcome)| *n == task.n && outcome == "done"))
     }

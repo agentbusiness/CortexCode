@@ -4,7 +4,7 @@
 //! (:RunnerRepo {key: repo id, url, main, root})-[:ON]->(:Machine)
 //! (:RunnerJob {key: job id, attempt, repo, url, main, branch, base, root, mirror, project_id,
 //!     session_id, title, goal, approach, offset, protected, standard_change, approve, trailers, asked,
-//!     started_ms, squashed, landed, stop_reason})-[:ON]->(:Machine)   -[:OF]->(:RunnerRepo)
+//!     started_ms, squashed, landed, stop_reason, own})-[:ON]->(:Machine)   -[:OF]->(:RunnerRepo)
 //! (:RunnerTask {key: job#n, n, title, brief, known, rules, depends_on, touches, checks, request})
 //!     -[:OF]->(:RunnerJob)
 //! (:RunnerCheckpoint {key: job@task, task, commit, ms, files, lines})-[:OF]->(:RunnerJob)
@@ -69,6 +69,10 @@ pub struct Job {
     pub landed: String,
     /// Why the runner itself stopped the run (`cancelled`); empty otherwise.
     pub stop_reason: String,
+    /// The files the job's earlier sessions changed (relative to its folder). The folder is shared
+    /// with the person and other jobs, so these alone are the job's change; the newest session's
+    /// files come from its journals.
+    pub own: Vec<String>,
 }
 
 fn node_ref(label: &str, key: &str) -> GraphRef {
@@ -174,6 +178,7 @@ fn job_node(job: &Job) -> GraphNode {
     list(&mut props, "approve", &job.approve);
     list(&mut props, "trailers", &job.trailers);
     list(&mut props, "asked", &job.asked);
+    list(&mut props, "own", &job.own);
     GraphNode { label: "RunnerJob".into(), key: job.job_id.clone(), props, temporal: Map::new() }
 }
 
@@ -299,6 +304,7 @@ pub async fn jobs(host: &Host) -> Result<Vec<Job>, RpcError> {
             squashed: text(&props, "squashed"),
             landed: text(&props, "landed"),
             stop_reason: text(&props, "stop_reason"),
+            own: texts(&props, "own"),
         });
     }
     Ok(jobs)

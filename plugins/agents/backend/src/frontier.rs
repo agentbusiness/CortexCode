@@ -506,6 +506,12 @@ impl Frontier {
         self.run_job(host, data, record, Job::Plan { text, schema: strict_schema(schema) }, root, cancel).await
     }
 
+    /// One run of a frontier agent that only reads and answers in `schema` (its report): the
+    /// comparison's judge. `prompt` names its role prompt (data: `prompts/<prompt>.md`).
+    pub async fn look(&self, host: &Host, data: &Dataset, record: &AgentRecord, text: &str, schema: &Value, prompt: &'static str, root: &str, cancel: &CancellationToken) -> Result<RunEnd, RpcError> {
+        self.run_job(host, data, record, Job::Look { text, schema: strict_schema(schema), prompt }, root, cancel).await
+    }
+
     async fn run_job(&self, host: &Host, data: &Dataset, record: &AgentRecord, job: Job<'_>, root: &str, cancel: &CancellationToken) -> Result<RunEnd, RpcError> {
         let worker = record.worker.as_str();
         let listed = self.workers(host, false).await;
@@ -518,8 +524,9 @@ impl Frontier {
         let access: AgentEnvResult = host.get(tools_methods::AGENT_ENV, json!({"session_id": session_id, "workspace": root})).await?;
         let mut env = access.env.clone();
         env.insert("CORTEX_AGENT".to_owned(), record.name.clone());
-        // A planner's `cx mcp` offers the lead's tools: it looks and runs checks, it never edits.
-        if matches!(job, Job::Plan { .. }) {
+        // A planner's (and a judge's) `cx mcp` offers the lead's tools: it looks and runs checks,
+        // it never edits.
+        if job.reads_only() {
             env.insert("CORTEX_MCP_LEAD".to_owned(), "1".to_owned());
         }
 
@@ -527,7 +534,7 @@ impl Frontier {
         // goes into its prompt; Claude Code reads it from the server.
         let mut prompt = data.prompt(job.prompt()).to_owned();
         if worker == workers::OPENAI
-            && let Ok(listed) = host.call(tools_methods::MCP_LIST, json!({"workspace": root, "lead": matches!(job, Job::Plan { .. })})).await
+            && let Ok(listed) = host.call(tools_methods::MCP_LIST, json!({"workspace": root, "lead": job.reads_only()})).await
             && let Some(guide) = listed.get("guide").and_then(Value::as_str).map(str::trim).filter(|guide| !guide.is_empty())
         {
             prompt.push_str("\n\n");
@@ -650,14 +657,21 @@ enum Job<'a> {
     Task(&'a Task),
     /// A plan: it reads and checks, changes nothing, and its report is the plan in `schema`.
     Plan { text: &'a str, schema: Value },
+    /// A look: it reads, changes nothing, and its report is its answer in `schema`.
+    Look { text: &'a str, schema: Value, prompt: &'static str },
 }
 
 impl Job<'_> {
     fn task_id(&self) -> Option<&str> {
         match self {
             Job::Task(task) => Some(task.id.as_str()),
-            Job::Plan { .. } => None,
+            Job::Plan { .. } | Job::Look { .. } => None,
         }
+    }
+
+    /// Its tools only look (the lead's tools).
+    fn reads_only(&self) -> bool {
+        !matches!(self, Job::Task(_))
     }
 
     /// The role prompt (data: `prompts/<id>.md`).
@@ -665,13 +679,14 @@ impl Job<'_> {
         match self {
             Job::Task(_) => "worker",
             Job::Plan { .. } => "frontier_planner",
+            Job::Look { prompt, .. } => *prompt,
         }
     }
 
     fn schema(&self) -> Value {
         match self {
             Job::Task(_) => report_schema(),
-            Job::Plan { schema, .. } => schema.clone(),
+            Job::Plan { schema, .. } | Job::Look { schema, .. } => schema.clone(),
         }
     }
 }
@@ -816,12 +831,22 @@ impl Run<'_> {
                     }
                     (None, _) => ("failed".to_owned(), self.data.text("frontier_no_plan", &[]), None),
                 },
+                // A look is done when its report is an object (its answer).
+                Job::Look { .. } => match (&turn.error, turn.report) {
+                    (Some(error), _) => ("failed".to_owned(), self.data.text("frontier_failed", &[("error", error.trim())]), None),
+                    (None, Some(answer)) if answer.is_object() => {
+                        report = Some(answer);
+                        ("done".to_owned(), String::new(), None)
+                    }
+                    (None, _) => ("failed".to_owned(), self.data.text("frontier_no_report", &[]), None),
+                },
             },
         };
         let result = AgentRunResult { outcome: outcome.clone(), summary: summary.clone(), turns: self.turns, tool_calls: self.tool_calls, changed_files, usage: self.usage.clone() };
         let _ = self
             .journal
-            .append(kinds::STATUS, json!({"state": outcome, "detail": summary, "run_id": self.run_id, "task_id": self.job.task_id(), "result": result, "worker": self.worker}))
+            // Quiet when done: its lead session's answer is what the person reads.
+            .append(kinds::STATUS, json!({"state": outcome, "detail": summary, "run_id": self.run_id, "task_id": self.job.task_id(), "result": result, "worker": self.worker, "quiet": true}))
             .await;
         let status = match outcome.as_str() {
             "done" => SessionStatus::Done,
@@ -853,7 +878,7 @@ impl Run<'_> {
             }
             parts.push(match &self.job {
                 Job::Task(task) => task_text(self.data, task),
-                Job::Plan { text, .. } => (*text).to_owned(),
+                Job::Plan { text, .. } | Job::Look { text, .. } => (*text).to_owned(),
             });
         }
         parts.extend(self.take_steers().await?);
