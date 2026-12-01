@@ -30,7 +30,7 @@ use crate::fetch;
 use crate::graph::{self, Graph};
 use cc_protocol::contracts::chatflow::{RunningResult, verbs as chatflow_verbs};
 use cc_protocol::contracts::frame::{
-    BundledResult, InstallManyParams, InstallManyResult, InstallParams, PackageSwapResult, PluginListResult, UpdateStageParams,
+    BundledResult, InstallManyParams, InstallManyResult, InstallParams, InstallWaitParams, PackageSwapResult, PluginListResult, UpdateStageParams,
     UpdateStatus as FrameStatus, flows, methods as frame_methods,
 };
 use cc_protocol::contracts::lifecycle::{ProbeCheck, ProbeReport};
@@ -786,6 +786,7 @@ impl Updater {
                 None
             }
         };
+        self.installs_settled(ctx).await;
         let bundled: BundledResult = call(ctx, frame_methods::PLUGINS_BUNDLED, json!({})).await.unwrap_or_default();
         let items = self.reference_items(ctx, catalog.as_ref(), &bundled, platform, &running_frame).await.map_err(|e| e.message)?;
         // A released plugin this machine has not installed yet.
@@ -830,6 +831,16 @@ impl Updater {
             self.install_new(ctx, &client, new, &catalog).await;
         }
         if errors.is_empty() { Ok(()) } else { Err(errors.join("; ")) }
+    }
+
+    /// Wait until the frame installs nothing. An updater replaced by its own update starts while
+    /// the frame still works through that install; plugins it has not reached yet look out of date
+    /// and would be planned and sent a second time (seen: that second install was never answered
+    /// and the check never ended). The frame answers a wait for an install only when its package
+    /// operation is over; no install has this id, so the answer itself is the news.
+    async fn installs_settled(&self, ctx: &Ctx) {
+        let params = InstallWaitParams { id: format!("settle-{}", uuid::Uuid::new_v4().simple()) };
+        let _ = call::<Value>(ctx, frame_methods::PLUGINS_INSTALL_WAIT, json!(params)).await;
     }
 
     /// Install released plugins this machine does not have yet, one by one.
