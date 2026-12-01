@@ -17,8 +17,9 @@
 use crate::data::Texts;
 use crate::store::{self, Job, Repo};
 use crate::track::{Change, Track};
+use cc_protocol::contracts::agents::methods as agents_methods;
 use cc_protocol::contracts::chatflow::{PlanPut, PlanPutParams, PlanPutTask, PlanRefParams, ReplanAnswerParams, RunnerSetParams, verbs};
-use cc_protocol::contracts::frame::{JournalPatch, JournalReadResult, Project, ProjectListResult, SessionCreateParams, SessionKind, flows, methods as frame_methods, topics as frame_topics};
+use cc_protocol::contracts::frame::{JournalEntry, JournalPatch, JournalReadResult, kinds as frame_kinds, Project, ProjectListResult, SessionCreateParams, SessionKind, flows, methods as frame_methods, topics as frame_topics};
 use cc_protocol::contracts::lifecycle::{Hello, ProbeReport};
 use cc_protocol::contracts::now_ms;
 use cc_protocol::contracts::runner::{
@@ -126,6 +127,19 @@ pub(crate) struct Live {
     pub busy: Option<&'static str>,
     /// Tokens of the sessions before the newest one (earlier restarts).
     spent_tokens: u64,
+}
+
+impl Live {
+    /// The job's session handed its tasks to agents and they still work on them (its newest
+    /// agent was not stopped): the session's own run ended, the job's work did not.
+    pub(crate) fn agents_at_work(&self) -> bool {
+        self.track.agents_at_work() && self.track.spawned.last().and_then(|session| self.children.get(session)).is_none_or(|agent| agent.state != "cancelled")
+    }
+
+    /// The job's work goes on: its session runs, or its agents work.
+    pub(crate) fn at_work(&self) -> bool {
+        self.track.running() || self.agents_at_work()
+    }
 }
 
 pub(crate) struct Inner {
@@ -288,7 +302,7 @@ impl Runner {
     }
 
     pub(crate) fn running(&self, job_id: &str) -> bool {
-        lock(&self.inner.jobs).get(job_id).is_some_and(|live| live.track.running())
+        lock(&self.inner.jobs).get(job_id).is_some_and(Live::at_work)
     }
 
     /// Change the job in place.
@@ -531,18 +545,35 @@ impl Runner {
 
     // ---- checkpoints -----------------------------------------------------------------------------
 
-    /// The session's plan task `n` ended done: what it changed is committed by the host, with the
-    /// task's title, its request and the job's trailers. A task that changed nothing is recorded
-    /// at the commit that is there.
+    /// The session's plan task `n` ended done: what the job changed is committed by the host, with
+    /// the task's title, its request and the job's trailers. The folder is shared with the person
+    /// and with other jobs, so only the files the job's own sessions changed (their journals'
+    /// `changed_files`) go into the commit; every other change in the folder stays as it is. When none
+    /// of the job's files is changed any more, the task is recorded at the commit that is there.
     async fn checkpoint(&self, ctx: &Ctx, job_id: &str, n: u32) {
-        let Some((job, task)) = lock(&self.inner.jobs).get(job_id).map(|live| (live.job.clone(), Self::manager_task(&live.job, &live.track, n))) else { return };
+        let Some((job, task, sessions)) = lock(&self.inner.jobs).get(job_id).map(|live| {
+            let mut sessions = vec![live.job.session_id.clone()];
+            sessions.extend(live.children.keys().cloned());
+            (live.job.clone(), Self::manager_task(&live.job, &live.track, n), sessions)
+        }) else {
+            return;
+        };
         let host = Host::new(ctx.clone());
         let status: vcs::Status = match host.get(vcs_methods::STATUS, json!({"root": job.root})).await {
             Ok(status) => status,
             Err(error) => return self.failed(job_id, format!("the checkpoint of task {} could not be made: {}", task.n, error.message)),
         };
-        let files = status.files.len() as u32;
-        let lines = status.added_lines + status.removed_lines;
+        let mut own: HashSet<String> = HashSet::new();
+        for session_id in sessions.iter().filter(|id| !id.is_empty()) {
+            match host.journal_read(session_id, 1).await {
+                Ok(entries) => own.extend(changed_files_of(&entries)),
+                Err(error) => return self.failed(job_id, format!("the checkpoint of task {} could not read what the job changed: {}", task.n, error.message)),
+            }
+        }
+        let mine: Vec<&vcs::FileStatus> = status.files.iter().filter(|file| own.contains(&file.path)).collect();
+        let paths: Vec<String> = mine.iter().map(|file| file.path.clone()).collect();
+        let files = paths.len() as u32;
+        let lines = mine.iter().map(|file| file.added + file.removed).sum::<u32>();
         let commit = if files == 0 {
             status.head.clone().unwrap_or_default()
         } else {
@@ -555,7 +586,7 @@ impl Runner {
             if !trailers.is_empty() {
                 message.push_str(&format!("\n{}\n", trailers.join("\n")));
             }
-            match host.effect(vcs_methods::COMMIT, json!({"root": job.root, "message": message, "all": true})).await.and_then(parse_params::<vcs::CommitResult>) {
+            match host.effect(vcs_methods::COMMIT, json!({"root": job.root, "message": message, "paths": paths})).await.and_then(parse_params::<vcs::CommitResult>) {
                 Ok(result) => result.sha,
                 Err(error) => return self.failed(job_id, format!("the checkpoint of task {} could not be committed: {}", task.n, error.message)),
             }
@@ -568,7 +599,7 @@ impl Runner {
             live.job.checkpoints.push(checkpoint);
             live.tree = Tree::default();
             live.error.clear();
-            live.stop_at_checkpoint && live.track.running()
+            live.stop_at_checkpoint && live.at_work()
         };
         self.persist(ctx, job_id, None).await;
         if stop {
@@ -649,6 +680,8 @@ impl Runner {
             "running" if track.replan.is_some() => ("running", "replan"),
             "running" => ("running", ""),
             "done" if track.plan_done() => ("done", "done"),
+            // The session handed the tasks to agents: the job runs while they work.
+            "done" if live.agents_at_work() => ("running", ""),
             "done" => ("failed", "error"),
             "cancelled" => ("stopped", "cancelled"),
             _ if track.context_full => ("failed", "context"),
@@ -689,6 +722,7 @@ impl Runner {
         let ended = if state == "running" || state == "waiting" { now } else { last_ms.max(live.job.started_ms) };
         let error = match state {
             "failed" if !live.error.is_empty() => live.error.clone(),
+            "failed" if !track.blocked.is_empty() => track.blocked.clone(),
             "failed" if !track.error_message.is_empty() => track.error_message.clone(),
             "failed" => track.detail.clone(),
             _ => live.error.clone(),
@@ -761,7 +795,7 @@ impl Runner {
                 }
                 let going: Vec<(String, String, u64, u64)> = lock(&this.inner.jobs)
                     .values()
-                    .filter(|live| !live.job.session_id.is_empty() && (live.track.running() || live.track.state.is_empty()))
+                    .filter(|live| !live.job.session_id.is_empty() && (live.at_work() || live.track.state.is_empty()))
                     .map(|live| (live.job.job_id.clone(), live.job.session_id.clone(), live.track.through, live.rev))
                     .collect();
                 for (job_id, session_id, through, rev) in going {
@@ -783,11 +817,25 @@ impl Runner {
         Host::new(ctx.clone()).effect(&flows::method(FLOW, verb), params).await
     }
 
-    /// Cancel the job's run (the chat flow acknowledges at once; the final status follows).
+    /// Cancel the job's run (the chat flow acknowledges at once; the final status follows), and
+    /// its agents' tasks when the plan went to agents (their runs end cancelled).
     pub(crate) async fn cancel_run(&self, ctx: &Ctx, job_id: &str) {
-        let Some(session_id) = lock(&self.inner.jobs).get(job_id).map(|live| live.job.session_id.clone()).filter(|session| !session.is_empty()) else { return };
+        let Some((session_id, agents)) = lock(&self.inner.jobs).get(job_id).map(|live| {
+            let agents = (live.agents_at_work() && !live.track.root_task.is_empty()).then(|| (live.job.project_id.clone(), live.track.root_task.clone()));
+            (live.job.session_id.clone(), agents)
+        }) else {
+            return;
+        };
+        if session_id.is_empty() {
+            return;
+        }
         if let Err(error) = self.flow(ctx, verbs::CANCEL, json!({"session_id": session_id})).await {
             tracing::warn!(%error, job = %job_id, "the run could not be cancelled");
+        }
+        if let Some((project_id, task_id)) = agents
+            && let Err(error) = Host::new(ctx.clone()).effect(agents_methods::CANCEL, json!({"project_id": project_id, "task_id": task_id})).await
+        {
+            tracing::warn!(%error, job = %job_id, "the job's agents could not be stopped");
         }
     }
 
@@ -902,7 +950,7 @@ impl Runner {
         if params.main.trim().is_empty() || params.url.trim().is_empty() {
             return Err(RpcError::invalid_params("`url` and `main` are needed"));
         }
-        let existing = lock(&self.inner.jobs).get(&params.job_id).map(|live| (live.job.clone(), live.track.running()));
+        let existing = lock(&self.inner.jobs).get(&params.job_id).map(|live| (live.job.clone(), live.at_work()));
         if existing.as_ref().is_some_and(|(_, running)| *running) {
             return Err(RpcError::new(codes::CONFLICT, format!("job {} is running; stop it before it is prepared again", params.job_id)));
         }
@@ -1066,9 +1114,17 @@ impl Runner {
         if params.text.trim().is_empty() {
             return Err(RpcError::invalid_params("nothing to say"));
         }
-        let (running, asking) = lock(&self.inner.jobs).get(&params.job_id).map(|live| (live.track.running(), live.track.approval.is_some())).unwrap_or((false, false));
+        let (running, asking, agent) = lock(&self.inner.jobs)
+            .get(&params.job_id)
+            .map(|live| (live.track.running(), live.track.approval.is_some(), live.agents_at_work().then(|| live.track.agent.clone()).filter(|name| !name.is_empty())))
+            .unwrap_or((false, false, None));
         if asking {
             return Err(RpcError::new(codes::CONFLICT, self.text(ctx, "steer_approval", &[("job", &params.job_id)])));
+        }
+        // The task in work is an agent's: the sentence goes to that agent.
+        if !running && let Some(agent) = agent {
+            Host::new(ctx.clone()).effect(agents_methods::STEER, json!({"project_id": job.project_id, "agent": agent, "text": params.text.trim(), "kind": "steer"})).await?;
+            return Ok(json!({"ok": true}));
         }
         if !running {
             return Err(RpcError::new(codes::CONFLICT, self.text(ctx, "not_running", &[("job", &params.job_id)])));
@@ -1273,3 +1329,11 @@ async fn ignore_scratch(root: &std::path::Path) {
     }
 }
 
+/// The files a session changed, from its tool results' `changed_files`.
+fn changed_files_of(entries: &[JournalEntry]) -> Vec<String> {
+    entries
+        .iter()
+        .filter(|entry| entry.kind == frame_kinds::TOOL_RESULT)
+        .flat_map(|entry| entry.data.get("changed_files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned))
+        .collect()
+}

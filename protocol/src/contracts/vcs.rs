@@ -279,6 +279,10 @@ pub struct CommitParams {
     /// Stage everything before committing.
     #[serde(default)]
     pub all: bool,
+    /// Commit only these paths, each staged first with its deletion; every other change in the
+    /// folder, staged or not, stays out of the commit. Empty: `all` decides.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

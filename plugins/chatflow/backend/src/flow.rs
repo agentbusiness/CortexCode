@@ -277,12 +277,9 @@ fn derive_work(entries: &[JournalEntry], run_id: &str, read_rounds_limit: usize)
         "DO" if note_after(&run, last.seq, "act_done") => Stage::Reply,
         // The auto plan's tasks went to agents at once (computers were free for them).
         "DO" if note_after(&run, last.seq, "implement_done") => Stage::Done,
-        // A change here is planned in the model's own words (PLAN_NOTES: free thinking, numbered
-        // steps) and carried out in one loop that keeps that plan in its notebook. A plan record
-        // of tasks is written only where a machine needs one: a lead session's agents (`notes_done`
-        // is never written there) and a runner job's manager plan (recorded before this decision).
+        // A decided change is planned (the model's notes, then its tasks), and the tasks go to
+        // agents: a frontier CLI's when one is chosen, else the local model's.
         "DO" if str_field(&last.data, "stage") == "decide" => match plan::for_run(entries, run_id).filter(|(seq, _)| *seq > last.seq) {
-            None if note_after(&run, last.seq, "notes_done") => Stage::Act { decision_seq: last.seq, step: None },
             None => Stage::Plan { decision_seq: last.seq, auto: true },
             Some((_, plan)) => {
                 let total = plan.tasks.len() as u32;
@@ -1128,20 +1125,14 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
             }
             Stage::Plan { auto, .. } => {
                 set_stage(env, journal, status_seq, "plan").await?;
-                // A change carried out here: the plan is the model's own notes, and the work runs
-                // as one loop (seen: the structured plan turned the notes' guesses into facts,
-                // added checks the notes had ruled out and brought back a duplicate task).
-                if auto && !env.lead {
-                    work_notes(env, journal).await
-                } else {
-                    // A lead session's plan is written by a frontier planning agent (`write_plan`),
-                    // and every one of its tasks goes to agents (`parallel_implementation`).
-                    run_plan(env, journal, auto).await?;
-                    if auto {
-                        parallel_implementation(env, journal).await?;
-                    }
-                    Ok(())
+                // After planning the work is agents' (owner, 2026-12-01): every task of the plan
+                // goes to an agent, a frontier CLI's when one is chosen, else the local model's.
+                // A lead session's plan is written by a frontier planning agent (`write_plan`).
+                run_plan(env, journal, auto).await?;
+                if auto {
+                    parallel_implementation(env, journal).await?;
                 }
+                Ok(())
             }
             Stage::Implement { route_seq } => {
                 set_stage(env, journal, status_seq, "implement").await?;
@@ -2061,8 +2052,8 @@ async fn run_plan(env: &RunEnv, journal: &mut Journal, auto: bool) -> Result<(),
 
 /// PLAN (a new plan) or PLAN_EDIT (a plan's next version, with its difference). Nothing is
 /// changed in the repository. An auto plan and a replan are recorded as implementing with the run
-/// as `implement_run` (the Act stage carries their tasks out; they are never the open plan a
-/// later message edits).
+/// as `implement_run` (their tasks go to agents; they are never the open plan a later message
+/// edits).
 /// False when nothing was written: a runner-mode session's replan that the manager refused
 /// ([`crate::runner::hold`]); the plan stays as it was.
 async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Result<bool, RpcError> {
@@ -2120,17 +2111,15 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         .filled(schemas::TASKS_PLACEHOLDER, &plan::task_numbers(max), None)
         .filled(schemas::VERIFIERS_PLACEHOLDER, &offered_checks, None)
         .with_catalog(&catalog, skills_max);
-    // The planner is told how its plan is used: carried out at once task by task (auto), written
-    // again after a task ended badly, or the next version of the open plan.
-    // An auto plan whose tasks agents can take runs its independent tasks as agents at once
-    // (`parallel_implementation`), so the planner is told that instead of "here, one at a time".
-    // Whether agents can take them is structural ([`agents_can_take`]), never how many are free
-    // this moment: the work this plan replaces still holds its places while it is written.
-    let parallel = agents_can_take(env).await;
+    // The planner is told how its plan is used: carried out at once (auto), written again after a
+    // task ended badly, or the next version of the open plan. Every task goes to an agent of its
+    // own (`parallel_implementation`), so the planner is told that, never "here, one at a time".
+    // A lead session's plan is cut for frontier agents (`plan_lead`, below); a runner job's tasks
+    // run one after the other (each is committed before the next starts); any other plan's
+    // independent tasks run at the same time, so it is cut along files.
+    let carried = if env.lead || crate::runner::on(&entries) { env.data.text("plan_auto_live", &[]) } else { env.data.text("plan_auto_parallel_live", &[]) };
     let edit = match &mode {
-        // A lead session's plan is cut for frontier agents (`plan_lead`, below), not for the local one.
-        PlanMode::Auto if parallel && !env.lead => env.data.text("plan_auto_parallel_live", &[]),
-        PlanMode::Auto => env.data.text("plan_auto_live", &[]),
+        PlanMode::Auto => carried,
         PlanMode::Replan { failed, outcome, summary, .. } => {
             let plan = previous.clone().unwrap_or_default();
             let done = plan.steps_done.iter().filter(|step| step.outcome == "done").count();
@@ -2160,7 +2149,7 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
                 .collect();
             let reports = if reports.is_empty() { String::new() } else { env.data.text("plan_done_reports", &[("reports", reports.trim_end())]) };
             joined(&[
-                env.data.text("plan_auto_live", &[]),
+                carried,
                 reports,
                 env.data.text(key, &[("n", &failed.to_string()), ("title", &title), ("outcome", outcome), ("summary", summary.trim()), ("done", &done.to_string())]),
             ])
@@ -2174,7 +2163,7 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
     // pieces of the work (seen: the local cut's "Lay out …" task, an empty file, as a whole agent run).
     let parallel = if env.lead {
         env.data.text("plan_lead", &[])
-    } else if parallel && !auto {
+    } else if !auto {
         env.data.text("plan_parallel", &[])
     } else {
         String::new()
@@ -2498,22 +2487,6 @@ async fn plan_notes(env: &RunEnv, journal: &mut Journal, live: &str) -> Result<(
     llm::chat(journal, call, &any).await.map(|_| ())
 }
 
-/// A change carried out here: the model plans it in its own words (PLAN_NOTES, numbered steps)
-/// and the work loop carries those notes out (`notes_done` sends the flow to it). No plan record,
-/// no review between steps: the model's notebook keeps the plan current as the work shows more.
-async fn work_notes(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
-    let entries = journal.entries_vec();
-    let first_live = first_plan_live(env, &entries).await;
-    let live = joined(&[
-        direction(&env.data, &entries),
-        first_live,
-        asks_live(&env.data, &entries, &env.run_id, "plan_asks", false),
-        env.data.text("notes_live", &[]),
-    ]);
-    plan_notes(env, journal, &live).await?;
-    journal.note(&env.run_id, "notes_done", "", false).await.map(|_| ())
-}
-
 /// An earlier plan of this conversation still at work in the folder when a new plan is about to
 /// be carried out.
 struct EarlierPlan {
@@ -2709,19 +2682,21 @@ async fn implement(env: &RunEnv, journal: &mut Journal, route_seq: u64) -> Resul
     journal.set(plan_seq, "implement_run", json!(env.run_id)).await?;
     stop_replaced_work(env, journal, plan_seq, &current).await?;
     current.replaces.clear();
-    // A runner job's plan is carried out here, one task after the other, as a plan made for a DO
-    // decision is: one working tree, a REVIEW after each task, the next task after the one before
-    // it is verified. The decision carries only the goal; each task's brief, checks and skills
-    // are its own. A lead session carries nothing out here: every task goes to an agent.
-    if !env.lead && crate::runner::on(&entries) {
+    // After planning the work is agents' (owner, 2026-12-01): every task goes to an agent, a
+    // frontier CLI's when one is chosen, else the local model's; this session changes no file.
+    // A runner job's tasks run one after the other: the runner commits each task as it ends,
+    // before the next one's agent starts, so each commit is one task's work.
+    if crate::runner::on(&entries) {
         // The manager's plan was written by its small model from the request's words, so it is
         // advice. Before task 1 the session reviews it against those words and the code; the plan
         // it writes goes to the manager as a held replan, and is carried out when accepted.
         if crate::runner::asked(&entries).is_some() && !crate::runner::reviewed(&entries) {
             match write_plan(env, journal, PlanMode::Replan { plan_seq, failed: 0, outcome: "review".into(), summary: String::new() }).await {
                 Ok(true) => {
-                    if let Some((_, plan)) = plan::latest(&journal.entries_vec()) {
-                        current = plan;
+                    if let Some((seq, plan)) = plan::latest(&journal.entries_vec()) {
+                        (plan_seq, current) = (seq, plan);
+                        journal.set(plan_seq, "status", json!(plan_status::IMPLEMENTING)).await?;
+                        journal.set(plan_seq, "implement_run", json!(env.run_id)).await?;
                     }
                 }
                 Ok(false) => {}
@@ -2732,34 +2707,21 @@ async fn implement(env: &RunEnv, journal: &mut Journal, route_seq: u64) -> Resul
                 }
             }
         }
-        let decision = Decision {
-            missing: String::new(),
-            route: "DO".into(),
-            effort: env.data.effort.default.clone(),
-            symbols: Vec::new(),
-            files: Vec::new(),
-            queries: Vec::new(),
-            brief: current.doc.goal.clone(),
-            checks: Vec::new(),
-            skills: Vec::new(),
-            note: String::new(),
-        };
-        journal.append(kinds::ROUTE, json!({"route": "DO", "stage": "decide", "detail": decision, "plan_id": current.plan_id, "run_id": env.run_id, "by": "host"})).await?;
-        // This run's own version (the Act stage finds the plan by its run), after the decision.
-        let mut mine = current.clone();
-        mine.version = current.version + 1;
-        mine.status = plan_status::IMPLEMENTING.into();
-        mine.diff = None;
-        let seq = journal.append(chatflow_kinds::PLAN, mine.entry(&env.run_id)).await?;
-        return journal.set(seq, "implement_run", json!(env.run_id)).await;
-    }
-    if !env.lead && current.tasks.len() <= 1 {
-        let mut decision = plan::foreground_decision(&env.data, &current, &env.data.effort.default);
-        decision.brief = format!("{}{}", direction(&env.data, &journal.entries_vec()), decision.brief);
-        return journal
-            .append(kinds::ROUTE, json!({"route": "DO", "stage": "implement", "detail": decision, "plan_id": current.plan_id, "run_id": env.run_id}))
-            .await
-            .map(|_| ());
+        // The host runs no check command (owner, 2026-12-01): a task keeps only its screen checks
+        // (an approved mockup's screen, compared by the host); each task waits for the one before.
+        let mut previous: Option<u32> = None;
+        for task in current.tasks.iter_mut() {
+            if task.task_id.is_none() {
+                task.checks.retain(|check| crate::mockups::is_screen_check(check));
+                if let Some(n) = previous
+                    && !task.depends_on.contains(&n)
+                {
+                    task.depends_on.push(n);
+                }
+            }
+            previous = Some(task.n);
+        }
+        journal.set(plan_seq, "tasks", serde_json::to_value(&current.tasks)?).await?;
     }
     match implement_by_agents(env, journal, plan_seq, &mut current, true).await {
         Ok(text) => journal.note(&env.run_id, "implement_done", &text, true).await.map(|_| ()),
@@ -3025,59 +2987,25 @@ async fn implement_by_agents(env: &RunEnv, journal: &mut Journal, plan_seq: u64,
     Ok(text)
 }
 
-/// How many joined computers could take a session's model calls now (the mesh plugin; 0 without it).
-async fn mesh_capacity(env: &RunEnv) -> u64 {
-    env.host.get::<Value>(cc_protocol::contracts::mesh::methods::CAPACITY, json!({"tag": crate::chatflow::FLOW})).await.ok().and_then(|capacity| capacity.get("free").and_then(Value::as_u64)).unwrap_or(0)
-}
-
-/// Whether agents could take a plan's independent tasks: a joined computer free for the session's
-/// model calls, or this machine's agents scheduler allowed two or more agents in flight (its
-/// bound `max`, 0 = none; one in flight is the same work as the foreground, one task at a time).
-/// The bound, never the limit or the places free now: the limit is a passing guard that steps down
-/// while a foreground call waits for the model (the planner's own call included) and lifts again,
-/// the agents of the work a plan replaces hold their places until it starts, and tasks past the
-/// limit queue and start as places free (seen: a replan written while the plan it replaced still
-/// had four agents saw none free, was told "here, one at a time", and chained every task).
-async fn agents_can_take(env: &RunEnv) -> bool {
-    let local = env
-        .host
-        .get::<cc_protocol::contracts::agents::SchedulerState>(agents_methods::SCHEDULER, json!({"project_id": env.scope.project_id}))
-        .await
-        .ok()
-        .is_some_and(|state| {
-            let max = state.detail.get("bounds").and_then(|bounds| bounds.get("max")).and_then(Value::as_u64).unwrap_or(u64::from(state.max_parallel));
-            max == 0 || max >= 2
-        });
-    local || mesh_capacity(env).await > 0
-}
-
-/// The auto plan just written: when two of its tasks could run at the same time and agents can
-/// take them ([`agents_can_take`]), every task goes to the agents now (the ready ones start, the
-/// rest as what they depend on finishes, each agent's model placed by the mesh), and this turn
-/// ends with the delegation note. Otherwise the Act stage carries the plan out here, task by task.
+/// The auto plan just written: every task goes to the agents now, one task or many (the ready ones
+/// start, the rest as what they depend on finishes, each agent's model placed by the mesh), and
+/// this turn ends with the delegation note. Planning is this session's; the work is agents'
+/// (owner, 2026-12-01): a frontier CLI's when one is chosen, else the local model's.
 async fn parallel_implementation(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
     let entries = journal.entries_vec();
     let Some((plan_seq, mut current)) = plan::for_run(&entries, &env.run_id) else { return Ok(()) };
-    // A lead session hands every plan to agents, one task or many: it does not change files.
-    if !env.lead && (current.tasks.len() < 2 || !plan::has_parallel(&current.tasks) || !agents_can_take(env).await) {
-        return Ok(());
-    }
+    // A plan with no task changes nothing: the turn says so (the work is never done here instead).
     if current.tasks.is_empty() {
-        return Ok(());
+        return journal.note(&env.run_id, "implement_done", &env.data.text("plan_no_tasks", &[]), true).await.map(|_| ());
     }
     journal.set(plan_seq, "status", json!(plan_status::IMPLEMENTING)).await?;
     match implement_by_agents(env, journal, plan_seq, &mut current, true).await {
         Ok(text) => journal.note(&env.run_id, "implement_done", &text, true).await.map(|_| ()),
         Err(error) if error.code == codes::CANCELLED => Err(error),
-        // A lead session never does the work here: the failure is its answer.
-        Err(error) if env.lead => {
+        // The work is never done here instead: the failure is the answer, and the plan stays.
+        Err(error) => {
             journal.set(plan_seq, "status", json!(plan_status::APPROVED)).await?;
             journal.note(&env.run_id, "implement_done", &env.data.text("implement_failed", &[("error", &error.message)]), true).await.map(|_| ())
-        }
-        // The agents could not take it: the Act stage does it here, task by task, as without the mesh.
-        Err(error) => {
-            tracing::warn!(%error, "the plan's tasks could not go to agents; carried out here");
-            Ok(())
         }
     }
 }
@@ -3092,10 +3020,6 @@ async fn units_delegation(env: &RunEnv, journal: &mut Journal, route_seq: u64) -
     let Some((uri, (list_command, unit_done))) = skillsel::of_decision(&route).into_iter().find_map(|uri| env.prefix.skill_units.get(&uri).cloned().map(|commands| (uri, commands))) else {
         return Ok(false);
     };
-    // A lead session's units go to agents whatever this computer's local capacity is.
-    if !env.lead && !agents_can_take(env).await {
-        return Ok(false);
-    }
     let check = cc_protocol::contracts::memory::ContractCheck { name: "units".to_owned(), kind: "command".to_owned(), spec: list_command, expect: None };
     let ran = crate::contract::run_check(&env.host, &env.scope.workspace, &check, &env.stops.any()).await?;
     if !ran.result.ok {

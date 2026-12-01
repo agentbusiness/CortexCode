@@ -66,6 +66,8 @@ pub fn base_command(command: &str) -> String {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PlanTask {
     pub n: u32,
+    /// The memory task the chat flow made for it, when its agent was started.
+    pub task_id: String,
     pub title: String,
     pub brief: String,
     pub known: Vec<String>,
@@ -79,6 +81,7 @@ impl PlanTask {
     fn read(value: &Value) -> Self {
         Self {
             n: value.get("n").and_then(Value::as_u64).unwrap_or(0) as u32,
+            task_id: str_field(value, "task_id").to_owned(),
             title: str_field(value, "title").to_owned(),
             brief: str_field(value, "brief").to_owned(),
             known: strings(value.get("known")),
@@ -190,6 +193,15 @@ pub struct Track {
     replan_seq: u64,
     /// Sessions of agents this session started.
     pub spawned: Vec<String>,
+    /// The name of the newest agent it started (the one a steer goes to while agents work).
+    pub agent: String,
+    /// The plan's root task, when its tasks went to agents (to stop them with the job).
+    pub root_task: String,
+    /// The agents' tree of tasks ended (`delegation_done`).
+    tree_done: bool,
+    /// What an agent that ended without its task done said (a `blocked` supervision note), until
+    /// another agent starts.
+    pub blocked: String,
     seen: HashMap<u64, Kind>,
     /// The highest seq taken in: an entry at or below it is a repeat.
     pub through: u64,
@@ -250,6 +262,10 @@ impl Track {
                     changes.push(Change::TaskStarted(n));
                 }
                 "context" => self.context_full = true,
+                "delegation_done" => self.tree_done = true,
+                "supervise" if data.pointer("/supervise/event").and_then(Value::as_str) == Some("blocked") => {
+                    self.blocked = str_field(data, "text").to_owned();
+                }
                 "replan_held" => {
                     self.seen.insert(entry.seq, Kind::Held);
                     if str_field(data, "state") == "pending" {
@@ -306,6 +322,16 @@ impl Track {
                     self.spawned.push(session.clone());
                     changes.push(Change::Spawned(session));
                 }
+                self.blocked.clear();
+                self.agent = str_field(data, "agent").to_owned();
+                // The plan's tasks are agents' work: the task in work is the one its agent took.
+                let task_id = str_field(data, "task_id");
+                if let Some(n) = self.plan_tasks.iter().find(|task| !task_id.is_empty() && task.task_id == task_id).map(|task| task.n) {
+                    self.task = n;
+                    self.calls.clear();
+                    self.told_ms = 0;
+                    changes.push(Change::TaskStarted(n));
+                }
             }
             chatflow_kinds::APPROVAL => {
                 self.seen.insert(entry.seq, Kind::Approval);
@@ -322,6 +348,7 @@ impl Track {
     fn plan_fields(&mut self, data: &Value) {
         self.plan_tasks = data.get("tasks").and_then(Value::as_array).map(|tasks| tasks.iter().map(PlanTask::read).collect()).unwrap_or_default();
         self.steps_done = Self::steps(data.get("steps_done"));
+        self.root_task = str_field(data, "root_task").to_owned();
     }
 
     fn steps(value: Option<&Value>) -> Vec<(u32, String)> {
@@ -347,6 +374,7 @@ impl Track {
                     self.steps_done = steps;
                 }
                 "tasks" => self.plan_tasks = value.as_array().map(|tasks| tasks.iter().map(PlanTask::read).collect()).unwrap_or_default(),
+                "root_task" => self.root_task = value.as_str().unwrap_or("").to_owned(),
                 _ => {}
             },
             Some(Kind::Approval) if field == "state" && value.as_str() != Some("pending") => {
@@ -434,6 +462,12 @@ impl Track {
     }
 
     /// Whether every task of the plan ended done.
+    /// The session handed its plan's tasks to agents and they still work on them: the session's
+    /// own run ended, the job's work did not.
+    pub fn agents_at_work(&self) -> bool {
+        !self.spawned.is_empty() && !self.tree_done && self.blocked.is_empty() && !self.plan_done()
+    }
+
     pub fn plan_done(&self) -> bool {
         !self.plan_tasks.is_empty() && self.plan_tasks.iter().all(|task| self.steps_done.iter().any(|(n, outcome)| *n == task.n && outcome == "done"))
     }

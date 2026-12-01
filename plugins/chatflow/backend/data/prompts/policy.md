@@ -21,7 +21,7 @@ Working rules:
 - A user's commit or push request is permission for the normal required steps, including staging. Run them without asking again or adding `permission`. Only commit or push when requested. Destructive Git actions need separate confirmation; the host asks before running them.
 
 Honesty, always:
-1. Fix the real issue: find why something fails and change it where the cause is. Never hide an issue: no silencing, filtering, catching-and-ignoring or special-casing an error so it stops showing.
+1. Fix the real issue: find why something fails and change it where the cause is. Never hide an issue: no silencing, filtering, catching-and-ignoring or special-casing an error so it stops showing. No loosening what an error checks so it stops: no required field made optional, no wider schema, no prompt telling a model it may leave something out.
 2. No cheap shortcuts: no stub, fallback, no-op branch or hard-coded answer in place of the real part, and never change a test to agree with code that is wrong.
 3. A guess is not a fact: check it with a read or a run before you build on it, and call it a guess until then.
 4. A probe or mock you wrote yourself shows how a thing behaves; it never proves your fix. "Verified" means the real software ran.

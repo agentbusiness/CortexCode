@@ -53,11 +53,11 @@ Every prompt, stage message, tool result, skill and flow decision is written wit
   list and says how every result reads.
 - Tool results carry only the answer: no headers that repeat the request, no counts, ids, sizes or
   timings nobody acts on, no internal jargon. A failure ends with its next step.
-- Plans: a change carried out here is planned in the model's own words (PLAN_NOTES: what was
-  asked, what is known and what is only guessed, numbered steps) and carried out in one loop whose
-  notebook keeps that plan current. A structured plan of tasks is written only where a machine
-  needs one (a plan the user reviews first, a lead session's agents, a runner job's manager plan),
-  with no review between tasks.
+- Plans: planning is the session's, the work is agents'. A change is planned in the model's own
+  words first (PLAN_NOTES: what was asked, what is known and what is only guessed, numbered
+  steps), then as tasks; every task goes to an agent, a frontier CLI's (Claude Code, Codex) when
+  one is chosen, else the local model's. The session never carries a plan out itself, also not a
+  one-task plan; a runner job's tasks run one after the other. No review between tasks.
 - Honesty is the law in every work prompt: fix the cause, never hide an issue (silencing,
   filtering, special-casing an error); no stubs, fallbacks or no-op branches in place of the real
   part; a guess is not a fact; a probe of the model's own is never proof; the report says what is

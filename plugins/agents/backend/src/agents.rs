@@ -1479,6 +1479,9 @@ impl Agents {
         };
         let status: HashMap<String, String> = list.tasks.iter().map(|task| (task.id.clone(), task.status.clone())).collect();
         let from = host.session_get(agent_session).await.ok().and_then(|session| session.parent);
+        // The delegating session records the task on its plan before its dependents start (a
+        // runner job commits it then, before the next task's agent edits the folder).
+        supervise(ctx, from.as_deref(), event_of(&ended.project_id, events::TASK_DONE, ended.assignee.as_deref().unwrap_or_default(), Some(ended), ""));
         // Done when every task that will run again is done: a task cancelled when the plan was
         // made again never runs, and waiting for it kept the finished plan from its session (seen:
         // the last task done at 06:15, the session never told).

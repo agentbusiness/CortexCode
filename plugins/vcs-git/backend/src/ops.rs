@@ -414,14 +414,27 @@ fn remove_empty_parents(top: &Path, path: &Path) {
     }
 }
 
-pub async fn commit(git: &Git, repo: &Repo, message: &str, all: bool) -> Result<CommitResult, RpcError> {
+/// A commit of everything staged, of everything (`all`), or of `paths` alone: those are staged
+/// with their deletions and committed with `--only`, so the folder's other changes, staged or not,
+/// stay as they are.
+pub async fn commit(git: &Git, repo: &Repo, message: &str, all: bool, paths: &[String]) -> Result<CommitResult, RpcError> {
     if message.trim().is_empty() {
         return Err(RpcError::invalid_params("commit message is empty"));
     }
-    if all {
-        git.run(&repo.top, ["add", "-A"]).await?;
+    if !paths.is_empty() {
+        let paths = rel_paths(repo, paths)?;
+        let mut add: Vec<String> = vec!["add".into(), "-A".into(), "--".into()];
+        add.extend(paths.iter().cloned());
+        git.run(&repo.top, add).await?;
+        let mut args: Vec<String> = vec!["commit".into(), "--quiet".into(), "--file=-".into(), "--only".into(), "--".into()];
+        args.extend(paths);
+        git.cmd(&repo.top).args(args).stdin(message.as_bytes().to_vec()).ok().await?;
+    } else {
+        if all {
+            git.run(&repo.top, ["add", "-A"]).await?;
+        }
+        git.cmd(&repo.top).args(["commit", "--quiet", "--file=-"]).stdin(message.as_bytes().to_vec()).ok().await?;
     }
-    git.cmd(&repo.top).args(["commit", "--quiet", "--file=-"]).stdin(message.as_bytes().to_vec()).ok().await?;
     let sha = repo.head(git).await?.ok_or_else(|| RpcError::internal("commit succeeded but HEAD is unborn"))?;
     Ok(CommitResult { sha })
 }

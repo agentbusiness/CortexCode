@@ -3,8 +3,9 @@
 //! hot-swapped successor reads the same state.
 //!
 //! In runner mode:
-//! 1. the session's plan is carried out here, one task after the other (one working tree, the
-//!    runner commits after each task), also when it has several tasks;
+//! 1. the session's plan goes to agents (a frontier CLI's when one is chosen, else the local
+//!    model's), one task after the other: each waits for the one before, and the runner commits
+//!    each task as it ends (`task_done`), before the next one's agent starts;
 //! 2. a message during a task is that task's next step, not a request for a new plan (the
 //!    manager's steers are fixed sentences about the task in work);
 //! 3. a replan is held: recorded as a `note` (purpose `replan_held`), published as

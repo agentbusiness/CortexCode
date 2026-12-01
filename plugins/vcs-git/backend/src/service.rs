@@ -194,7 +194,7 @@ impl Vcs {
                 let repo = self.repo(&p.root).await?;
                 let lock = self.repo_lock(&repo);
                 let _guard = lock.lock().await;
-                to_value(&ops::commit(git, &repo, &p.message, p.all).await?)
+                to_value(&ops::commit(git, &repo, &p.message, p.all, &p.paths).await?)
             }
             methods::CHECKPOINT => {
                 let p: CheckpointParams = parse_params(params)?;

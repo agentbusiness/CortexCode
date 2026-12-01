@@ -10,7 +10,7 @@
 //! never carries two versions of a plan and is never folded (plans are not tool outputs).
 
 use crate::data::Dataset;
-use crate::schemas::{Decision, PlanOutput};
+use crate::schemas::PlanOutput;
 use cc_protocol::contracts::chatflow::{PlanEditParams, kinds as chatflow_kinds, plan_status};
 use cc_protocol::contracts::frame::JournalEntry;
 use serde::{Deserialize, Serialize};
@@ -852,25 +852,6 @@ pub fn agent_brief(ds: &Dataset, plan: &Plan, task: &PlanTask) -> String {
     text
 }
 
-/// The DO decision the foreground loop carries out for a plan of at most one task: its brief,
-/// files, checks and the task's own skills (the planning decision's skills stay with the plan).
-pub fn foreground_decision(ds: &Dataset, plan: &Plan, effort: &str) -> Decision {
-    let task = plan.tasks.first().cloned().unwrap_or_default();
-    let brief = if plan.tasks.is_empty() { plan.doc.goal.clone() } else { task_brief(ds, plan, &task) };
-    Decision {
-        missing: String::new(),
-        route: "DO".into(),
-        effort: effort.to_owned(),
-        symbols: Vec::new(),
-        files: task.touches,
-        queries: Vec::new(),
-        brief,
-        checks: task.checks,
-        skills: task.skills,
-        note: String::new(),
-    }
-}
-
 /// A comment on a plan the user has not sent yet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Comment {
@@ -922,25 +903,6 @@ pub fn task_numbers(max_tasks: usize) -> Vec<String> {
 }
 
 /// A new plan id.
-/// Whether two of the tasks could run at the same time: neither depends, directly or through
-/// others, on the other. A plan that is one chain has none.
-pub fn has_parallel(tasks: &[PlanTask]) -> bool {
-    let closure = |task: &PlanTask| {
-        let mut all: HashSet<u32> = HashSet::new();
-        let mut open: Vec<u32> = task.depends_on.clone();
-        while let Some(n) = open.pop() {
-            if all.insert(n)
-                && let Some(dependency) = tasks.iter().find(|other| other.n == n)
-            {
-                open.extend(dependency.depends_on.iter().copied());
-            }
-        }
-        all
-    };
-    let closures: Vec<HashSet<u32>> = tasks.iter().map(closure).collect();
-    tasks.iter().enumerate().any(|(i, a)| tasks.iter().enumerate().skip(i + 1).any(|(j, b)| !closures[j].contains(&a.n) && !closures[i].contains(&b.n)))
-}
-
 pub fn new_id() -> String {
     format!("plan-{}", &uuid::Uuid::new_v4().simple().to_string()[..8])
 }

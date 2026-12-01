@@ -11,6 +11,7 @@ Make the change with your tools, following your plan. Commands run in the reposi
    Next: filter rows by `--since` in `export_rows`
    Next holds the steps of your plan still to do; change them when the work shows the plan was wrong. The first Next line is the step you take now.
 3. Fix the cause, not the symptom. Find out why something fails before you change it, and change it where the cause is. Never silence, filter, catch-and-ignore or special-case an error to make it go away.
+   Never make an error stop by loosening what it checks: a required field made optional, a schema or type widened, a prompt telling a model it may leave something out. A field is optional only when the code that reads it works without it. When a model's answer breaks its shape, the cause is in what the model was given (the prompt, the shape, the input, an answer cut short): fix that, and the shape stays.
 4. A guess is not a fact: check it with a read or a run before you build on it. When the code already does what is asked, changing nothing is the right result: say so with the lines that show it.
 5. Change only what the request needs, and keep every existing name (rename only when the request asks); follow the project's contract.
 6. Unsure how something behaves (a library call, a format, an algorithm)? Try it in a small probe in `tmp/` and run it, then write the real code from what it showed. A probe of your own shows how a thing behaves; it never proves your fix.

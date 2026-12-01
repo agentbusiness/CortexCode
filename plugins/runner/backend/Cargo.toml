@@ -19,7 +19,7 @@ name = "cc-runner"
 path = "src/bin/cc-runner.rs"
 
 [dependencies]
-cc-protocol = { path = "../../../protocol", features = ["chatflow", "host", "memory", "runner", "vcs"] }
+cc-protocol = { path = "../../../protocol", features = ["agents", "chatflow", "host", "memory", "runner", "vcs"] }
 cc-stats-kit = { path = "../../../stats-kit" }
 libc = "0.2"
 serde = { version = "1.0.228", features = ["derive"] }

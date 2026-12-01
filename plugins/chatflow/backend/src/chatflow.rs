@@ -539,8 +539,8 @@ impl Chatflow {
         // A background agent's system prompt carries its task loop's rules only.
         let role = if matches!(priority, Priority::Agent) { crate::data::ROLE_AGENT } else { crate::data::ROLE_CHAT };
         // A user's conversation leads while frontier agents do the work: its tools only look.
-        // A runner job's session never leads: it carries the manager's plan out itself, in the
-        // job's one worktree, and its run lasts as long as the work.
+        // A runner job's session never leads: its plan is the manager's (no planner here), and its
+        // tasks go to agents of whichever worker is chosen, one after the other.
         let lead = !matches!(priority, Priority::Agent) && !crate::runner::on(&journal.entries_vec()) && crate::lead::leads(host, session).await;
         let skills_changed_ms = self.inner.skills_changed_ms.load(Ordering::SeqCst);
         let prefix: Prefix = context::ensure(journal, &project.id, &data, role, lead, skills_changed_ms).await?;
@@ -1620,11 +1620,26 @@ impl Chatflow {
         let host = Host::new(ctx.clone());
         let session_id = event.session_id.clone();
         let mut journal = Journal::load(host.clone(), &session_id).await?;
+        // A task of the plan ended done: recorded on the plan that made it (once), nothing wakes.
+        // The plan card shows it, and a runner job commits it before the next task starts.
+        if event.event == agent_events::TASK_DONE {
+            let entries = journal.entries_vec();
+            let found = entries.iter().rev().find_map(|entry| {
+                plan::parse(entry).and_then(|made| made.tasks.iter().find(|task| !event.task_id.is_empty() && task.task_id.as_deref() == Some(event.task_id.as_str())).map(|task| (entry.seq, task.n, made.steps_done.clone())))
+            });
+            if let Some((seq, n, mut steps)) = found
+                && !steps.iter().any(|step| step.n == n)
+            {
+                steps.push(plan::StepDone { n, outcome: "done".into(), ..plan::StepDone::default() });
+                journal.set(seq, "steps_done", serde_json::to_value(&steps)?).await?;
+            }
+            return Ok(());
+        }
         if journal.entries().any(|entry| entry.kind == kinds::NOTE && str_field(&entry.data, "supervise_id") == event.id) {
             return Ok(());
         }
         let set = self.inner.data.get();
-        let vars = [("agent", event.agent.as_str()), ("title", event.title.as_str()), ("text", event.text.trim())];
+        let vars =[("agent", event.agent.as_str()), ("title", event.title.as_str()), ("text", event.text.trim())];
         let check = event.event == agent_events::CHECK;
         let text = match event.event.as_str() {
             agent_events::NEED => set.text("supervise_need", &vars),

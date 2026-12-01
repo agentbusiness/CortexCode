@@ -209,8 +209,9 @@ pub mod topics {
     /// an agent reached its stop).
     pub const PAUSED: &str = "agents.paused";
     /// A [`super::Supervise`]: something in a session's delegated work needs that session's
-    /// decision (an agent blocked, a need for the lead, the whole tree done). The chat flow tells
-    /// the session and, when nothing runs in it, wakes it to decide.
+    /// decision (an agent blocked, a need for the lead, the whole tree done), or a task of it ended
+    /// done. The chat flow tells the session and, when nothing runs in it, wakes it to decide (a
+    /// task done is only recorded on the session's plan).
     pub const SUPERVISE: &str = "agents.supervise";
 }
 
@@ -220,6 +221,9 @@ pub mod events {
     pub const BLOCKED: &str = "blocked";
     /// An agent asked the lead for something on the board (`to: lead`).
     pub const NEED: &str = "need";
+    /// One task of the tree ended done (its dependents start now). The session records it on its
+    /// plan and is not woken: the plan shows each task as it ends, and a runner job commits it.
+    pub const TASK_DONE: &str = "task_done";
     /// Every task of the tree is done. The event's text says what checked each one: its checks
     /// passed, no check ran on it, or its checks still fail or could not run.
     pub const TREE_DONE: &str = "tree_done";
