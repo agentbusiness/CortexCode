@@ -1397,26 +1397,13 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
     };
     // The contract can be revised during the run (a check found broken in itself).
     let mut task = spec.task.clone();
-    // The last test command found no tests (`display.no_tests`): a "done" after it is checked by
-    // nothing, and is answered once with the step that makes it a check (seen: a fix "verified" by
-    // a jest run that found no tests, and the same failure handed back).
-    let mut checked_nothing = false;
-    let mut told_checked_nothing: bool;
     // A task that ends with no file changed is answered once with its own title: its check passes
     // on the untouched code too, so it shows nothing (seen: "align the code to the new model" ended
     // on "let me extract it", no edit, and counted done because the build still passed).
     let mut told_no_change: bool;
-    // A project file changed after the last passing test run: a "done" then rests on code no test
-    // ran, and is answered once with the run that checks it (seen: a fix edited after the green run
-    // and handed back failing).
-    let mut ran_tests = false;
-    let mut edited_after_pass = false;
-    let mut told_edited_after_pass: bool;
-    // The last test command that passed after the last change, and how many tests it ran: at
-    // "done" the host runs it once on the code as it was before the turn; tests that pass there too
-    // do not check the change (seen: tests that passed on wrong code, the fix taken as done).
-    let mut last_pass: Option<(String, u64)> = None;
-    let mut baseline_checked = false;
+    // The host never asks for a test run at "done": it tests nothing the request did not ask for
+    // (owner, 2026-12-01; seen: "run the tests, then finish" after every edit, a test suite run
+    // again on the old code, a step of tests per task).
     // At "done" after the run changed files, the host checks the change itself once (the code
     // audit's patterns on the lines it added, and the dependencies it added); what it finds goes
     // back to the model, whose step is to fix it or say why it is safe (seen: the audit ran only
@@ -1433,9 +1420,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
         of_run(&entries, &env.run_id).any(|entry| entry.kind == kinds::NOTE && str_field(&entry.data, "purpose") == purpose && entry.data.get("task").and_then(Value::as_str) == Some(nudge_task.as_str()))
     };
     told_no_change = told_before("no_change");
-    told_checked_nothing = told_before("no_tests");
-    told_edited_after_pass = told_before("unchecked_edit");
-    let mut told_tests_pass_before = told_before("tests_pass_before");
     let mut told_security = told_before("security_check");
     // An agent works beside the others of its tree: it hears what bears on its task from them.
     let agent_team = match (&spec.kind, &spec.task) {
@@ -1684,35 +1668,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                 let seq = journal.note(&env.run_id, "no_change", &env.data.text("done_no_change", &[("title", &title)]), true).await?;
                 journal.set(seq, "task", json!(nudge_task)).await?;
                 continue;
-            }
-            if checked_nothing && !told_checked_nothing {
-                told_checked_nothing = true;
-                let seq = journal.note(&env.run_id, "no_tests", &env.data.text("done_without_tests", &[]), true).await?;
-                journal.set(seq, "task", json!(nudge_task)).await?;
-                continue;
-            }
-            if ran_tests && edited_after_pass && !told_edited_after_pass {
-                told_edited_after_pass = true;
-                let seq = journal.note(&env.run_id, "unchecked_edit", &env.data.text("done_after_edit", &[]), true).await?;
-                journal.set(seq, "task", json!(nudge_task)).await?;
-                continue;
-            }
-            if let Some((command, ran)) = last_pass.clone().filter(|_| !baseline_checked && !edited_after_pass && !told_tests_pass_before) {
-                baseline_checked = true;
-                env.set_stage("verify");
-                let params = json!({"session_id": env.session_id, "workspace": env.scope.workspace, "command": command});
-                let result = env.host.call_with(tools_methods::TESTS_BASELINE, params, crate::host::Effect::Effect, Some(&any)).await;
-                env.set_stage("act");
-                match result {
-                    Err(error) if error.code == codes::CANCELLED => continue,
-                    Ok(result) if baseline_passed(&result, ran) => {
-                        told_tests_pass_before = true;
-                        let seq = journal.note(&env.run_id, "tests_pass_before", &env.data.text("done_tests_pass_before", &[("command", &command)]), true).await?;
-                        journal.set(seq, "task", json!(nudge_task)).await?;
-                        continue;
-                    }
-                    _ => {}
-                }
             }
             if !changed.is_empty() && !security_checked && !told_security {
                 security_checked = true;
@@ -2182,11 +2137,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                             *edited = true;
                         }
                     }
-                    // The model's own change of a project file (a one-off try in `tmp/` is none).
-                    if outcome.tool == "edit" && outcome.changed_files.iter().any(|path| !path.starts_with("tmp/") && !path.contains("/tmp/")) {
-                        edited_after_pass = true;
-                        baseline_checked = false;
-                    }
                     // A refused or unrun command (`run_failed == None`) is not a run: it counts for
                     // nothing here. A recognised test run (`display.tests`, see the tools plugin's
                     // test view) is what the counters watch: a green one resets them, a failing one
@@ -2199,17 +2149,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                     {
                         let tests = outcome.display.get("tests").filter(|tests| tests.is_object());
                         let failed_tests = tests.and_then(|tests| tests.get("failed")).and_then(Value::as_u64);
-                        if outcome.display.get("no_tests").and_then(Value::as_bool) == Some(true) {
-                            checked_nothing = true;
-                        } else if tests.is_some() {
-                            checked_nothing = false;
-                            ran_tests = true;
-                            if run_failed == Some(false) {
-                                edited_after_pass = false;
-                                let ran = tests.and_then(|tests| tests.get("ran")).and_then(Value::as_u64).unwrap_or(0);
-                                last_pass = Some((command.to_owned(), ran));
-                            }
-                        }
                         if tests.is_some() && run_failed == Some(false) {
                             stalled = 0;
                             refailed.clear();
@@ -2346,14 +2285,3 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
     }
 }
 
-/// Whether the baseline run (the last passing test command on the code before the turn) passed as
-/// well: it ran at least as many tests as the passing run (a test inside a code file put back is
-/// gone there, so fewer tests decide nothing), none failed, and it finished in time.
-fn baseline_passed(result: &Value, ran: u64) -> bool {
-    let number = |field: &str| result.get(field).and_then(Value::as_u64);
-    result.get("checked").and_then(Value::as_bool) == Some(true)
-        && result.get("timed_out").and_then(Value::as_bool) != Some(true)
-        && ran > 0
-        && number("ran").is_some_and(|before| before >= ran)
-        && number("failed") == Some(0)
-}

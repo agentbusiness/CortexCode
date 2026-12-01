@@ -13,11 +13,11 @@ Python here: get it right, run and test it, code that runs, common errors and th
    - Unsure of a domain, format or protocol? Look it up: the research plugin, the docs, how others solved it:
      `read research://search/<topic>?sources=web,github&limit=5`, then `read research://fetch/<url>` for the page that explains it.
 3. **Write whole functions, in slices.**
-   - First the simplest complete path (one case, input to result). Run the tests.
-   - Add the next behaviour. Run again after every change.
+   - First the simplest complete path (one case, input to result).
+   - Add the next behaviour.
    - A new file is written whole with `edit` `content`; an existing file is changed with anchored `edits` only, one or two top-level definitions per call.
    - Change a function: replace it from its `def` line to its last line. Never leave part of the old body.
-4. Run the project's tests (section 2); fix the first failure's cause, run again.
+4. Check once that it builds (section 2); fix the first error's cause.
 5. **Before you finish**, check each requirement against the code, including the errors the request or the project names (type and message).
 
 **How the data is held.** Decide it before writing functions, from what each operation returns and changes (`skill://skills-engineering/designing-the-code`):
@@ -46,13 +46,13 @@ python -m unittest -q tests.test_mod             # a project without pytest
 - CI files (`.github/workflows/*.yml`, `Makefile`) show the project's exact test command.
 
 **Checking your work.**
-1. Run the project's tests that cover the change (section 2) before and after it, and run what the request asks to run.
-2. Add a test when the request asks for one, or when the project already tests the code you changed: the case goes with those tests. Never add a test only to have a check. A test the request asks for, in a project that has none: `tests/test_<module>.py` with the standard `unittest` (no install), run with `python -m unittest discover -s tests`.
+1. Run tests or the software only when the request asks, and then only what it asks, with the project's own commands (section 2). Otherwise, once the change is written, check once that it builds (section 2's build or type check) and fix what that names; skip even that when the project's own rules say builds run only when asked.
+2. Add a test only when the request asks for one; it goes with the project's tests of that code. A test the request asks for, in a project that has none: `tests/test_<module>.py` with the standard `unittest` (no install), run with `python -m unittest discover -s tests`.
 3. An example the request gives is checked with its input and expected value copied, never computed or changed.
 4. Each check shows what the code returned when it fails: `assert got == want, got`.
-5. Run the tests whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
+5. A test run the request asks for runs whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
 6. A check fails: find out whether the code, the input you built or the expected value is wrong. When a failure shows how the tests use your code (a type, an exception, a name), apply that everywhere it fits, not only on the failing line.
-7. After any fix, run all the tests again, the ones that passed too: a fix can break what worked.
+7. After a fix for a failure of a run the request asked for, run that run once more.
 8. A one-off try (call a function, print a value) goes in `tmp/probe.py`, run with `python tmp/probe.py`; git ignores `tmp/`.
 
 ## 3. Code that runs

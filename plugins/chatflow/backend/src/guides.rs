@@ -34,6 +34,15 @@ pub async fn deliver(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError
             }
         }
     }
+    // The build and test commands the project's own rules write close each guide: the nearest word
+    // on how to run one when the request asks for it (seen: the guide's plain `cargo test` run in a
+    // project whose rules named its own command).
+    let project = if wanted.is_empty() {
+        String::new()
+    } else {
+        let (file, commands) = crate::verifiers::project_commands(env).await;
+        crate::verifiers::commands_text(&env.data, &file, &commands)
+    };
     for (uri, language) in wanted {
         let Some((category, name)) = uri.strip_prefix("skill://").and_then(|rest| rest.split_once('/')) else { continue };
         let text = match env.host.get::<Value>(&format!("{category}.skill"), json!({"name": name})).await {
@@ -46,7 +55,11 @@ pub async fn deliver(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError
         if text.is_empty() {
             continue;
         }
-        let text = env.data.text("language_guide", &[("uri", uri), ("language", language), ("text", &text)]);
+        let mut text = env.data.text("language_guide", &[("uri", uri), ("language", language), ("text", &text)]);
+        if !project.is_empty() {
+            text.push_str("\n\n");
+            text.push_str(&project);
+        }
         journal.append(kinds::NOTE, json!({"text": text, "purpose": NOTE_PURPOSE, "uri": uri, "run_id": env.run_id, "host_message": true})).await?;
     }
     Ok(())

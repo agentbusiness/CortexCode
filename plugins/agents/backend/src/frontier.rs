@@ -1285,7 +1285,7 @@ fn settle(turn: &mut TurnEnd, ended: Result<RunResult, RpcError>) -> Result<(), 
 
 /// The project's own rules as its repository states them (`AGENTS.md`, else `CLAUDE.md`): the CLI
 /// runs outside the project's folder, so it reads them in its first message.
-fn project_contract(root: &str) -> Option<String> {
+pub(crate) fn project_contract(root: &str) -> Option<String> {
     ["AGENTS.md", "CLAUDE.md"].iter().find_map(|name| std::fs::read_to_string(Path::new(root).join(name)).ok()).filter(|text| !text.trim().is_empty())
 }
 

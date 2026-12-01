@@ -64,4 +64,4 @@ python3 -c 'from decimal import Decimal as D; print(D("19.99") * 3)'
 
 ## 7. Before you finish
 
-Run the tests with zero, one, negative values, the largest values the code must handle, and inputs that make a divisor zero.
+When the request asks for tests, cover zero, one, negative values, the largest values the code must handle, and inputs that make a divisor zero.

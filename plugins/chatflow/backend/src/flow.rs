@@ -115,21 +115,6 @@ fn detail_list(decision: &JournalEntry, field: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The files the run's decisions named (ROUTE's and each DECIDE's `files`), once each, in order:
-/// what the project's check commands that take files are filled with.
-pub(crate) fn run_files(entries: &[JournalEntry], run_id: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for entry in entries.iter().filter(|entry| entry.kind == kinds::ROUTE && str_field(&entry.data, "run_id") == run_id) {
-        for file in detail_list(entry, "files") {
-            let file = file.trim().to_owned();
-            if !file.is_empty() && !out.contains(&file) {
-                out.push(file);
-            }
-        }
-    }
-    out
-}
-
 /// Whether a read round reads diagnostics: ROUTE's round of a change (DO, DELEGATE, PLAN).
 fn reads_diagnostics(decision: &JournalEntry, route: &str) -> bool {
     str_field(&decision.data, "stage") == "route" && matches!(route, "DO" | "DELEGATE" | "PLAN")
@@ -675,13 +660,10 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                 if !skills_text.is_empty() {
                     live = if live.is_empty() { skills_text } else { format!("{skills_text}\n{live}") };
                 }
-                // `checks` is a pick of the project's own check commands (none: no checks).
-                let candidates = crate::verifiers::candidates(env, &run_files(&entries, &env.run_id)).await;
-                let shape = shape.filled(schemas::VERIFIERS_PLACEHOLDER, &crate::verifiers::commands(&candidates), None);
-                let candidates = crate::verifiers::candidates_text(&env.data, &candidates);
-                if !candidates.is_empty() {
-                    live = if live.is_empty() { candidates } else { format!("{live}\n{candidates}") };
-                }
+                // The host runs no check command (owner, 2026-12-01: the harness tests nothing
+                // unless the request asks, and then the model runs what it asks): `checks` is
+                // never offered.
+                let shape = shape.filled(schemas::VERIFIERS_PLACEHOLDER, &[], None);
                 match decide_json::<Decision>(env, journal, "DECIDE", &shape, &live).await {
                     Ok((mut decision, raw)) => {
                         if !schemas::DECISIONS.contains(&decision.route.as_str()) || (!allow_more && decision.route == "MORE") {
@@ -900,15 +882,13 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                             // since its last edit) is done, also when its loop ended with nothing
                             // left to do or was stopped for re-running that same passing check.
                             let task_id = plan.tasks.get(n as usize - 1).and_then(|task| task.task_id.clone()).unwrap_or_default();
-                            // Only a check counts: the task's own, or one of the project's check
-                            // commands (looked up only when the loop ended in a way this decides).
+                            // Only a check counts: the task's own (a screen check).
                             // A task stopped while the host's own checks kept failing is not made
                             // done by a narrower run of its own that passed.
                             let promotable = outcome.verified != Some(false) && (outcome.outcome == "stopped" || (outcome.outcome == "done" && outcome.tool_calls == 0));
                             let verified = promotable && {
                                 let entries = journal.entries_vec();
-                                let mut checks: Vec<String> = plan.tasks.get(n as usize - 1).map(|task| task.checks.clone()).unwrap_or_default();
-                                checks.extend(crate::verifiers::commands(&crate::verifiers::candidates(env, &run_files(&entries, &env.run_id)).await));
+                                let checks: Vec<String> = plan.tasks.get(n as usize - 1).map(|task| task.checks.clone()).unwrap_or_default();
                                 verified_since_last_edit(&entries, &env.run_id, &task_id, &checks)
                             };
                             let outcome = if verified {
@@ -1714,7 +1694,10 @@ async fn judge_asks(env: &RunEnv, journal: &mut Journal, asks: &[String], shown:
             let unmet: String = accept
                 .asks
                 .iter()
-                .filter(|judged| matches!(judged.met.trim(), "no" | "unshown") && !judged.missing.trim().is_empty())
+                // Only an ask shown not done sends the work on: one nothing ran for is reported
+                // as not run, never a reason to run tests or the software unasked (owner,
+                // 2026-12-01: the harness tests nothing unless the request asks).
+                .filter(|judged| judged.met.trim() == "no" && !judged.missing.trim().is_empty())
                 .filter_map(|judged| {
                     let quote = asks.get(judged.ask.trim().parse::<usize>().ok()?.checked_sub(1)?)?;
                     let evidence = judged.evidence.trim();
@@ -2135,13 +2118,12 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
     let previous_skills = skillsel::previous_turn(&entries, &env.run_id);
     let catalog = skillsel::ordered_catalog(&env.prefix.skills, &previous_skills);
     let skills_max = env.data.limits.skills_per_turn;
-    // Each task's `checks` is a pick of the project's own check commands (none: no checks).
-    let candidates = crate::verifiers::candidates(env, &run_files(&entries, &env.run_id)).await;
-    // And of the screens of the conversation's approved mockup: a task that builds one takes its
-    // check, and the host compares the built page with the screen (a check of kind `screen`).
+    // Each task's `checks` is a pick of the screens of the conversation's approved mockup only: a
+    // task that builds one takes its check, and the host compares the built page with the screen
+    // (a check of kind `screen`). No check command is offered: the host runs no build or test
+    // (owner, 2026-12-01: the harness tests nothing unless the request asks).
     let approved = crate::mockups::approved_screens(env, &entries).await;
-    let mut offered_checks = crate::verifiers::commands(&candidates);
-    offered_checks.extend(approved.iter().map(|screen| screen.check.clone()));
+    let offered_checks: Vec<String> = approved.iter().map(|screen| screen.check.clone()).collect();
     // The session's background work still open: the plan may take its place (`replaces`).
     let open_work = crate::manage::open_work(env, &entries).await;
     let open_labels: Vec<String> = open_work.iter().map(crate::manage::OpenWork::label).collect();
@@ -2294,7 +2276,6 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         asks,
         edit,
         parallel,
-        crate::verifiers::candidates_text(&env.data, &candidates),
         crate::mockups::screens_text(&env.data, &approved),
         skills_live(&env.data, &env.prefix, &catalog, &previous_skills),
     ]);

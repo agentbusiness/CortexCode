@@ -153,7 +153,7 @@ mysql -e "EXPLAIN ANALYZE SELECT ..." app
 
 1. Use the project's tool (`migrations/`, `alembic/`, `prisma/migrations/`, `db/migrate/`). Never edit an applied migration; add a new one.
 2. Read generated SQL. Autogenerators turn renames into drop + add (data loss) and miss defaults, enums, indexes and backfills.
-3. On a scratch database: upgrade, downgrade, upgrade. Then run the tests.
+3. When the request asks to check the migration: on a scratch database, upgrade, downgrade, upgrade.
 
 Large live PostgreSQL tables (DDL takes an exclusive lock):
 

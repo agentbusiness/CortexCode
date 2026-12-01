@@ -178,7 +178,7 @@ impact_sites = "\nCall sites to check (anchor|current line; arguments as written
 impact_site = "\n- {path}  {line}  args: ({args})"
 impact_tests = "\nTests affected:"
 impact_test = "\n- {name} ({path})"
-impact_close = "\nUpdate every call site that no longer fits, then run the affected tests."
+impact_close = "\nUpdate every call site that no longer fits."
 
 # ---- contract checks ------------------------------------------------------------------------------
 baseline = "Before any change, the host ran the checks:"
@@ -225,11 +225,8 @@ attachment_listing_unreadable = "(the folder could not be listed)"
 attachment_shown = "The image itself is part of this message."
 attachment_pasted_whole = "- pasted text {name}: `{path}` ({size}, {lines} lines), shown whole:\n{preview}"
 attachment_test_output = "- test output {name}: `{path}` ({size}). The failures it reports, one line each, then the first one whole; read or search the file for any other failure whole:\n{report}"
-done_tests_pass_before = "The host ran `{command}` on the code as it was before your change, and every test passed there too: those tests do not check what you changed. A test is added only when the request asks for one or the project already tests this code. Run the code your change is about now, then reply with what it printed."
-done_no_change = "You changed no file, so the task's check shows nothing: it passed on the code as it was before you started. When the task truly needs no change, reply with what you found that shows it is already true. Otherwise make the change \"{title}\" asks for now, with edit."
-done_after_edit = "You changed the code after your last passing test run, so nothing shows the change works. Run the tests, then finish."
+done_no_change = "You changed no file. When the task truly needs no change, reply with what you found that shows it is already true. Otherwise make the change \"{title}\" asks for now, with edit."
 done_security = "The host's security check of your change found this:\n{found}"
-done_without_tests = "Your last check ran no tests, so it shows nothing about the change. A test is added only when the request asks for one or the project already tests this code. Run the code the change is about now, then reply with what it printed."
 attachment_test_notes = "  What the test output above means:\n{notes}"
 attachment_pasted = "- pasted text {name}: `{path}` ({size}, {lines} lines). Only its first and last lines are shown here; read or search the file for the rest:\n{preview}"
 attachment_preview_gap = "[lines {first}-{last} not shown: read {path}:{first}-{last}]"
@@ -246,8 +243,9 @@ reference_symbol_failed = "\n  {asked}: not located ({error})"
 reference_unknown = "- {project}: no such project"
 reference_failed = "- {project}: not opened ({error})"
 
-verifiers_candidates = "This project's own check commands (`checks` picks among them; none when none covers the work):\n{list}"
-verifier_line = "- {kind}: `{command}`"
+# The commands the project's own rules write, after a language guide in the work (`verifiers::commands_text`).
+project_commands = "When the request asks you to build, check or test, use the commands this project's own rules ({file}) write, in place of the plain ones above:\n{list}"
+project_command_line = "- `{command}`"
 
 # ---- plans ---------------------------------------------------------------------------------------
 plan_heading = "Plan {plan_id}, version {version} ({status}):"
@@ -271,7 +269,7 @@ plan_task_skills = "\n   skills: {items}"
 plan_superseded = "(Plan {plan_id}, version {version}: replaced by a later version below.)"
 plan_live_edit = "The open plan is {plan_id}, version {version}."
 plan_parallel = "Agents can each run one task at the same time, each seeing only its task's brief. Cut the tasks along files, so they can run at the same time:\n1. Two tasks that would change the same file depend on each other.\n2. When the parts add new files, a first task, \"Lay out …\", adds each new file with nothing in it yet and registers it (a `mod` line, an export, an import, a route entry); the part tasks depend on it and change only their own files.\n3. A task that needs another's result names it in depends_on; a task that gathers the others' results comes last and depends on them all.\nExample: \"add an input parser and a result cache, and make the report command use them\" is four tasks: 1 \"Lay out parser and cache\" adds both files, empty, and registers them; 2 \"Parse the input\" and 3 \"Cache parsed results\", both after 1, at the same time; 4 \"Report uses parser and cache\" (after 2 and 3)."
-plan_auto_parallel_live = "This plan is carried out right after you write it: every task whose depends_on are done runs at once, each by its own agent, on this computer or another, that sees only its task's brief. Write each brief with everything its agent needs. Give a task only the checks that can pass once it is done. Cut the tasks along files, so they can run at the same time:\n1. Two tasks that would change the same file depend on each other.\n2. When the parts add new files, a first task, \"Lay out …\", adds each new file with nothing in it yet and registers it (a `mod` line, an export, an import, a route entry); the part tasks depend on it and change only their own files.\n3. A task that needs another's result names it in depends_on; a task that gathers the others' results comes last and depends on them all.\nExample: \"add an input parser and a result cache, and make the report command use them\" is four tasks: 1 \"Lay out parser and cache\" adds both files, empty, and registers them; 2 \"Parse the input\" and 3 \"Cache parsed results\", both after 1, at the same time; 4 \"Report uses parser and cache\" (after 2 and 3)."
+plan_auto_parallel_live = "This plan is carried out right after you write it: every task whose depends_on are done runs at once, each by its own agent, on this computer or another, that sees only its task's brief. Write each brief with everything its agent needs. Cut the tasks along files, so they can run at the same time:\n1. Two tasks that would change the same file depend on each other.\n2. When the parts add new files, a first task, \"Lay out …\", adds each new file with nothing in it yet and registers it (a `mod` line, an export, an import, a route entry); the part tasks depend on it and change only their own files.\n3. A task that needs another's result names it in depends_on; a task that gathers the others' results comes last and depends on them all.\nExample: \"add an input parser and a result cache, and make the report command use them\" is four tasks: 1 \"Lay out parser and cache\" adds both files, empty, and registers them; 2 \"Parse the input\" and 3 \"Cache parsed results\", both after 1, at the same time; 4 \"Report uses parser and cache\" (after 2 and 3)."
 units_task_brief = "One unit of the work of {skill}: {unit}, {title}. Read the skill first; do this unit only, with the skill's commands given `--unit {unit}` (other agents do the other units at the same time, in this same project folder). The unit is done when the skill's command says it is settled: reply with the one line it prints then."
 # A lead session's plan: its tasks go to frontier agents (docs/FRONTIER-AGENTS.md).
 plan_lead = "Each task goes to a frontier agent that plans and carries out its own steps, in this same project folder, at the same time as the other tasks whose depends_on are done. Cut the work into whole pieces:\n1. One task per piece of the software a person would name (a command, a screen, a module with its tests); a small change is one task.\n2. Never a task that only adds empty files, lays out names or registers modules: the task that writes the code does that.\n3. A task depends on another only when it needs that task's result for its own work, or both change the same file; a task that builds on, runs or takes further what others make depends on all of them; never for build order, so every task that can start now starts now.\nExample: \"add an input parser and a result cache, and make the report command use them\" is two tasks: 1 \"Parse and cache the input\", 2 \"Report uses the parsed input\" (after 1)."
@@ -279,10 +277,10 @@ units_summary_title = "Finish the whole: the report"
 units_summary_brief = "Every unit of the work of {skill} is done by the other tasks. Read the skill, then finish the whole as it says (its command writes the report over all units and prints it); reply with what the skill says the final reply holds: the summary, every finding, what was not covered, and the report's path."
 plan_task_context = "\n\nPart of plan {plan_id}: {goal}\nThe plan's tasks (this one is {n}; agents work on the others at the same time or after it):{tasks}\nThe other tasks use the names this one keeps and adds: keep every existing name as it is, so their code still fits."
 plan_task_known = "\nAlready known from the conversation (no need to read it again):\n{items}"
-plan_task_write = "\n\nNext: make the change with your edit tool, then run this task's check."
-plan_task_write_files = "\n\nNext: make the change in {files} with your edit tool, then run this task's check."
+plan_task_write = "\n\nNext: make the change with your edit tool."
+plan_task_write_files = "\n\nNext: make the change in {files} with your edit tool."
 plan_task_missing = "\n\nNot in the project yet, and no task of this plan adds them: {names}. When this task needs one, add it here; when it is too big for this task, tell the session at once what is missing."
-plan_task_rules = "\nThe rules this task makes true. Say in your reply how each was shown, by a test of the project or by a run's output:\n{items}"
+plan_task_rules = "\nThe rules this task makes true; say in your reply where the code makes each one true:\n{items}"
 implement_request = "Implement the approved plan."
 # Plan comments (`chatflow.plan.revise`): the change request is the comments, each under the part
 # of the plan it is about, so the planner reads them next to the names it changes.
@@ -306,15 +304,15 @@ plan_first_live = "This project was just made from a starter. Its first plan sta
 # Why a task of the manager's plan is left out after the review before task 1, when the review wrote the plan again without naming it.
 plan_reviewed_why = "replaced by the plan written at the review before task 1"
 plan_redone_why = "done earlier in this conversation, with the same files"
-plan_auto_live = "This plan is carried out right after you write it, here, one task at a time in order. Give a task only the checks that can pass once it is done."
-do_step = "{asks}{goal}Your task now, {n} of {of}: {text}\n{later}{done}\n1. Make this task's change with edit; its files are shown above as they are now.\n2. Run this task's check.\n3. When it fails, fix the code it points at and run it again.\n4. When it passes, reply with what changed and what the check showed."
+plan_auto_live = "This plan is carried out right after you write it, here, one task at a time in order. No task only tests or checks: each changes code."
+do_step = "{asks}{goal}Your task now, {n} of {of}: {text}\n{later}{done}\n1. Make this task's change with edit; its files are shown above as they are now.\n2. Reply with what changed."
 do_step_goal = "The plan's goal: {goal}\n"
 # The user's own words open the step (the work's asks, [`flow::work_asks`]): the plan's goal and the
 # task's brief are the planner's restatements, and a restatement next to the work beat the words it
 # summarised (seen: a task built what its brief said while the request, far above, said otherwise).
 do_step_asks = "The user asked, in their words:\n{asks}\n"
 do_step_later = "Later tasks, not now: {titles}.\n"
-do_step_last = " This is the last task; after your reply the host runs its checks."
+do_step_last = " This is the last task: once its change is written, check once that the whole change compiles (the language's type check, e.g. `cargo check`) and fix what it names, unless the project's contract says builds run only when asked."
 do_task_text = "{title}. {brief}"
 task_start = "Task {n} of {of}: {title}"
 error_types = "The project's types this error goes through, as declared:\n\n{items}"

@@ -90,21 +90,12 @@ fn describe(data: &Dataset, contract: &Contract) -> String {
     text
 }
 
-/// The CHECKS decision over `current`: a pick among the current checks and the project's other
-/// check commands (keep = pick again, replace = pick another, drop = leave out); never free text.
+/// The CHECKS decision over `current`: a pick among the current checks (keep = pick again, drop =
+/// leave out); never free text. No other command is offered: the host runs no build or test of
+/// its own (owner, 2026-12-01), only the checks a task was given.
 async fn decide(env: &RunEnv, journal: &mut Journal, live: &str, current: &Contract) -> Result<Contract, RpcError> {
     env.set_stage("checks");
-    let entries = journal.entries_vec();
-    let candidates = crate::verifiers::candidates(env, &crate::flow::run_files(&entries, &env.run_id)).await;
-    let mut offered = contract::commands(current);
-    for command in crate::verifiers::commands(&candidates) {
-        if !offered.contains(&command) {
-            offered.push(command);
-        }
-    }
-    let candidates = crate::verifiers::candidates_text(&env.data, &candidates);
-    let live = [live.to_owned(), candidates].into_iter().filter(|part| !part.trim().is_empty()).collect::<Vec<_>>().join("\n");
-    let live = live.as_str();
+    let offered = contract::commands(current);
     let shape = env.data.shape("CHECKS").cloned().ok_or_else(|| RpcError::internal("the data set has no CHECKS schema"))?;
     let shape = shape.filled(crate::schemas::VERIFIERS_PLACEHOLDER, &offered, None);
     let (decided, _) = decide_json::<Checks>(env, journal, "CHECKS", &shape, live).await?;

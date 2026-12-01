@@ -378,7 +378,7 @@ pub async fn build(host: &Host, project_id: &str, data: &Dataset, role: &str, le
 /// The project's own contract file: the name it is read by and its text (`AGENTS.md`, else
 /// `CLAUDE.md`; a file that is only `@OTHER.md` lines is followed to those files). None when the
 /// project has none.
-fn contract_file(root: &Path) -> Option<(String, String)> {
+pub(crate) fn contract_file(root: &Path) -> Option<(String, String)> {
     for name in ["AGENTS.md", "CLAUDE.md"] {
         let Ok(mut text) = std::fs::read_to_string(root.join(name)) else { continue };
         let mut file = name.to_owned();

@@ -15,9 +15,8 @@ HTML and CSS here: get it right, serve and check the page, code that runs, error
    - A new page or stylesheet is written whole with `edit` `content`; an existing file is changed with anchored `edits` only, one or two top-level definitions per call.
    - Markup: replace the element from opening to closing tag. CSS: the whole rule.
    - Never leave a half tag, an unclosed `<div>` or a lost `}`. One missing `}` breaks every rule after it.
-3. **Check it in the browser after every change** (section 2): what is shown, what a click or input changes.
-4. Run the project's tests and validators (section 2); fix the first error first.
-5. **Before you finish**, check each requirement again against the served page.
+3. Check the page in the browser, or run the project's tests and validators, only when the request asks (section 2).
+4. **Before you finish**, check each requirement again against the served page.
 
 ## 2. Run, test, check
 
@@ -38,10 +37,10 @@ npx --no -- stylelint "css/**/*.css"                            # when it has a 
 - The HTML server never reports nesting or duplicate ids; html-validate does.
 - Stop servers when done: `cx job list`, `cx job kill <id>`.
 
-**Checking your work.** Check the change on the served page: open every page or control you changed at least once, and check what the request says must show and happen (an example it gives with its input and expected values copied, never changed). Run the project's tests that cover the change (`npm test`, its end-to-end tests) before and after it. Add a test when the request asks for one, or when the project already tests the page you changed: the case goes with those tests, and in a project that has none a requested test goes in `tests/`. Never add a test only to have a check. Then ask the browser for actual values.
+**Checking your work.** Open the served page, or run the project's tests (`npm test`, its end-to-end tests), only when the request asks, and then check what it says must show and happen (an example it gives with its input and expected values copied, never changed). Add a test only when the request asks for one; it goes with the project's tests of that page, else in `tests/`. Then ask the browser for actual values.
 - One line per example, never one assertion that hides the rest.
 - A check fails: find out whether the page or the expected value is wrong; when you cannot tell, say so. When a failure shows how the tests use the page (a selector, a text, a value), apply that everywhere it fits.
-- Run the tests whole, without `| tail` or `| grep`: the result shows each failure.
+- A test run the request asks for runs whole, without `| tail` or `| grep`: the result shows each failure.
 
 ```bash
 cx browser open http://127.0.0.1:8000/

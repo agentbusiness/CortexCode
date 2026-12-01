@@ -20,7 +20,7 @@ use cc_protocol::contracts::agents::{
 };
 use cc_protocol::contracts::chatflow::{AgentRunResult, verbs as chatflow_verbs};
 use cc_protocol::contracts::frame::{JournalEntry, Project, ProjectListResult, SessionCreateParams, SessionKind, flows, kinds, methods as frame_methods};
-use cc_protocol::contracts::lang::{self, Description, verifiers::{self, Candidate}};
+use cc_protocol::contracts::lang::{self, Description};
 use cc_protocol::contracts::lifecycle::{Hello, ProbeCheck, ProbeReport};
 use cc_protocol::contracts::memory::{
     AgentListResult, AgentRecord, BoardMessage, Contract, ContractCheck, ImpactResult, SearchResult, SymbolMatches, Task, TaskListResult,
@@ -532,17 +532,18 @@ impl Agents {
                 ("graph", &graph),
             ],
         );
-        // `checks` is a pick of the project's own check commands (none: no checks, no contract).
-        let candidates = verifier_candidates(&host, &project.root).await;
-        let shape = data.plan_shape().filled(schemas::VERIFIERS_PLACEHOLDER, &verifiers::commands(&candidates));
-        let offered = candidates_text(&data, &candidates);
+        // No check command is offered: the host runs no build or test (owner, 2026-12-01: the
+        // harness tests nothing unless the request asks), so a task carries no checks.
+        let shape = data.plan_shape().filled(schemas::VERIFIERS_PLACEHOLDER, &[]);
+        // The project's own rules (its AGENTS.md) come with the request: the plan follows them.
+        let rules = project_rules_message(&data, &project.root);
         let mut live = String::new();
         let mut planned: Option<Vec<PlannedTask>> = None;
         let mut overlap_retry_done = false;
         let mut impact: Vec<BTreeSet<String>> = Vec::new();
         for _attempt in 0..data.plan_attempts {
-            // The check commands sit right before the plan, after any note on the previous attempt.
-            let note = [live.trim(), offered.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
+            // Any note on the previous attempt sits right before the plan.
+            let note = live.trim().to_owned();
             let stage = if note.is_empty() {
                 data.text("stage", &[("stage", "PLAN")])
             } else {
@@ -550,7 +551,7 @@ impl Agents {
             };
             let messages = vec![
                 ChatMessage::new("system", data.planner_system()),
-                ChatMessage::new("user", request.clone()),
+                ChatMessage::new("user", format!("{rules}{request}")),
                 ChatMessage::new("user", format!("{} {stage}", data.text("host_prefix", &[]))),
             ];
             let call = CallSpec {
@@ -2284,7 +2285,7 @@ impl Agents {
                 stage: "REVIEW".into(),
                 messages: vec![
                     ChatMessage::new("system", data.review_system()),
-                    ChatMessage::new("user", request.clone()),
+                    ChatMessage::new("user", format!("{}{request}", project_rules_message(&data, &project.root))),
                     ChatMessage::new("user", format!("{} {stage}", data.text("host_prefix", &[]))),
                 ],
                 tools: Vec::new(),
@@ -2599,12 +2600,13 @@ async fn graph_context(host: &Host, project: &Project, goal: &str, data: &Datase
     if parts.is_empty() { data.text("graph_unavailable", &[]) } else { parts.join("\n\n") }
 }
 
-/// The project's candidate checks: the applicable verifiers of the active language plugins
-/// (`lang@1` describe), as the chat flow offers them. No files are named before the plan, so a
-/// verifier that checks named files is not offered; empty when nothing applies.
-async fn verifier_candidates(host: &Host, root: &str) -> Vec<Candidate> {
-    let descriptions = lang_descriptions(host).await;
-    verifiers::candidates(std::path::Path::new(root), &descriptions, std::env::var_os("PATH").as_deref(), &[])
+/// The project's own rules (`AGENTS.md`, else `CLAUDE.md`) as the start of a planner's or
+/// reviewer's request, followed by a blank line; empty when the project has none.
+fn project_rules_message(data: &Dataset, root: &str) -> String {
+    match crate::frontier::project_contract(root) {
+        Some(contract) => format!("{}\n\n", data.text("frontier_contract", &[("contract", contract.trim())])),
+        None => String::new(),
+    }
 }
 
 /// What the active language plugins say about themselves (`lang@1` describe).
@@ -2836,14 +2838,6 @@ async fn task_facts(host: &Host, task: &Task, root: &str, known: &[Vec<String>])
     })
 }
 
-/// The candidates as the stage message's text; empty when nothing applies.
-fn candidates_text(data: &Dataset, candidates: &[Candidate]) -> String {
-    if candidates.is_empty() {
-        return String::new();
-    }
-    let list = candidates.iter().map(|candidate| data.text("verifier_line", &[("kind", &candidate.kind), ("command", &candidate.command)])).collect::<Vec<_>>().join("\n");
-    data.text("verifiers_candidates", &[("list", &list)])
-}
 
 /// The files a task affects: what it touches plus their callers and tests (from the graph).
 async fn impact_set(host: &Host, project: &Project, touches: &[String]) -> BTreeSet<String> {

@@ -14,12 +14,12 @@ Rust here: get it right, build and test it, code that runs, common errors and th
      `read research://search/<topic>?sources=web,github&limit=5`, then `read research://fetch/<url>` for the page that explains it.
    - A dependency's method or type you are unsure of: write the call you expect, then run `cargo check`. rustc names the right method, its signature and the trait to import. Then one read of its source (`~/.cargo/registry/src/*/<crate>-<version>/src`, the version from `Cargo.lock`) if the error leaves a question.
 3. **Write whole functions, in slices.**
-   - First the simplest complete path (one case, input to result). Run the tests.
-   - Add the next behaviour. Run again after every change.
+   - First the simplest complete path (one case, input to result).
+   - Add the next behaviour.
    - A new file is written whole with `edit` `content`; an existing file is changed with anchored `edits` only, one or two top-level definitions per call.
    - Change a function: replace it from its attributes and `fn` line to its closing `}`. Never leave part of the old body or a `todo!()` of yours.
    - `unclosed delimiter` after an edit: a block was cut. Fix that first.
-4. Run the project's tests (section 2); fix the first failure's cause, run again.
+4. Check once that it builds (section 2); fix the first error's cause.
 5. **Before you finish**, check each requirement against the code, including named errors (variant and message). Your own diff holds no `todo!()` or `dbg!`.
 
 **How the data is held.** Decide it before writing functions, from what each operation returns and changes (`skill://skills-engineering/designing-the-code`):
@@ -48,13 +48,13 @@ cargo clippy --all-targets -- -D warnings        # lint
 - A new file compiles only after `mod name;` in its parent.
 
 **Checking your work.**
-1. Run the project's tests that cover the change (section 2) before and after it, and run what the request asks to run. Tests behind a feature run with `cargo test --all-features`; never change `Cargo.toml` (features, dependencies, settings) unless the request asks.
-2. Add a test when the request asks for one, or when the project already tests the code you changed: the case goes with those tests. Never add a test only to have a check. A test the request asks for, in a project that has none: `tests/<name>.rs` that uses the crate, run with `cargo test`.
+1. Run tests or the software only when the request asks, and then only what it asks, with the project's own commands (section 2). Otherwise, once the change is written, check once that it builds (section 2's build or type check) and fix what that names; skip even that when the project's own rules say builds run only when asked. Tests behind a feature run with the features the project's own rules name, else `cargo test --all-features`; never change `Cargo.toml` (features, dependencies, settings) unless the request asks.
+2. Add a test only when the request asks for one; it goes with the project's tests of that code. A test the request asks for, in a project that has none: `tests/<name>.rs` that uses the crate, run with `cargo test`.
 3. An example the request gives is checked with its input and expected value copied, never computed or changed.
 4. Each check shows what the code returned when it fails: `assert_eq!(got, want)`.
-5. Run the tests whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
+5. A test run the request asks for runs whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
 6. A check fails: find out whether the code, the input you built or the expected value is wrong. When a failure shows how the tests use your code (a type, an exception, a name), apply that everywhere it fits, not only on the failing line.
-7. After any fix, run all the tests again, the ones that passed too: a fix can break what worked.
+7. After a fix for a failure of a run the request asked for, run that run once more.
 8. A one-off try (call a function, print a value) goes in `tmp/`; git ignores `tmp/`.
 
 ## 3. Code that runs

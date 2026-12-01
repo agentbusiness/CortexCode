@@ -1,26 +1,36 @@
-//! The project's own check commands, as the language plugins declare them (`lang@1` describe's
-//! `verifiers`): what DECIDE and CHECKS see as candidates for `checks`, so a decision picks a real
-//! build or test command of this project instead of inventing one. A verifier applies when one of
-//! its marker files (`when`) exists at the project root (no markers: it always applies) and every
-//! program it `requires` is found on the PATH its command runs with: the process PATH with the
-//! language plugins' toolchain directories (`Description.path`) in front. A lookup only, no process
-//! is started. The candidates are what a decision's `checks` can be (a pick, never free text): the
-//! host fills `{file}` / `{files}` with the files the turn's decisions named and leaves a verifier
-//! out when it needs files and none were named. A project with no applicable verifier gets no
-//! checks: the host then runs nothing and the work is verified by the model's own runs (owner,
-//! 2026-10-16: no check may carry an expected value the model worked out).
+//! The build, check and test commands a project's own contract (its `AGENTS.md`, else `CLAUDE.md`)
+//! writes, shown with the work's language guide: the host runs no build or test of its own (owner,
+//! 2026-12-01: the harness tests nothing unless the request asks), so when a request asks for one,
+//! the model runs it the project's way (seen: a plain `cargo test` of a whole workspace, killed for
+//! memory, in a project whose contract named `cargo test -p <crate> --no-default-features
+//! --features ...`). A lookup in the file, no model call: a command is a piece of code the contract
+//! writes (an inline span or a line of a fenced block) that starts with a program one of the active
+//! language plugins' verifiers runs (`cargo`, `go`, `npm`, ...).
 
 use crate::agent_loop::RunEnv;
 use cc_protocol::contracts::lang::{CONTRACT, Description};
 use serde_json::{Value, json};
 use std::path::Path;
 
-// The applicability and filling rules are shared with the agents planner (`lang::verifiers`).
-pub use cc_protocol::contracts::lang::verifiers::{Candidate, commands};
+/// The contract's file name and the commands it writes, in the order written, each once; none when
+/// the project has no contract or it writes none.
+pub async fn project_commands(env: &RunEnv) -> (String, Vec<String>) {
+    let Some((file, text)) = crate::context::contract_file(Path::new(&env.scope.root)) else { return (String::new(), Vec::new()) };
+    let programs: Vec<String> = descriptions(env).await.iter().flat_map(|description| &description.verifiers).filter_map(|verifier| verifier.command.first().cloned()).collect();
+    (file, written_commands(&text, &programs))
+}
 
-/// The project's candidate checks: the applicable verifiers of the active language plugins, filled
-/// with `files` (the files the turn's decisions named); empty when nothing applies.
-pub async fn candidates(env: &RunEnv, files: &[String]) -> Vec<Candidate> {
+/// The commands as the guide note's closing lines; empty when there are none.
+pub fn commands_text(data: &crate::data::Dataset, file: &str, commands: &[String]) -> String {
+    if commands.is_empty() {
+        return String::new();
+    }
+    let list = commands.iter().map(|command| data.text("project_command_line", &[("command", command)])).collect::<Vec<_>>().join("\n");
+    data.text("project_commands", &[("file", file), ("list", &list)])
+}
+
+/// What the active language plugins say about themselves (`lang@1` describe).
+async fn descriptions(env: &RunEnv) -> Vec<Description> {
     let Ok(listed) = env.host.get::<Value>("frame.plugins.list", json!({})).await else { return Vec::new() };
     let mut descriptions: Vec<Description> = Vec::new();
     for entry in listed.get("plugins").and_then(Value::as_array).cloned().unwrap_or_default() {
@@ -32,14 +42,38 @@ pub async fn candidates(env: &RunEnv, files: &[String]) -> Vec<Candidate> {
             descriptions.push(description);
         }
     }
-    cc_protocol::contracts::lang::verifiers::candidates(Path::new(&env.scope.root), &descriptions, std::env::var_os("PATH").as_deref(), files)
+    descriptions
 }
 
-/// The candidates as the stage message's text; empty when nothing applies.
-pub fn candidates_text(data: &crate::data::Dataset, candidates: &[Candidate]) -> String {
-    if candidates.is_empty() {
-        return String::new();
+/// The pieces of code `text` writes that start with one of `programs`. A piece with a placeholder
+/// (`<name>`) is a pattern, not a command.
+fn written_commands(text: &str, programs: &[String]) -> Vec<String> {
+    let mut written: Vec<String> = Vec::new();
+    let mut fenced = false;
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fenced = !fenced;
+            continue;
+        }
+        if fenced {
+            let command = trimmed.strip_prefix("$ ").unwrap_or(trimmed);
+            written.push(command.split(" #").next().unwrap_or(command).trim().to_owned());
+            continue;
+        }
+        let mut spans = line.split('`');
+        spans.next();
+        while let Some(span) = spans.next() {
+            written.push(span.trim().to_owned());
+            spans.next();
+        }
     }
-    let list = candidates.iter().map(|candidate| data.text("verifier_line", &[("kind", &candidate.kind), ("command", &candidate.command)])).collect::<Vec<_>>().join("\n");
-    data.text("verifiers_candidates", &[("list", &list)])
+    let mut out: Vec<String> = Vec::new();
+    for command in written {
+        let program = command.split_whitespace().next().unwrap_or("");
+        if programs.iter().any(|known| known == program) && !command.contains('<') && !out.contains(&command) {
+            out.push(command);
+        }
+    }
+    out
 }

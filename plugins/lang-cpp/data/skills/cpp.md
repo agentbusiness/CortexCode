@@ -12,14 +12,13 @@ C and C++ here: get it right, build and test it, code that runs, common errors a
    - Unfamiliar domain, format, protocol or library: look it up (the research plugin, the docs, how others solved it):
      `read research://search/<topic>?sources=web,github&limit=5`, then `read research://fetch/<url>` for the page that explains it.
 2. **Write whole functions, in slices.**
-   - Simplest complete path first (one case, input to result). Run it.
-   - Then each next behaviour, running after each.
+   - Simplest complete path first (one case, input to result).
+   - Then each next behaviour.
    - A new file is written whole, with its `#include`s, via `edit` `content`; an existing file is changed with anchored `edits` only, one or two top-level definitions per call.
    - Change a function from its signature line to its closing `}`. Never leave part of the old body.
    - A signature change: edit header and source in the same step.
-3. **Run the tests after every change** (section 2).
-4. Build and run the project's tests (section 2); fix the first error, run again.
-5. **Before you finish**, check each requirement against the code, named errors included (exception type, message, return code).
+3. Build it once (section 2); fix the first error.
+4. **Before you finish**, check each requirement against the code, named errors included (exception type, message, return code).
 
 **How the data is held.** Decide it before writing functions, from what each operation returns and changes (`skill://skills-engineering/designing-the-code`):
 - One owner: a member value or `std::unique_ptr<T>`. Shared ownership only when the lifetime truly is shared: `std::shared_ptr<T>`. Observers: a reference or raw pointer that never owns.
@@ -51,13 +50,13 @@ cc -std=c11 -Wall -Wextra -g a.c -o /tmp/t && /tmp/t           # C, no build sys
 - `FetchContent` downloads at configure time. A new dependency is a change to the user's project: ask before adding one.
 
 **Checking your work.**
-1. Run the project's tests that cover the change (section 2) before and after it, and run what the request asks to run.
-2. Add a test when the request asks for one, or when the project already tests the code you changed: the case goes with those tests. Never add a test only to have a check. A test the request asks for, in a project that has none: `tests/test_<name>.cpp` with a `main` that includes the project's header and checks each example, built and run from the project.
+1. Run tests or the software only when the request asks, and then only what it asks, with the project's own commands (section 2). Otherwise, once the change is written, check once that it builds (section 2's build or type check) and fix what that names; skip even that when the project's own rules say builds run only when asked.
+2. Add a test only when the request asks for one; it goes with the project's tests of that code. A test the request asks for, in a project that has none: `tests/test_<name>.cpp` with a `main` that includes the project's header and checks each example, built and run from the project.
 3. An example the request gives is checked with its input and expected value copied, never computed or changed.
 4. Each check shows what the code returned when it fails: `if (got != want) std::cout << got << "\n";`.
-5. Run the tests whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
+5. A test run the request asks for runs whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
 6. A check fails: find out whether the code, the input you built or the expected value is wrong. When a failure shows how the tests use your code (a type, an exception, a name), apply that everywhere it fits, not only on the failing line.
-7. After any fix, run all the tests again, the ones that passed too: a fix can break what worked.
+7. After a fix for a failure of a run the request asked for, run that run once more.
 8. A one-off try (call a function, print a value) goes in `tmp/`; git ignores `tmp/`.
 
 ## 3. Code that runs

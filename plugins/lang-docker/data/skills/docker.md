@@ -11,10 +11,10 @@ Docker here: get it right, build and lint it, Dockerfiles that run, common error
      `read research://search/<topic>?sources=web,github&limit=5`, then `read research://fetch/<url>` for the page that explains it.
 2. **Write whole stages, in slices.**
    - First the image builds and the app starts.
-   - Then each requirement (user, port, files, environment), build and run after each.
+   - Then each requirement (user, port, files, environment).
    - Change only the lines the task needs; a stage that builds and runs stays exactly as it is, unless the user asks to change it. Never leave an old `RUN`, `COPY` or `CMD` behind when you replace one (a second `CMD` silently wins).
-3. **Build after every change.** Read the failing step (section 4).
-4. **Run what you built.** Compare output, user, files and port with the request.
+3. **Build once when the change is written**, unless the project's own rules say builds run only when asked. Read the failing step (section 4).
+4. **Run what you built only when the request asks.** Compare output, user, files and port with the request.
 
 ```bash
 docker build -t app:dev .
@@ -46,7 +46,7 @@ docker compose run --rm -T web pytest -q    # a one-off command in a service
 - This Mac is arm64. `no matching manifest for linux/arm64/v8`: multi-arch tag or `--platform linux/amd64`.
 - `docker compose down -v` deletes volumes (databases). Never `docker system prune`.
 
-**Checking your work.** Run the project's own tests inside the image (`docker compose run --rm -T web pytest -q`, or the project's test command), then check what the change is about: the app starts, answers on its port, runs as its user, has its files.
+**Checking your work.** Only when the request asks: run the project's own tests inside the image (`docker compose run --rm -T web pytest -q`, or the project's test command), or check what the change is about: the app starts, answers on its port, runs as its user, has its files. Otherwise `docker compose config --quiet` or `docker build --check .` once.
 
 ```bash
 docker build -q -t app:check . && docker run --rm app:check sh -c 'id; ls -la /app'

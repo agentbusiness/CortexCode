@@ -11,17 +11,17 @@ Shell scripts here: get it right, run and check them, code that runs, common err
    - Unfamiliar tool, format or protocol: look it up (the research plugin, the man page, how others solved it):
      `read research://search/<topic>?sources=web,github&limit=5`, then `read research://fetch/<url>` for the page that explains it.
 2. **Write whole units, in slices.**
-   - Simplest complete path first (one case, input to result). Run it.
-   - Then each next behaviour, running after each.
+   - Simplest complete path first (one case, input to result).
+   - Then each next behaviour.
    - A new script is written whole with `edit` `content`; an existing script is changed with anchored `edits` only, one or two top-level definitions per call.
    - Replace a function from `name() {` to its closing `}`. Never leave part of the old body, or a second definition (the last wins silently).
-3. **Run it after every change** on a sample input; compare output and exit status:
+3. **Run it on a sample input only when the request asks**; compare output and exit status:
 
 ```bash
 bash -n x.sh && printf 'a b\nc\n' | bash x.sh arg1; echo "exit=$?"
 ```
 
-4. Run the project's tests if any (bats, a test script, `make test`); fix the first failure, run again.
+4. Check the script once with `bash -n` and ShellCheck; fix the first finding.
 5. **Before you finish**, check each requirement again, error messages and exit codes included.
 
 ## 2. Run, test, check
@@ -43,13 +43,13 @@ bash x.sh args; echo "exit=$?"  # its set -e, cd and exit stay inside the script
 - `./x.sh` needs `chmod +x`; `sh x.sh` runs it as POSIX sh.
 
 **Checking your work.**
-1. Run the project's tests that cover the change (section 2) before and after it, and run what the request asks to run.
-2. Add a test when the request asks for one, or when the project already tests the code you changed: the case goes with those tests. Never add a test only to have a check. A test the request asks for, in a project that has none: `tests/test_<name>.sh` that runs the script with inputs and compares its output, run with `bash tests/test_<name>.sh`.
+1. Run tests or the software only when the request asks, and then only what it asks, with the project's own commands (section 2). Otherwise, once the change is written, check once that it builds (section 2's build or type check) and fix what that names; skip even that when the project's own rules say builds run only when asked.
+2. Add a test only when the request asks for one; it goes with the project's tests of that code. A test the request asks for, in a project that has none: `tests/test_<name>.sh` that runs the script with inputs and compares its output, run with `bash tests/test_<name>.sh`.
 3. An example the request gives is checked with its input and expected value copied, never computed or changed.
 4. Each check shows what the code returned when it fails: `[ "$got" = "$want" ] || echo "got: $got"`.
-5. Run the tests whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
+5. A test run the request asks for runs whole, without `| tail`, `| head` or `| grep`: the result shows each failure and the exit status.
 6. A check fails: find out whether the code, the input you built or the expected value is wrong. When a failure shows how the tests use your code (a type, an exception, a name), apply that everywhere it fits, not only on the failing line.
-7. After any fix, run all the tests again, the ones that passed too: a fix can break what worked.
+7. After a fix for a failure of a run the request asked for, run that run once more.
 8. A one-off try (call a function, print a value) goes in `tmp/`; git ignores `tmp/`.
 
 ## 3. Code that runs

@@ -15,8 +15,6 @@ overlap = "\n- \"{a}\" and \"{b}\": {shared}"
 graph_related = "Code related to the goal:\n{text}"
 graph_impact = "What depends on that code:\n{text}"
 graph_unavailable = "(the code graph is unavailable)"
-verifiers_candidates = "This project's own check commands (`checks` picks among them; none when none tests the task):\n{list}"
-verifier_line = "- {kind}: `{command}`"
 
 # ---- contract review (the planner judging a worker's proposed revision) ------------------------
 review_request = "Task: {title}\n\n{brief}\n\nThe checks in force (frozen when the task was claimed):\n{old}\n\nThe checks {worker} proposes instead:\n{new}\n\nWhat the proposal rests on:\n{evidence}"
