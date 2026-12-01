@@ -8,6 +8,11 @@
 //! 3. What the person said once (`PreviewCommand` records): a command of the same name as one
 //!    above replaces its command; a new name is one more service, after the others.
 //!
+//! 4. A folder of the project that serves itself and that nothing above runs: a folder directly
+//!    under the root for which a language plugin's server runs the folder's own package script
+//!    (a project with several interfaces whose launch configuration names only some of them).
+//!    One more service each, named after the folder, after the others.
+//!
 //! `devcontainer.json`'s `forwardPorts` are only a hint: the port a service without one of its own
 //! is given first when it is free.
 
@@ -220,22 +225,67 @@ async fn descriptions(core: &Core) -> Vec<Description> {
     out
 }
 
-/// The language plugins' server for the project at `root`, when one applies.
-async fn lang_server(core: &Core, root: &Path) -> Option<Spec> {
-    let descriptions = descriptions(core).await;
-    let server = servers::first(root, &descriptions, std::env::var_os("PATH").as_deref())?;
+/// A language plugin's server as a service.
+fn lang_spec(server: servers::Resolved, name: String, cwd: Option<String>) -> Spec {
     let port = url_port(&server.url);
-    Some(Spec {
-        name: server.name,
+    Spec {
+        name,
         source: sources::LANG.to_owned(),
         program: Program::Words(server.command),
         url: Some(server.url),
         port,
         auto_port: true,
-        cwd: None,
+        cwd,
         env: Vec::new(),
         ready: server.ready,
-    })
+    }
+}
+
+/// The language plugins' server for the project at `root`, when one applies.
+fn lang_server(descriptions: &[Description], root: &Path) -> Option<Spec> {
+    let server = servers::first(root, descriptions, std::env::var_os("PATH").as_deref())?;
+    let name = server.name.clone();
+    Some(lang_spec(server, name, None))
+}
+
+/// Whether `spec` runs in `folder` (a folder directly under the root): it is its `cwd`, or a word
+/// of its command names it (`npm run dev --prefix client`, `--prefix=client`).
+fn runs_in(spec: &Spec, folder: &str) -> bool {
+    let names = |text: &str| text.trim_start_matches("./").trim_end_matches('/') == folder;
+    let words: Vec<&str> = match &spec.program {
+        Program::Words(words) => words.iter().map(String::as_str).collect(),
+        Program::Line(line) => line.split_whitespace().collect(),
+    };
+    spec.cwd.as_deref().is_some_and(names) || words.iter().any(|word| names(word) || word.rsplit('=').next().is_some_and(names))
+}
+
+/// The folders directly under `root` that serve themselves and that none of `specs` runs: a
+/// language plugin's server applies to the folder and runs the folder's own package script (a
+/// folder that only holds a page is not an app of the project). By name; hidden folders and the
+/// language plugins' build folders (`node_modules`, `target`) are not looked at.
+fn folder_servers(descriptions: &[Description], root: &Path, specs: &[Spec]) -> Vec<Spec> {
+    let mut folders: Vec<String> = std::fs::read_dir(root)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|name| !name.starts_with('.') && !descriptions.iter().any(|description| description.caches.contains(name)))
+        .collect();
+    folders.sort();
+    let path = std::env::var_os("PATH");
+    let mut found = Vec::new();
+    for folder in folders {
+        if specs.iter().any(|spec| spec.name == folder || runs_in(spec, &folder)) {
+            continue;
+        }
+        let Some(server) = servers::first(&root.join(&folder), descriptions, path.as_deref()) else { continue };
+        if servers::script_of(&server.command).is_none() {
+            continue;
+        }
+        found.push(lang_spec(server, folder.clone(), Some(folder)));
+    }
+    found
 }
 
 /// The port an address names.
@@ -283,13 +333,16 @@ pub async fn resolve(core: &Core, project_id: &str, root: &Path) -> Result<Vec<S
     {
         declared.push(web);
     }
+    let descriptions = descriptions(core).await;
     if declared.is_empty()
-        && let Some(server) = lang_server(core, root).await
+        && let Some(server) = lang_server(&descriptions, root)
     {
         declared.push(server);
     }
     let commands = core.store.commands(project_id).await?;
     let mut specs = with_commands(declared, &commands);
+    let folders = folder_servers(&descriptions, root, &specs);
+    specs.extend(folders);
     if let Some(hint) = forwarded_port(root) {
         for spec in specs.iter_mut().filter(|spec| spec.port.is_none()) {
             spec.port = Some(hint);

@@ -156,16 +156,16 @@ export function StyleStrip({ mockupId, post, dark = false, onError }: StyleStrip
                   onMouseEnter={() => void preview(entry.name)} onFocus={() => void preview(entry.name)}
                   onClick={() => void keep(axis.param, entry.name, axis.kind)}>
                   {axis.kind === 'palette' && (
-                    <span className="cx-chip" style={{ background: entry.swatch?.background, borderColor: entry.swatch?.surface }}>
-                      <span className="cx-chip-accent" style={{ background: entry.swatch?.accent }} />
-                      <span className="cx-chip-text" style={{ background: entry.swatch?.text }} />
+                    <span className="cx-swatch-chip" style={{ background: entry.swatch?.background, borderColor: entry.swatch?.surface }}>
+                      <span className="cx-swatch-accent" style={{ background: entry.swatch?.accent }} />
+                      <span className="cx-swatch-text" style={{ background: entry.swatch?.text }} />
                     </span>
                   )}
                   {axis.kind === 'type-pair' && (
-                    <span className="cx-aa" style={{ fontFamily: entry.swatch?.heading, fontWeight: Number(entry.swatch?.weight) || undefined }}>Aa</span>
+                    <span className="cx-swatch-aa" style={{ fontFamily: entry.swatch?.heading, fontWeight: Number(entry.swatch?.weight) || undefined }}>Aa</span>
                   )}
                   {axis.kind === 'scale' && (
-                    <span className="cx-box" style={{ borderRadius: entry.swatch?.['radius-md'], boxShadow: entry.swatch?.['shadow-md']?.replace(/var\(--shadow-color\)/g, 'currentColor') }} />
+                    <span className="cx-swatch-box" style={{ borderRadius: entry.swatch?.['radius-md'], boxShadow: entry.swatch?.['shadow-md']?.replace(/var\(--shadow-color\)/g, 'currentColor') }} />
                   )}
                   <span className="cx-swatch-name">{entry.title}</span>
                 </button>
