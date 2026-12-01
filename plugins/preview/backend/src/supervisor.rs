@@ -530,8 +530,15 @@ impl Supervisor {
             return Next::Again;
         }
         if ending.exit_code == Some(127) {
-            let program = self.record.preview.command.split_whitespace().find(|word| !word.contains('=')).unwrap_or("the command").to_owned();
-            let note = format!("The program `{program}` is not installed on this computer. Install it, or say once in the chat how you start the app.");
+            // The program the shell named; the command's own only when the output names none.
+            let own = self.record.preview.command.split_whitespace().find(|word| !word.contains('=')).unwrap_or("the command").to_owned();
+            let note = match self.reader.not_found().filter(|program| *program != own) {
+                Some(program) => format!(
+                    "`{}` needs the program `{program}`, which was not found. Install what the project needs (its packages), or say once in the chat how you start the app.",
+                    self.record.preview.command
+                ),
+                None => format!("The program `{own}` is not installed on this computer. Install it, or say once in the chat how you start the app."),
+            };
             self.set(status::FAILED, Some(note));
             return self.idle().await;
         }

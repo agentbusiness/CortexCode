@@ -73,6 +73,21 @@ pub fn printed_url(line: &str) -> Option<String> {
     None
 }
 
+/// The program a shell's line says it could not find: `sh: vite: command not found`,
+/// `bash: line 1: vite: command not found`, `sh: 1: vite: not found`, `zsh: command not found: vite`.
+fn missing_program(line: &str) -> Option<String> {
+    let line = line.trim();
+    let name = match line.split_once("command not found: ") {
+        Some((_, name)) => name,
+        None => {
+            let before = line.strip_suffix(": command not found").or_else(|| line.strip_suffix(": not found"))?;
+            before.rsplit(": ").next()?
+        }
+    };
+    let name = name.trim();
+    (!name.is_empty() && !name.contains(char::is_whitespace)).then(|| name.to_owned())
+}
+
 /// Whether a line starts an error the server reports while it builds or serves.
 pub fn error_start(line: &str) -> bool {
     let trimmed = line.trim_start();
@@ -157,6 +172,13 @@ impl Reader {
         }
         self.reported = Some(text.clone());
         Some(text)
+    }
+
+    /// The program a shell said it could not find, from the last lines (the newest wins): the
+    /// command's own program, or one a script of it runs (seen: `npm run dev` with the project's
+    /// packages not installed ended with 127 for `vite`, and `npm` was reported missing).
+    pub fn not_found(&self) -> Option<String> {
+        self.last.iter().rev().find_map(|line| missing_program(line))
     }
 
     /// The last lines, for a crash report.
