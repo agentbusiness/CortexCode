@@ -4,16 +4,13 @@ A CortexCode that builds for a manager (CortexManage). The manager reaches it th
 and calls `runner.*`; the model never does. Design: `docs/RUNNER.md`; the manager's side:
 CortexManage `docs/specs/01-WORK.md`.
 
-A job is one folder and one chat session that carries out a finished plan, one task after the
-other. The folder is the project CortexCode already has for the source (the one whose `origin`
-is the job's git address), on the branch it is on; the job's conversation is listed under that
-project. With no such project the source is cloned into the dev folder and opened, and it stays
-there. No branch is made and nothing is removed when the job ends. The runner commits after each
-task that ended done, counts the run's facts from the session's journal and the folder, and sends
-them as `runner.beat`. Landing pushes the folder's branch.
-
-A job waits while its folder has changes that are not committed (a task started again goes back
-to its checkpoint), and while another job works in the same folder.
+A job is one clone of the source of its own and one chat session that carries out a finished
+plan, one task after the other. The clone is made for the job under the runner's work folder and
+opened as a project; the job's conversation is listed under it. A folder of the person's is never
+used, so a job never waits for what the person has not committed, and any number of jobs run side
+by side. The runner commits after each task that ended done, counts the run's facts from the
+session's journal and the clone, and sends them as `runner.beat`. Landing rebases onto the
+source's branch when it moved and pushes it. The clone goes when the job is removed.
 
 | Path | What |
 |---|---|
@@ -31,6 +28,7 @@ to its checkpoint), and while another job works in the same folder.
 ```
 <CORTEX_HOME>/work/<repo>/
   mirror.git/     the source as the manager reads it (no job works here)
+  jobs/<job id>/  each job's own clone
   release/        the clean checkout releases run in (branch runner/release)
 ```
 

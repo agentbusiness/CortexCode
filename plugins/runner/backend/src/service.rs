@@ -18,7 +18,7 @@ use crate::data::Texts;
 use crate::store::{self, Job, Repo};
 use crate::track::{Change, Track};
 use cc_protocol::contracts::chatflow::{PlanPut, PlanPutParams, PlanPutTask, PlanRefParams, ReplanAnswerParams, RunnerSetParams, verbs};
-use cc_protocol::contracts::frame::{JournalPatch, JournalReadResult, Project, ProjectListResult, SessionCreateParams, SessionKind, flows, methods as frame_methods, topics as frame_topics};
+use cc_protocol::contracts::frame::{JournalPatch, JournalReadResult, Project, SessionCreateParams, SessionKind, flows, methods as frame_methods, topics as frame_topics};
 use cc_protocol::contracts::lifecycle::{Hello, ProbeReport};
 use cc_protocol::contracts::now_ms;
 use cc_protocol::contracts::runner::{
@@ -878,37 +878,24 @@ impl Runner {
 
     // ---- methods ---------------------------------------------------------------------------------
 
-    /// The folder a job works in, and whether this call made it: the open project whose `origin`
-    /// is the job's source; with none, the source's clone in the dev folder, which stays there.
-    async fn folder(&self, ctx: &Ctx, url: &str) -> Result<(String, bool), RpcError> {
+    /// `<CORTEX_HOME>/work/<repo>/jobs/<job id>`: the folder a job's own clone goes into.
+    fn job_parent(ctx: &Ctx, repo: &str, job_id: &str) -> PathBuf {
+        Self::work_dir(ctx).join(repo).join("jobs").join(job_id)
+    }
+
+    /// The folder a job works in, and whether this call made it: a clone of the source of its
+    /// own, never a folder of the person's. Every job has one, so jobs never wait for each other
+    /// or for what the person has not committed.
+    async fn folder(&self, ctx: &Ctx, repo: &str, job_id: &str, url: &str) -> Result<(String, bool), RpcError> {
         let host = Host::new(ctx.clone());
-        let source = source_key(url);
-        let from_source = |root: String| {
-            let (host, source) = (host.clone(), source.clone());
-            async move {
-                let remote: Option<vcs::RemoteResult> = host.get(vcs_methods::REMOTE, json!({"root": root})).await.ok();
-                remote.and_then(|remote| remote.url).is_some_and(|origin| source_key(&origin) == source)
-            }
-        };
-        // The runner's own folders (earlier jobs' worktrees) are never the person's project.
-        let own = Self::work_dir(ctx);
-        let listed: ProjectListResult = host.get(frame_methods::PROJECT_LIST, json!({})).await?;
-        for project in listed.projects {
-            let root = Path::new(&project.root);
-            if root.is_dir() && !root.starts_with(&own) && from_source(project.root.clone()).await {
-                return Ok((project.root, false));
-            }
-        }
-        // Cloned before and not open as a project now: the same folder again.
+        let parent = Self::job_parent(ctx, repo, job_id);
+        // Cloned before (a prepare cut off by a restart): the same clone again.
         let name = url.trim().trim_end_matches('/').trim_end_matches(".git").rsplit(['/', ':']).next().unwrap_or_default().to_owned();
-        let dev: Option<String> = host.get::<vcs::GithubStatus>(vcs_methods::GITHUB_STATUS, json!({})).await.ok().and_then(|status| status.dev_folder);
-        if let Some(dev) = dev.filter(|_| !name.is_empty()) {
-            let there = Path::new(&dev).join(&name);
-            if there.is_dir() && from_source(there.to_string_lossy().into_owned()).await {
-                return Ok((there.to_string_lossy().into_owned(), false));
-            }
+        let there = parent.join(&name);
+        if !name.is_empty() && there.join(".git").exists() {
+            return Ok((there.to_string_lossy().into_owned(), false));
         }
-        let made: vcs::CloneResult = host.effect(vcs_methods::CLONE, json!({"repo": url.trim()})).await.and_then(parse_params)?;
+        let made: vcs::CloneResult = host.effect(vcs_methods::CLONE, json!({"repo": url.trim(), "parent": parent.to_string_lossy()})).await.and_then(parse_params)?;
         Ok((made.path, true))
     }
 
@@ -929,17 +916,16 @@ impl Runner {
         if let Err(error) = self.mirror(ctx, &params.repo, &params.url, &params.main, &params.token).await {
             tracing::warn!(error = %error.message, repo = %params.repo, "the source's mirror could not be fetched; the job goes on in its folder");
         }
-        // Prepared before in a folder that is still there: the same folder, from the same commit.
+        // Prepared before in its own clone that is still there: the same clone, from the same
+        // commit. (A job of an earlier version that worked in a folder of the person's gets a
+        // clone of its own now.)
         let before = existing.as_ref().map(|(job, _)| job.clone());
-        let again = before.as_ref().filter(|job| job.mirror.is_empty() && !job.base.is_empty() && Path::new(&job.root).is_dir());
+        let own = Self::job_parent(ctx, &params.repo, &params.job_id);
+        let again = before.as_ref().filter(|job| job.mirror.is_empty() && !job.base.is_empty() && Path::new(&job.root).starts_with(&own) && Path::new(&job.root).is_dir());
         let (root, made) = match again {
             Some(job) => (job.root.clone(), false),
-            None => self.folder(ctx, &params.url).await?,
+            None => self.folder(ctx, &params.repo, &params.job_id, &params.url).await?,
         };
-        // One folder, one job at a time.
-        if let Some(other) = lock(&self.inner.jobs).values().find(|live| live.job.job_id != params.job_id && live.job.root == root).map(|live| live.job.job_id.clone()) {
-            return Err(RpcError::new(codes::BUSY, self.text(ctx, "folder_taken", &[("root", &root), ("job", &other)])).retryable());
-        }
         // The tools keep their scratch files in `tmp/` and list it in `.gitignore` when git does not
         // ignore it yet. In a job that line would be a change no task asked for, so the folder
         // ignores `tmp/` on its own, outside the tracked files.
@@ -948,18 +934,12 @@ impl Runner {
         if !status.is_repo || status.detached {
             return Err(RpcError::invalid_params(self.text(ctx, "no_branch", &[("root", &root)])));
         }
-        // A task that is started again goes back to its checkpoint, which discards what is not
-        // committed: the job waits for a folder with nothing uncommitted in it.
-        if again.is_none() && !status.files.is_empty() {
-            return Err(RpcError::new(codes::UNAVAILABLE, self.text(ctx, "folder_dirty", &[("root", &root), ("files", &status.files.len().to_string())])).retryable());
-        }
         let base = match again {
             Some(job) => job.base.clone(),
             None => status.head.clone().ok_or_else(|| RpcError::not_found(self.text(ctx, "no_branch", &[("root", &root)])))?,
         };
-        // A clone made for the manager commits as the manager says. A folder the person already
-        // had keeps its own identity.
-        if made && !params.commit_name.trim().is_empty() && !params.commit_email.trim().is_empty() {
+        // A clone made for the manager commits as the manager says.
+        if made &&!params.commit_name.trim().is_empty() && !params.commit_email.trim().is_empty() {
             commit_as(Path::new(&root), params.commit_name.trim(), params.commit_email.trim()).await?;
         }
         let project: Project = host.effect(frame_methods::PROJECT_OPEN, json!({"root": root})).await.and_then(parse_params)?;
@@ -974,7 +954,7 @@ impl Runner {
             live.job.branch = status.branch.clone();
             live.job.base = base.clone();
             live.job.root = root.clone();
-            // No mirror: the job works in a folder of the person's, which stays when the job ends.
+            // No mirror worktree: the job works in its own clone, which goes when the job is removed.
             live.job.mirror = String::new();
             live.job.project_id = project.id.clone();
             live.tree = Tree::default();
@@ -1193,7 +1173,13 @@ impl Runner {
         if worktree && !job.root.is_empty() && Path::new(&job.mirror).is_dir() {
             host.effect(vcs_methods::WORKTREE_REMOVE, json!({"repo": job.mirror, "path": job.root, "force": true})).await?;
         }
-        if worktree
+        // The job's own clone goes with it; a folder of the person's (an earlier version's job) stays.
+        let own = Self::job_parent(ctx, &job.repo, job_id);
+        let clone = job.mirror.is_empty() && !job.root.is_empty() && Path::new(&job.root).starts_with(&own);
+        if clone && let Err(error) = tokio::fs::remove_dir_all(&own).await {
+            tracing::warn!(%error, job = %job_id, "the job's clone could not be removed");
+        }
+        if (worktree || clone)
             && !job.project_id.is_empty()
             && let Err(error) = host.effect(frame_methods::PROJECT_DELETE, json!({"id": job.project_id})).await
             && error.code != codes::NOT_FOUND
@@ -1285,14 +1271,6 @@ impl Plugin for Runner {
     fn shutdown(&self, _ctx: Ctx) -> BoxFuture<'static, ()> {
         self.inner.park.cancel();
         Box::pin(async {})
-    }
-}
-
-/// A source's address in one spelling, so `https`, `ssh` and `.git` forms of one repository match.
-fn source_key(url: &str) -> String {
-    match crate::work::github_repo(url) {
-        Some(repo) => format!("github.com/{}", repo.to_lowercase()),
-        None => url.trim().trim_end_matches('/').trim_end_matches(".git").to_owned(),
     }
 }
 
