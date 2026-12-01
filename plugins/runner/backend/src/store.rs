@@ -1,7 +1,7 @@
 //! The runner's records in the app's graph, through the memory plugin (`memory.graph.*`):
 //!
 //! ```text
-//! (:RunnerRepo {key: repo id, url, main, mirror})-[:ON]->(:Machine)
+//! (:RunnerRepo {key: repo id, url, main, root})-[:ON]->(:Machine)
 //! (:RunnerJob {key: job id, attempt, repo, url, main, branch, base, root, mirror, project_id,
 //!     session_id, title, goal, approach, offset, protected, standard_change, approve, trailers, asked,
 //!     started_ms, squashed, landed, stop_reason})-[:ON]->(:Machine)   -[:OF]->(:RunnerRepo)
@@ -10,8 +10,9 @@
 //! (:RunnerCheckpoint {key: job@task, task, commit, ms, files, lines})-[:OF]->(:RunnerJob)
 //! ```
 //!
-//! A job that was removed is retired with its tasks and checkpoints. The worktrees and the mirror
-//! are files (git objects are bytes, not records); the graph names them.
+//! A job that was removed is retired with its tasks and checkpoints. A job works in the
+//! repository as it is open in CortexCode; nothing is copied. (`mirror` is empty: a job of an
+//! earlier version worked in a worktree of a mirror.)
 
 use cc_protocol::contracts::memory::{GraphEdge, GraphLayer, GraphNode, GraphPutParams, GraphRef, GraphRetireParams, methods};
 use cc_protocol::contracts::runner::{Checkpoint, Task};
@@ -19,13 +20,13 @@ use cc_protocol::host::Host;
 use cc_protocol::{RpcError, codes};
 use serde_json::{Map, Value, json};
 
-/// A repository the runner has a mirror of.
+/// A repository the runner works in: the folder it is open in, in CortexCode.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Repo {
     pub repo: String,
     pub url: String,
     pub main: String,
-    pub mirror: String,
+    pub root: String,
 }
 
 /// A job as it is kept.
@@ -134,14 +135,14 @@ pub async fn put_repo(host: &Host, repo: &Repo) -> Result<(), RpcError> {
     let mut props = Map::new();
     props.insert("url".into(), json!(repo.url));
     props.insert("main".into(), json!(repo.main));
-    props.insert("mirror".into(), json!(repo.mirror));
+    props.insert("root".into(), json!(repo.root));
     let this = node_ref("RunnerRepo", &repo.repo);
     put(host, vec![GraphNode { label: "RunnerRepo".into(), key: repo.repo.clone(), props, temporal: Map::new() }], vec![edge(this, "ON", node_ref("Machine", &machine))]).await
 }
 
 pub async fn repos(host: &Host) -> Result<Vec<Repo>, RpcError> {
     let found = nodes(host, "MATCH (r:RunnerRepo) WHERE r.ended_ms IS NULL RETURN r", json!({})).await?;
-    Ok(found.iter().map(|props| Repo { repo: text(props, "key"), url: text(props, "url"), main: text(props, "main"), mirror: text(props, "mirror") }).filter(|repo| !repo.repo.is_empty()).collect())
+    Ok(found.iter().map(|props| Repo { repo: text(props, "key"), url: text(props, "url"), main: text(props, "main"), root: text(props, "root") }).filter(|repo| !repo.repo.is_empty()).collect())
 }
 
 fn job_node(job: &Job) -> GraphNode {

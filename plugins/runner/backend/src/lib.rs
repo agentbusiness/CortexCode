@@ -1,9 +1,9 @@
 //! `cc-runner`: a CortexCode that builds for a manager (`runner@1`, docs/RUNNER.md).
 //!
-//! A job is a worktree of the source's mirror and a chat session that carries out a finished
-//! plan. The plugin prepares the worktree, starts the plan, commits after each task that ended
-//! done, counts the run's facts from the session's journal and the worktree, and reports them
-//! (`runner.beat`). It builds into the proving home and lands the job on the main branch.
+//! A job is the repository as it is open in CortexCode and a chat session that carries out a
+//! finished plan. Nothing is copied, cloned or fetched. The plugin starts the plan, commits after
+//! each task that ended done, counts the run's facts from the session's journal and the folder,
+//! and reports them (`runner.beat`). It builds into the proving home.
 //!
 //! Jobs live in the graph (`RunnerJob`, `RunnerTask`, `RunnerCheckpoint`, `RunnerRepo`); the
 //! plugin keeps their copy, loaded on activation, so it can be hot-swapped at any time. What a
