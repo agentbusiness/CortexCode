@@ -313,13 +313,14 @@ pub fn build(spec: &Spec, inputs: &Inputs<'_>) -> Built {
     let words: Option<Vec<String>> = match &spec.program {
         Program::Words(words) => Some(words.clone()),
         Program::Line(line) if plain(line) => Some(split(line)),
-        Program::Line(_) => None,
+        Program::Line(_) | Program::Attach => None,
     };
     let Some(mut words) = words.filter(|words| !words.is_empty()) else {
         // A shell line as it is: the port through `PORT` only.
         let line = match &spec.program {
             Program::Line(line) => line.trim().to_owned(),
             Program::Words(words) => words.join(" "),
+            Program::Attach => String::new(),
         };
         lines.push(line.clone());
         return Built { script: lines.join("\n"), shown: line, env, stamped: false, port_used: false };

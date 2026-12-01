@@ -4,6 +4,7 @@
 
 use crate::process::{self, Ran};
 use crate::service::{Runner, lock, name_ok};
+use crate::store::Job;
 use cc_protocol::contracts::lifecycle::{ProbeCheck, ProbeReport};
 use cc_protocol::contracts::runner::{BuildAnswer, BuildParams, CommandAnswer, CommandParams, DiffAnswer, LandParams, Landed, ReadParams, ReleaseAnswer, ReleaseParams, ReleasedPart, SearchParams};
 use cc_protocol::contracts::vcs::{self, methods as vcs_methods};
@@ -70,7 +71,7 @@ fn unified(file: &vcs::FileDiff) -> String {
 }
 
 /// `owner/name` of a GitHub address (https or ssh); None for any other source.
-fn github_repo(url: &str) -> Option<String> {
+pub(crate) fn github_repo(url: &str) -> Option<String> {
     let url = url.trim().trim_end_matches('/');
     let rest = ["https://github.com/", "git@github.com:", "ssh://git@github.com/"].iter().find_map(|prefix| url.strip_prefix(prefix))?;
     let rest = rest.trim_end_matches(".git");
@@ -242,6 +243,119 @@ impl Runner {
         commits
     }
 
+    /// One commit per request, in the order their commits come; the head after it. A refusal
+    /// (a conflict) comes back as its text.
+    async fn squash(&self, ctx: &Ctx, params: &LandParams, job: &Job, base: &str, head_now: Option<&str>) -> Result<Result<String, String>, RpcError> {
+        if !job.squashed.is_empty() && head_now == Some(job.squashed.as_str()) {
+            return Ok(Ok(job.squashed.clone()));
+        }
+        let groups: Vec<Value> = params
+            .requests
+            .iter()
+            .map(|(id, title)| {
+                let mut message = format!("{}\n\n{REQUEST}: {}\n", title.trim(), id.trim());
+                for line in job.trailers.iter().map(|line| line.trim()).filter(|line| !line.is_empty()) {
+                    message.push_str(&format!("{line}\n"));
+                }
+                json!({"value": id.trim(), "message": message})
+            })
+            .collect();
+        let host = Host::new(ctx.clone());
+        let squashed: vcs::SquashResult = match host.effect(vcs_methods::SQUASH, json!({"root": job.root, "base": base, "trailer": REQUEST, "groups": groups})).await.and_then(parse_params) {
+            Ok(squashed) => squashed,
+            Err(error) if error.code == codes::CONFLICT => return Ok(Err(error.message)),
+            Err(error) => return Err(error),
+        };
+        self.update(&params.job_id, |live| live.job.squashed = squashed.head.clone());
+        self.persist(ctx, &params.job_id, None).await;
+        Ok(Ok(squashed.head))
+    }
+
+    /// Land a job that worked in the person's own folder: its commits are on the branch the
+    /// folder is on, and that branch goes to the source. No other branch is made or moved.
+    async fn land_folder(&self, ctx: &Ctx, params: &LandParams, job: &Job, status: &vcs::Status, token: Option<String>) -> Result<Landed, RpcError> {
+        let refused = |text: String| Landed { ok: false, text, ..Landed::default() };
+        let host = Host::new(ctx.clone());
+        let fetched: vcs::FetchResult = host.effect(vcs_methods::FETCH, json!({"root": job.root, "remote": "origin", "token": token})).await.and_then(parse_params)?;
+        if !fetched.ok {
+            return Ok(refused(format!("the source could not be fetched: {}", fetched.detail)));
+        }
+        // The branch at the source; none there yet: nothing to go onto.
+        let theirs = host.get::<vcs::RevResult>(vcs_methods::REV, json!({"root": job.root, "rev": format!("refs/remotes/origin/{}", job.branch)})).await?.sha;
+        if let Some(theirs) = &theirs {
+            if !job.landed.is_empty() && job.landed == *theirs {
+                return Ok(Landed { ok: true, commit: theirs.clone(), text: "landed before".into(), ..Landed::default() });
+            }
+            // The source has commits this folder lacks: the folder's commits go onto them, and
+            // the manager builds and proves again before it asks to land a second time.
+            let history = |host: Host, root: String| async move {
+                host.get::<vcs::LogResult>(vcs_methods::LOG, json!({"root": root, "limit": 500})).await.map(|log| log.commits.into_iter().map(|commit| commit.sha).collect::<Vec<String>>()).unwrap_or_default()
+            };
+            if !history(host.clone(), job.root.clone()).await.contains(theirs) {
+                // The job's own commits, oldest first, as they were.
+                let was = Self::commits_since(&host, &job.root, &job.base).await;
+                let rebased: vcs::RebaseResult = host.effect(vcs_methods::REBASE, json!({"root": job.root, "onto": theirs})).await.and_then(parse_params)?;
+                if !rebased.ok {
+                    return Ok(Landed { ok: false, conflicts: rebased.conflicts, text: format!("`{}` moved at the source and the folder's commits do not rebase onto it", job.branch), ..Landed::default() });
+                }
+                if Some(rebased.head.as_str()) != status.head.as_deref() {
+                    // After the rebase they are the newest ones again, in the same order; the
+                    // commit under them is what the job starts from now.
+                    let newest = history(host.clone(), job.root.clone()).await;
+                    let mut now: Vec<String> = newest.iter().take(was.len()).cloned().collect();
+                    now.reverse();
+                    let new_base = newest.get(was.len()).cloned().unwrap_or_else(|| theirs.clone());
+                    self.update(&params.job_id, |live| {
+                        live.job.base = new_base.clone();
+                        live.job.squashed.clear();
+                        // Each checkpoint names its commit after the rebase (the same place among
+                        // the job's commits); one that has no such commit names none.
+                        for checkpoint in &mut live.job.checkpoints {
+                            let place = was.iter().position(|sha| *sha == checkpoint.commit).filter(|_| was.len() == now.len());
+                            checkpoint.commit = place.and_then(|place| now.get(place).cloned()).unwrap_or_default();
+                        }
+                    });
+                    self.persist(ctx, &params.job_id, None).await;
+                    return Ok(Landed { ok: false, commit: rebased.head, rebased: true, text: format!("`{}` moved at the source: the folder's commits were rebased onto it and nothing landed; build and prove again, then land", job.branch), ..Landed::default() });
+                }
+            }
+        }
+        let head = match self.squash(ctx, params, job, &job.base, status.head.as_deref()).await? {
+            Ok(head) => head,
+            Err(text) => return Ok(refused(text)),
+        };
+        if head == job.base {
+            return Ok(refused("the job made no commit to land".into()));
+        }
+        let pushed: vcs::PushResult = host.effect(vcs_methods::PUSH, json!({"root": job.root, "remote": "origin", "branch": job.branch, "token": token})).await.and_then(parse_params)?;
+        if !pushed.ok {
+            return Ok(refused(format!("`{}` was not pushed: {}", job.branch, pushed.detail)));
+        }
+        let mut notes: Vec<String> = Vec::new();
+        // A pull request is a record of a branch that goes into the main one. Work on the main
+        // branch itself has none; work on another branch gets one.
+        if params.changes == "github-pr" && job.branch != job.main {
+            match github_repo(&job.url) {
+                None => notes.push("no pull request: the source is not on GitHub".into()),
+                Some(repo) => {
+                    let owner = repo.split('/').next().unwrap_or("");
+                    let first = |title: &str| title.trim().lines().next().unwrap_or_default().to_owned();
+                    let title = params.requests.iter().map(|(_, title)| first(title)).collect::<Vec<_>>().join("; ");
+                    let body = params.requests.iter().map(|(id, title)| format!("- {}: {}", id.trim(), first(title))).collect::<Vec<_>>().join("\n");
+                    let made: Result<vcs::GithubPr, RpcError> =
+                        host.effect(vcs_methods::GITHUB_PR_CREATE, json!({"repo": repo, "head": format!("{owner}:{}", job.branch), "base": job.main, "title": title, "body": body})).await.and_then(parse_params);
+                    match made {
+                        Ok(pr) => notes.push(format!("pull request {}", pr.url)),
+                        Err(error) => notes.push(format!("no pull request: {}", error.message)),
+                    }
+                }
+            }
+        }
+        self.update(&params.job_id, |live| live.job.landed = head.clone());
+        self.persist(ctx, &params.job_id, None).await;
+        Ok(Landed { ok: true, commit: head, text: notes.join("; "), ..Landed::default() })
+    }
+
     pub(crate) async fn land(&self, ctx: &Ctx, params: LandParams) -> Result<Landed, RpcError> {
         self.ensure_loaded(ctx).await?;
         let job = self.current(ctx, &params.job_id, params.attempt)?;
@@ -259,6 +373,10 @@ impl Runner {
             return Ok(refused(self.text(ctx, "dirty", &[("files", &status.files.len().to_string())])));
         }
         let token = (!params.token.trim().is_empty()).then(|| params.token.trim().to_owned());
+        // A job in the person's folder (no mirror) lands by pushing the branch the folder is on.
+        if job.mirror.is_empty() {
+            return self.land_folder(ctx, &params, &job, &status, token).await;
+        }
         let fetched: vcs::FetchResult = host.effect(vcs_methods::FETCH, json!({"root": job.mirror, "remote": "origin", "prune": true, "token": token})).await.and_then(parse_params)?;
         if !fetched.ok {
             return Ok(refused(format!("the source could not be fetched: {}", fetched.detail)));

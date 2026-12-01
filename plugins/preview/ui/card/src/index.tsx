@@ -250,13 +250,15 @@ function PreviewSection() {
         })}
         {failed && (
           <div className="cx-preview-card" role="alert" data-preview={failed.preview_id}>
-            <div className="cx-preview-card-title">{failed.name} does not start</div>
+            {/* No command: an app the person runs themself. It is looked for by itself, and there
+                is nothing here to start again or to fix. */}
+            <div className="cx-preview-card-title">{failed.name} {failed.command ? 'does not start' : 'is not running'}</div>
             <pre className="cx-preview-card-text">{failed.note ?? 'It stopped and did not come back.'}</pre>
-            <div className="cx-preview-card-acts">
+            {failed.command && <div className="cx-preview-card-acts">
               <button type="button" className="detent tiny" disabled={busy === failed.preview_id} onClick={() => void act(failed, 'preview.restart.run')}>Try again</button>
               <span className="grow" />
               <button type="button" className="detent tiny primary" disabled={busy === `fix:${failed.preview_id}`} onClick={() => void fix(failed, [failed.note ?? 'It does not start.'])}>Fix this</button>
-            </div>
+            </div>}
           </div>
         )}
         {!failed && troubled && (

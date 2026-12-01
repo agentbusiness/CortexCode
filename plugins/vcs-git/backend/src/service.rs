@@ -10,7 +10,7 @@ use crate::{clone, ops, remote, status, work};
 use cc_protocol::contracts::vcs::{
     AdvanceParams, BranchParams, CheckpointParams, CloneParams, CommitParams, DevFolderParams, DiffParams, FetchParams, ForkParams,
     GithubPrParams, GithubPrStateParams, GrepParams, LogParams, MergeParams, MirrorParams, PathsParams, PrCreateParams, PushParams,
-    RebaseParams, RepoCreateParams, ReposParams, ResetParams, RestoreParams, RevParams, RootParams, ShowParams, SquashParams, TokenParams,
+    RebaseParams, RemoteResult, RepoCreateParams, ReposParams, ResetParams, RestoreParams, RevParams, RootParams, ShowParams, SquashParams, TokenParams,
     TreeParams, WorktreeAddParams, WorktreeRemoveParams, methods,
 };
 use cc_protocol::{RpcError, parse_params, to_value};
@@ -281,6 +281,12 @@ impl Vcs {
                 let p: DevFolderParams = parse_params(params)?;
                 to_value(&self.github.dev_folder_set(&p.path)?)
             }
+            methods::REMOTE => {
+                let p: RootParams = parse_params(params)?;
+                let dir = std::path::PathBuf::from(&p.root);
+                let url = if dir.is_dir() { git.try_text(&dir, ["remote", "get-url", "origin"]).await.ok().flatten() } else { None };
+                to_value(&RemoteResult { url: url.map(|url| url.trim().to_owned()).filter(|url| !url.is_empty()) })
+            }
             methods::FETCH => {
                 let p: FetchParams = parse_params(params)?;
                 let dir = work::repo_dir(&p.root)?;
@@ -392,6 +398,7 @@ pub const PROVIDES: &[&str] = &[
     methods::GITHUB_CREDENTIAL,
     methods::CLONE,
     methods::DEV_FOLDER_SET,
+    methods::REMOTE,
     methods::FETCH,
     methods::MIRROR,
     methods::WORKTREE_ADD,

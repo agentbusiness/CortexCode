@@ -539,7 +539,9 @@ impl Chatflow {
         // A background agent's system prompt carries its task loop's rules only.
         let role = if matches!(priority, Priority::Agent) { crate::data::ROLE_AGENT } else { crate::data::ROLE_CHAT };
         // A user's conversation leads while frontier agents do the work: its tools only look.
-        let lead = !matches!(priority, Priority::Agent) && crate::lead::leads(host, session).await;
+        // A runner job's session never leads: it carries the manager's plan out itself, in the
+        // job's one worktree, and its run lasts as long as the work.
+        let lead = !matches!(priority, Priority::Agent) && !crate::runner::on(&journal.entries_vec()) && crate::lead::leads(host, session).await;
         let skills_changed_ms = self.inner.skills_changed_ms.load(Ordering::SeqCst);
         let prefix: Prefix = context::ensure(journal, &project.id, &data, role, lead, skills_changed_ms).await?;
         // A lead keeps this computer's model for its whole conversation, between its calls too:
@@ -692,7 +694,7 @@ impl Chatflow {
         self.ensure_project_open(&host, &project.id, &project.root).await;
         let data = self.inner.data.get();
         let skills_changed_ms = self.inner.skills_changed_ms.load(Ordering::SeqCst);
-        let lead = crate::lead::leads(&host, &session).await;
+        let lead = !crate::runner::on(&journal.entries_vec()) && crate::lead::leads(&host, &session).await;
         let prefix = context::ensure(&mut journal, &project.id, &data, crate::data::ROLE_CHAT, lead, skills_changed_ms).await?;
         let image_input = context::model_info(&host).await.is_some_and(|info| info.accepts_images());
         // A turn may have started while the prefix was read: its own calls keep the cache.

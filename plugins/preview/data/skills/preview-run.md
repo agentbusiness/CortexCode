@@ -12,6 +12,8 @@ cx preview list                 # id  [status]  url  name  tab:<tab_id>, one lin
 - `ready`: it answers at the url.
 - `starting`: wait for it with `cx preview start --wait`.
 - `failed`: the line under it says why. Fix that cause in the code, then restart (step 4).
+- `failed` with `Nothing answers at <url>`: the person starts this app themself. Never start it;
+  tell them it is not running.
 - No service listed: start it (step 2).
 
 ## 2. Start it
@@ -31,6 +33,13 @@ cx preview command web -- npm run dev
 
 `web` is the service's name; after `--` comes the command, run at the project root. The app
 starts with it at once.
+
+When the person starts the app themself (their answer, or the project's rules keep its servers
+theirs), keep only its address. It is shown from there and never started:
+
+```bash
+cx preview command web -- http://127.0.0.1:8080/
+```
 
 ## 3. Read what went wrong
 

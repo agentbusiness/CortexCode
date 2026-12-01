@@ -7,7 +7,7 @@
 [plugin]
 id = "design"
 name = "Design"
-version = "0.1.1"
+version = "0.1.2"
 description = "Mockups as real HTML and CSS: a person designs a screen by chat, by comments pinned to its parts and by moving things with the mouse, approves it, and the built page is checked against it part by part. Versions, options, notes, a board served on this computer, the project's own tokens, parts and icons, capture of a running page, export and import (pen.dev, Figma, token files), and the design skills."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]

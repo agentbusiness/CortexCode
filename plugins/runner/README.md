@@ -4,9 +4,16 @@ A CortexCode that builds for a manager (CortexManage). The manager reaches it th
 and calls `runner.*`; the model never does. Design: `docs/RUNNER.md`; the manager's side:
 CortexManage `docs/specs/01-WORK.md`.
 
-A job is one worktree of the source's mirror and one chat session that carries out a finished
-plan, one task after the other. The runner commits after each task that ended done, counts the
-run's facts from the session's journal and the worktree, and sends them as `runner.beat`.
+A job is one folder and one chat session that carries out a finished plan, one task after the
+other. The folder is the project CortexCode already has for the source (the one whose `origin`
+is the job's git address), on the branch it is on; the job's conversation is listed under that
+project. With no such project the source is cloned into the dev folder and opened, and it stays
+there. No branch is made and nothing is removed when the job ends. The runner commits after each
+task that ended done, counts the run's facts from the session's journal and the folder, and sends
+them as `runner.beat`. Landing pushes the folder's branch.
+
+A job waits while its folder has changes that are not committed (a task started again goes back
+to its checkpoint), and while another job works in the same folder.
 
 | Path | What |
 |---|---|
@@ -23,8 +30,7 @@ run's facts from the session's journal and the worktree, and sends them as `runn
 
 ```
 <CORTEX_HOME>/work/<repo>/
-  mirror.git/     the source: its branches are refs/remotes/origin/*, the jobs' are refs/heads/*
-  <job id>/       one worktree per job
+  mirror.git/     the source as the manager reads it (no job works here)
   release/        the clean checkout releases run in (branch runner/release)
 ```
 
@@ -36,5 +42,5 @@ cortex-pack build plugins/runner --install        # into the runner's home (CORT
 ```
 
 The category `runner` needs a frame that knows it (`CATEGORIES` in the protocol), a git plugin
-with the runner's verbs (`vcs.mirror`, `vcs.worktree.*`, ...) and a chat flow with `plan.put` and
+with the runner's verbs (`vcs.mirror`, `vcs.remote`, `vcs.clone`, ...) and a chat flow with `plan.put` and
 runner mode.

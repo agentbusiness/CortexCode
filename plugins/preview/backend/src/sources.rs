@@ -8,10 +8,10 @@
 //! 3. What the person said once (`PreviewCommand` records): a command of the same name as one
 //!    above replaces its command; a new name is one more service, after the others.
 //!
-//! 4. A folder of the project that serves itself and that nothing above runs: a folder directly
-//!    under the root for which a language plugin's server runs the folder's own package script
-//!    (a project with several interfaces whose launch configuration names only some of them).
-//!    One more service each, named after the folder, after the others.
+//! A service with an address and no command is one the person runs themself (an app its own
+//! server serves, a project whose rules keep its servers the person's): a launch configuration
+//! with `url` and no `runtimeExecutable`, or what the person said when it is only an address.
+//! It is never started or stopped here: the preview waits for the address and shows it.
 //!
 //! `devcontainer.json`'s `forwardPorts` are only a hint: the port a service without one of its own
 //! is given first when it is free.
@@ -31,6 +31,8 @@ pub enum Program {
     Words(Vec<String>),
     /// A shell line (a `Procfile`, what the person said).
     Line(String),
+    /// Nothing to run: the person runs it, and it answers at the service's `url`.
+    Attach,
 }
 
 impl Program {
@@ -39,6 +41,7 @@ impl Program {
         match self {
             Program::Words(words) => words.iter().map(|word| crate::secrets::shell_word(word)).collect::<Vec<_>>().join(" "),
             Program::Line(line) => line.trim().to_owned(),
+            Program::Attach => String::new(),
         }
     }
 }
@@ -127,8 +130,9 @@ fn port_field(object: &Map<String, Value>, name: &str) -> Option<u16> {
     .filter(|port| *port > 0)
 }
 
-/// The configurations of `.claude/launch.json` at `root`, in order. A configuration without a
-/// name or a command is left out.
+/// The configurations of `.claude/launch.json` at `root`, in order. A configuration with an
+/// address and no command is one the person runs ([`Program::Attach`]); one without a name, or
+/// with neither a command nor an address, is left out.
 pub fn launch_json(root: &Path) -> Vec<Spec> {
     let Ok(text) = std::fs::read_to_string(root.join(".claude").join("launch.json")) else { return Vec::new() };
     let Ok(parsed) = serde_json::from_str::<Value>(&strip_jsonc(&text)) else {
@@ -138,13 +142,20 @@ pub fn launch_json(root: &Path) -> Vec<Spec> {
     let mut specs = Vec::new();
     for config in parsed.get("configurations").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_object) {
         let Some(name) = text_field(config, "name") else { continue };
-        let Some(executable) = text_field(config, "runtimeExecutable") else { continue };
-        let mut words = vec![executable];
-        words.extend(config.get("runtimeArgs").and_then(Value::as_array).into_iter().flatten().filter_map(|arg| match arg {
-            Value::String(text) => Some(text.clone()),
-            Value::Number(number) => Some(number.to_string()),
-            _ => None,
-        }));
+        let url = text_field(config, "url");
+        let program = match text_field(config, "runtimeExecutable") {
+            Some(executable) => {
+                let mut words = vec![executable];
+                words.extend(config.get("runtimeArgs").and_then(Value::as_array).into_iter().flatten().filter_map(|arg| match arg {
+                    Value::String(text) => Some(text.clone()),
+                    Value::Number(number) => Some(number.to_string()),
+                    _ => None,
+                }));
+                Program::Words(words)
+            }
+            None if url.as_deref().is_some_and(|url| crate::net::parse(url).is_some()) => Program::Attach,
+            None => continue,
+        };
         let env: Vec<(String, String)> = config
             .get("env")
             .and_then(Value::as_object)
@@ -161,8 +172,8 @@ pub fn launch_json(root: &Path) -> Vec<Spec> {
         specs.push(Spec {
             name,
             source: sources::PROJECT.to_owned(),
-            program: Program::Words(words),
-            url: text_field(config, "url"),
+            program,
+            url,
             port: port_field(config, "port"),
             auto_port: config.get("autoPort").and_then(Value::as_bool).unwrap_or(true),
             cwd: text_field(config, "cwd").filter(|cwd| cwd != "." && cwd != "./"),
@@ -248,46 +259,6 @@ fn lang_server(descriptions: &[Description], root: &Path) -> Option<Spec> {
     Some(lang_spec(server, name, None))
 }
 
-/// Whether `spec` runs in `folder` (a folder directly under the root): it is its `cwd`, or a word
-/// of its command names it (`npm run dev --prefix client`, `--prefix=client`).
-fn runs_in(spec: &Spec, folder: &str) -> bool {
-    let names = |text: &str| text.trim_start_matches("./").trim_end_matches('/') == folder;
-    let words: Vec<&str> = match &spec.program {
-        Program::Words(words) => words.iter().map(String::as_str).collect(),
-        Program::Line(line) => line.split_whitespace().collect(),
-    };
-    spec.cwd.as_deref().is_some_and(names) || words.iter().any(|word| names(word) || word.rsplit('=').next().is_some_and(names))
-}
-
-/// The folders directly under `root` that serve themselves and that none of `specs` runs: a
-/// language plugin's server applies to the folder and runs the folder's own package script (a
-/// folder that only holds a page is not an app of the project). By name; hidden folders and the
-/// language plugins' build folders (`node_modules`, `target`) are not looked at.
-fn folder_servers(descriptions: &[Description], root: &Path, specs: &[Spec]) -> Vec<Spec> {
-    let mut folders: Vec<String> = std::fs::read_dir(root)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|entry| entry.path().is_dir())
-        .filter_map(|entry| entry.file_name().into_string().ok())
-        .filter(|name| !name.starts_with('.') && !descriptions.iter().any(|description| description.caches.contains(name)))
-        .collect();
-    folders.sort();
-    let path = std::env::var_os("PATH");
-    let mut found = Vec::new();
-    for folder in folders {
-        if specs.iter().any(|spec| spec.name == folder || runs_in(spec, &folder)) {
-            continue;
-        }
-        let Some(server) = servers::first(&root.join(&folder), descriptions, path.as_deref()) else { continue };
-        if servers::script_of(&server.command).is_none() {
-            continue;
-        }
-        found.push(lang_spec(server, folder.clone(), Some(folder)));
-    }
-    found
-}
-
 /// The port an address names.
 fn url_port(url: &str) -> Option<u16> {
     crate::net::parse(url).map(|address| address.port).filter(|port| *port > 0)
@@ -296,7 +267,8 @@ fn url_port(url: &str) -> Option<u16> {
 /// What the person's records make of `declared`: same name replaces, a new name comes after.
 pub fn with_commands(mut declared: Vec<Spec>, commands: &[CommandRecord]) -> Vec<Spec> {
     for command in commands {
-        let program = Program::Line(command.command.clone());
+        // Only an address: the person runs it themself.
+        let program = if command.command.trim().is_empty() { Program::Attach } else { Program::Line(command.command.clone()) };
         match declared.iter_mut().find(|spec| spec.name == command.name) {
             Some(spec) => {
                 spec.program = program;
@@ -341,8 +313,6 @@ pub async fn resolve(core: &Core, project_id: &str, root: &Path) -> Result<Vec<S
     }
     let commands = core.store.commands(project_id).await?;
     let mut specs = with_commands(declared, &commands);
-    let folders = folder_servers(&descriptions, root, &specs);
-    specs.extend(folders);
     if let Some(hint) = forwarded_port(root) {
         for spec in specs.iter_mut().filter(|spec| spec.port.is_none()) {
             spec.port = Some(hint);

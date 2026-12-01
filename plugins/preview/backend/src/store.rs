@@ -162,7 +162,8 @@ impl Store {
             .iter()
             .map(|row| graph::props_of(row.first().unwrap_or(&Value::Null)))
             .map(|props| CommandRecord { name: graph::text(&props, "name"), command: graph::text(&props, "command"), url: graph::opt_text(&props, "url"), set_ms: graph::number(&props, "set_ms") })
-            .filter(|record| !record.name.is_empty() && !record.command.is_empty())
+            // A command, or only the address of an app the person runs.
+            .filter(|record| !record.name.is_empty() && (!record.command.is_empty() || record.url.is_some()))
             .collect();
         records.sort_by(|a, b| a.set_ms.cmp(&b.set_ms).then_with(|| a.name.cmp(&b.name)));
         Ok(records)

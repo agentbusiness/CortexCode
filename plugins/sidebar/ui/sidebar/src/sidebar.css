@@ -7,9 +7,25 @@
 #cc .cx-pad{padding:16px 16px 0 0;}
 #cc .cx-flush{padding:0;}
 
-/* A project is a heading row: its name set like the index's names (its folder in the tooltip). */
-#cc .cx-proj{border-bottom:1px solid var(--rule);padding:0 0 2px;}
-#cc .cx-proj-h{display:flex;align-items:center;gap:8px;padding:8px 16px 2px 0;min-width:0;}
+/* The list reads as a contents page: a project is a numbered chapter, its name in the reading face
+   and in blue (the one colour that says "project"), over a blue rule; its conversations are the
+   entries under it, each with a dotted leader to its time; a conversation's agents fold into chips
+   under it. Work in progress is the lift orange here, so blue is left to projects alone. */
+#cc .cx-sidebar{
+  --cx-proj:color-mix(in oklab,var(--counter) 68%,var(--ink));
+  --cx-proj-rule:color-mix(in oklab,var(--counter) 45%,var(--ground));
+}
+#cc .cx-proj{padding:0 0 18px;}
+#cc .cx-proj-h{display:flex;align-items:baseline;gap:8px;padding:10px 16px 5px 0;min-width:0;border-bottom:1px solid var(--cx-proj-rule);}
+#cc .cx-proj-h>.cx-proj-fold,#cc .cx-proj-h>.cx-run-badge,#cc .cx-proj-h>.cx-proj-new,#cc .cx-proj-h>button.cx-del{align-self:center;}
+#cc .cx-proj-no{flex:0 0 auto;font-family:var(--font-apparatus);font-size:10.5px;font-weight:700;letter-spacing:.1em;color:var(--counter);}
+/* New session: at the right end of the project's line, so the list under it is conversations only. */
+#cc .cx-proj-new{
+  flex:0 0 auto;border:0;background:transparent;padding:2px 0;cursor:pointer;white-space:nowrap;color:var(--counter);
+  font-family:var(--font-apparatus);font-size:10px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;
+}
+#cc .cx-proj-new:hover:not(:disabled){color:var(--rubric);}
+#cc .cx-proj-new:disabled{cursor:default;color:var(--ink-3);}
 /* Conversations at work in the project: a count in a rubric box. */
 #cc .cx-run-badge{
   display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;
@@ -25,10 +41,9 @@
 #cc .cx-proj-open[aria-pressed="true"] .cx-proj-name{color:var(--rubric);}
 #cc .cx-caret{width:8px;height:8px;flex:0 0 auto;color:var(--ink-3);}
 #cc .cx-proj-name{
-  font-family:var(--font-apparatus);font-size:10.5px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;
-  color:inherit;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font-family:var(--font-reading);font-size:21px;font-weight:500;line-height:1.15;letter-spacing:-.01em;
+  color:var(--cx-proj);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-#cc .cx-proj.on .cx-proj-name{color:var(--ink);}
 #cc .cx-proj.on .cx-caret{color:var(--rubric);}
 /* Another computer's project: its name in the counter blue, selected or not. */
 #cc .cx-proj.cx-proj-remote .cx-proj-name,#cc .cx-proj.cx-proj-remote .cx-proj-open[aria-pressed="true"] .cx-proj-name{color:var(--counter);}
@@ -36,44 +51,66 @@
 #cc .cx-proj-away .cx-proj-toggle{cursor:default;}
 /* Under the name: the computer (another one's) and the project's description, one line. */
 #cc .cx-proj-about{
-  margin:0;padding:0 16px 4px 16px;font-size:12px;line-height:1.35;color:var(--ink-3);
+  margin:0;padding:6px 16px 2px 0;font-size:13px;font-style:italic;line-height:1.35;color:var(--ink-3);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
-#cc .cx-proj-host{font-family:var(--font-apparatus);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--counter);}
+#cc .cx-proj-host{font-family:var(--font-apparatus);font-size:10px;font-style:normal;letter-spacing:.08em;text-transform:uppercase;color:var(--counter);}
 #cc .cx-strip-remote .cx-strip-code{color:var(--counter);}
 
 #cc .cx-sessions,#cc .cx-agents{margin:0;}
 #cc .cx-sessions li:last-child,#cc .cx-agents li:last-child{border-bottom:0;}
-#cc .cx-sidebar .lst button{padding:5px 16px 5px 16px;}
+#cc .cx-sidebar .lst button{padding:9px 16px 8px 16px;}
 #cc .cx-sidebar .lst button:disabled{cursor:default;}
 #cc .cx-sidebar .lst button:disabled:hover{background:transparent;}
-#cc .cx-sidebar .lst .t{font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-#cc .cx-sidebar .lst .r{margin-top:2px;align-items:center;gap:8px;}
+/* A row: its state mark in a column of its own, then two lines: the title with a dotted leader to
+   the time, and the labels (state, who works, agents). */
+#cc .cx-sidebar .lst li.cx-row>button:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:9px;align-items:start;}
+#cc .cx-sidebar .lst li.cx-row>button>.cx-pip{width:7px;height:7px;margin-top:6px;}
+#cc .cx-line{display:flex;align-items:baseline;gap:8px;min-width:0;}
+#cc .cx-line>.t{flex:0 1 auto;min-width:0;}
+#cc .cx-line>.grow{flex:1;}
+#cc .cx-line>.cx-when{flex:0 0 auto;white-space:nowrap;}
+#cc .cx-dots{flex:1 1 12px;min-width:12px;align-self:flex-end;margin-bottom:5px;border-bottom:1px dotted var(--rule-2);}
+#cc .cx-sidebar .lst .t{font-size:15px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#cc .cx-sidebar .lst .r{margin-top:3px;align-items:center;gap:8px;}
 #cc .cx-sidebar .lst .r .ap{white-space:nowrap;}
-/* Every open project's list starts with a New session row, always there. */
-#cc .cx-sidebar .lst li.cx-new>button{display:flex;align-items:center;gap:8px;padding-top:6px;padding-bottom:6px;color:var(--ink-3);}
-#cc .cx-sidebar .lst li.cx-new>button:hover:not(:disabled){color:var(--rubric);}
-#cc .cx-new-plus{
-  display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;box-sizing:border-box;
-  border:1px solid currentColor;font-family:var(--font-apparatus);font-size:11px;font-weight:600;line-height:1;
-}
-#cc .cx-new-label{font-family:var(--font-apparatus);font-size:10.5px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;}
+/* The conversation shown, and its agents when they are unfolded under it, are washed as one block. */
+#cc .cx-sessions>li.cx-row.sel,#cc .cx-sessions>li.cx-unfolded{background:var(--rubric-wash);}
+#cc .cx-sessions>li.cx-has-agents{border-bottom:0;}
 
-/* Agents under the conversation that started them: indented a little, with a thin guide line. */
-#cc .cx-sessions li.cx-children{padding:0;margin:0 0 2px 0;list-style:none;}
-#cc .cx-agents.cx-nested{margin:0 0 0 14px;border-left:1px solid var(--rule);}
-#cc .cx-agents.cx-nested li.cx-row>button:first-child{padding-left:10px;}
-#cc .cx-agents.cx-nested .t{font-size:13px;}
+/* Agents under the conversation that started them, level with its title. Folded: one line of
+   chips, a state dot and a name each. Unfolded (the conversation or one of its agents is the one
+   shown): a row per agent, under a rule. Agent marks are round, conversation marks square. */
+#cc .cx-sessions li.cx-children{padding:0 16px 9px 32px;margin:0;list-style:none;}
+#cc .cx-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;}
+#cc .cx-chips-label{margin-right:2px;}
+#cc .cx-sidebar .lst .cx-chips button.cx-chip{
+  display:inline-flex;align-items:center;gap:6px;width:auto;max-width:100%;padding:2px 8px 2px 7px;
+  border:1px solid var(--rule-2);font-family:var(--font-apparatus);font-size:11.5px;font-weight:500;line-height:1.3;color:var(--ink-2);
+}
+#cc .cx-sidebar .lst .cx-chips button.cx-chip:hover:not(:disabled){color:var(--ink);border-color:var(--ink-3);}
+#cc .cx-chip[data-status="running"],#cc .cx-chip[data-status="working"],#cc .cx-chip[data-status="verifying"]{border-color:color-mix(in oklab,var(--rubric-lift) 45%,var(--ground));}
+#cc .cx-sidebar .lst .cx-chips button.cx-chip.cx-notice{border-color:var(--rubric);background:var(--rubric-wash);}
+#cc .cx-chip-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+#cc .cx-chip .cx-pip,#cc .cx-agents .cx-pip{border-radius:50%;}
+#cc .cx-agents.cx-nested{margin:0;border-top:1px solid var(--rule-2);}
+#cc .cx-agents.cx-nested li.cx-row>button:first-child{padding:6px 0 5px 0;column-gap:8px;}
+#cc .cx-sidebar .lst.cx-agents li.cx-row>button>.cx-pip{width:6px;height:6px;margin-top:6px;}
+#cc .cx-sidebar .lst.cx-agents.cx-nested li.cx-row>button.cx-del{right:-4px;}
+#cc .cx-agents .t{font-size:13.5px;}
+#cc .cx-agents .cx-line>.t{flex:1 1 auto;}
 
 #cc .cx-sub{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 16px 2px 16px;}
 #cc .cx-task{color:var(--ink-2);}
-/* Agents are orange, so they never read as a remote project (counter blue). */
-#cc .cx-agents .cx-at,#cc .cx-agents .ap.origin{color:var(--rubric-lift);}
+/* An agent's name is set in the apparatus face, in ink: its colour is spent on its state only. */
+#cc .cx-agents .cx-at{font-family:var(--font-apparatus);font-size:12px;font-weight:600;color:var(--ink);}
+/* Work in progress is the lift orange in this column, for conversations and agents alike. */
+#cc .cx-sidebar .ap.origin{color:var(--rubric-lift);}
+#cc .cx-sidebar .cx-pip-running,#cc .cx-sidebar .cx-pip-working,#cc .cx-sidebar .cx-pip-in_progress,#cc .cx-sidebar .cx-pip-verifying{background:var(--rubric-lift);}
 /* Who does the work: a conversation's or agent's model on another computer names that computer in
    the counter blue of other computers; a frontier CLI (Claude Code, Codex) is set in ink. */
 #cc .cx-sidebar .ap.cx-worker.cx-away{color:var(--counter);}
 #cc .cx-sidebar .ap.cx-worker.cx-frontier{color:var(--ink);font-weight:600;}
-#cc .cx-agents .cx-pip-running,#cc .cx-agents .cx-pip-working,#cc .cx-agents .cx-pip-in_progress,#cc .cx-agents .cx-pip-verifying{background:var(--rubric-lift);}
 
 
 /* A conversation or agent that needs the person (an ask-mode call to allow, a block) is washed in
@@ -126,7 +163,7 @@
 /* Over the row's corner, so the line of labels below the title keeps its width when it shows. */
 #cc .cx-sidebar .lst li.cx-row{position:relative;}
 #cc .cx-sidebar .lst li.cx-row>button.cx-del{position:absolute;top:4px;right:14px;margin:0;}
-#cc .cx-sidebar .lst li.cx-row:hover .t,#cc .cx-sidebar .lst li.cx-row:focus-within .t{padding-right:24px;}
+#cc .cx-sidebar .lst li.cx-row:hover>button>.cx-body>.cx-line,#cc .cx-sidebar .lst li.cx-row:focus-within>button>.cx-body>.cx-line{padding-right:24px;}
 #cc .cx-sidebar .lst li.cx-row>button.cx-del:hover{background:transparent;}
 /* Hidden, it takes no room: the row's text runs the full width until the row is hovered or focused. */
 #cc .cx-sidebar li.cx-row:hover>button.cx-del,#cc .cx-sidebar li.cx-row:focus-within>button.cx-del,

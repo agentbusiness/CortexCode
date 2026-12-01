@@ -1,7 +1,10 @@
 /**
  * workbench.sidebar@1 — projects, and under each project its conversations, each with the agents
- * it started indented under it (agents started elsewhere in a list of their own), with their live
- * state. Everything listed runs in parallel; selecting a row only changes what the
+ * it started under it (agents started elsewhere in a list of their own), with their live
+ * state. It reads as a contents page: a project is a numbered chapter with its name in blue and New
+ * session at the end of its line; a conversation is an entry with a dotted leader to its time; its
+ * agents are chips under it, and rows while it or one of them is the one shown.
+ * Everything listed runs in parallel; selecting a row only changes what the
  * other regions show. The projects are this computer's, then the joined CortexCode instances'
  * (`mesh.projects`, identified by `mesh.peers`), each with its description; another computer's
  * name is set in blue
@@ -332,10 +335,11 @@ function Sidebar() {
             <p className="empty-line cx-flush">No project yet. Open a folder: CortexCode indexes it into the code graph, and conversations and agents work inside it.</p>
           </div>
         )}
-        {list.map((row) => row.reachable ? (
+        {list.map((row, index) => row.reachable ? (
           <ComputerScope key={row.key} node={row.node}>
             <ProjectBlock
               row={row}
+              index={index}
               notices={row.node ? NO_NOTICES : notices}
               open={!collapsed.includes(row.key)}
               onToggle={() => setCollapsed((current) => (current.includes(row.key) ? current.filter((key) => key !== row.key) : [...current, row.key]))}
@@ -349,7 +353,7 @@ function Sidebar() {
               onDelete={() => deleteProject(row)}
             />
           </ComputerScope>
-        ) : <AwayProject key={row.key} row={row} />)}
+        ) : <AwayProject key={row.key} row={row} index={index} />)}
       </div>
       <div className="cx-sidebar-foot">
         <button type="button" className="detent cx-sidebar-fold" data-action="collapse-sidebar" aria-label="Fold the sidebar"
@@ -364,17 +368,23 @@ function Sidebar() {
 const NO_NOTICES = new Map<string, Notice>();
 
 /** A joined computer's project while that computer is away: greyed, nothing to open. */
-function AwayProject({ row }: { row: ProjectRow }) {
+function AwayProject({ row, index }: { row: ProjectRow; index: number }) {
   return (
     <section className="cx-proj cx-proj-remote cx-proj-away" data-project={row.project.id} data-node={row.node ?? undefined}
       title={`${row.computer} is not reachable now; its projects open again when it is back`}>
       <div className="cx-proj-h">
         <span className="cx-proj-toggle cx-proj-fold"><Caret dir="right" className="cx-caret" /></span>
+        <span className="cx-proj-no" aria-hidden="true">{ordinal(index)}</span>
         <span className="cx-proj-toggle"><span className="cx-proj-name">{row.project.name}</span></span>
       </div>
       <ProjectAbout row={row} away />
     </section>
   );
+}
+
+/** A project's place in the list, set before its name like a chapter's number: 01, 02. */
+function ordinal(index: number): string {
+  return String(index + 1).padStart(2, '0');
 }
 
 /** Under the name: the computer it lives on (another one's), then its description. */
@@ -476,8 +486,10 @@ function StripProject({ project, remote, notices, selected, selectedSession, onS
   );
 }
 
-function ProjectBlock({ row, notices, open, onToggle, selected, selectedSession, onSelect, onNewChat, creating, onDeleteSession, onStopAgent, onDelete }: {
+function ProjectBlock({ row, index, notices, open, onToggle, selected, selectedSession, onSelect, onNewChat, creating, onDeleteSession, onStopAgent, onDelete }: {
   row: ProjectRow;
+  /** Its place in the list of projects, from 0. */
+  index: number;
   notices: Map<string, Notice>;
   open: boolean;
   onToggle: () => void;
@@ -540,17 +552,21 @@ function ProjectBlock({ row, notices, open, onToggle, selected, selectedSession,
         data-agent={agentRow.name} data-status={agentRow.status} data-notice={notice?.kind}>
         <button type="button" disabled={!agentRow.sessionId} onClick={() => agentRow.sessionId && onSelect(agentRow.sessionId)}
           title={agentRow.sessionId ? `Show @${agentRow.name}'s session${notice ? ` — ${notice.title}` : ''}` : `@${agentRow.name} has no session yet`}>
-          <div className="t"><span className="cx-at">@{agentRow.name}</span>{agentRow.title ? <span className="cx-task"> · {agentRow.title}</span> : null}</div>
-          <div className="r">
-            <StatePip status={agentRow.status} />
-            {agentRow.status === 'working' && agentRow.sessionId && served.has(agentRow.sessionId)
-              ? <span className="ap origin" data-served="true" title="The model is answering it now: it holds one of the model's slots">On model</span>
-              : <span className={`ap${agentTone(agentRow.status)}`} title={agentRow.status === 'working' ? 'At work, between model calls: running a tool or waiting for a free slot' : undefined}>{agentLabel(agentRow.status)}</span>}
-            <WorkerTag worker={agentRow.worker} away={agentRow.sessionId ? away.get(agentRow.sessionId) : undefined} />
-            {agentRow.role && <span className="ap faint">{agentRow.role}</span>}
-            {notice && <NoticeTag notice={notice} />}
-            <span className="grow" />
-            {agentRow.updated ? <span className="ap faint">{ago(agentRow.updated, now)}</span> : null}
+          <StatePip status={agentRow.status} />
+          <div className="cx-body">
+            <div className="cx-line">
+              <span className="t"><span className="cx-at">@{agentRow.name}</span>{agentRow.title ? <span className="cx-task"> {agentRow.title}</span> : null}</span>
+              <span className="grow" />
+              {agentRow.updated ? <span className="ap faint cx-when">{ago(agentRow.updated, now)}</span> : null}
+            </div>
+            <div className="r">
+              {agentRow.status === 'working' && agentRow.sessionId && served.has(agentRow.sessionId)
+                ? <span className="ap origin" data-served="true" title="The model is answering it now: it holds one of the model's slots">On model</span>
+                : <span className={`ap${agentTone(agentRow.status)}`} title={agentRow.status === 'working' ? 'At work, between model calls: running a tool or waiting for a free slot' : undefined}>{agentLabel(agentRow.status)}</span>}
+              <WorkerTag worker={agentRow.worker} away={agentRow.sessionId ? away.get(agentRow.sessionId) : undefined} />
+              {agentRow.role && <span className="ap faint">{agentRow.role}</span>}
+              {notice && <NoticeTag notice={notice} />}
+            </div>
           </div>
         </button>
         <DeleteButton what="agent" verb="Stop" detail="its run ends and its task is cancelled; what it changed stays in the files"
@@ -562,18 +578,37 @@ function ProjectBlock({ row, notices, open, onToggle, selected, selectedSession,
     );
   };
 
+  // Folded under its conversation, an agent is a chip: its state dot and its name; the task and
+  // the state are in the tooltip. A click opens its session, which unfolds the conversation's agents.
+  const agentChip = (agentRow: AgentRow) => {
+    const notice = agentRow.sessionId ? notices.get(agentRow.sessionId) : undefined;
+    const state = `${agentLabel(agentRow.status)}; ${workerLabel(agentRow.worker)}`;
+    return (
+      <button key={agentRow.name} type="button" className={`cx-chip${notice ? ' cx-notice' : ''}`} data-chip-agent={agentRow.name} data-status={agentRow.status} data-notice={notice?.kind}
+        disabled={!agentRow.sessionId} onClick={() => agentRow.sessionId && onSelect(agentRow.sessionId)} aria-label={`@${agentRow.name}, ${state}`}
+        title={`@${agentRow.name}${agentRow.title ? ` · ${agentRow.title}` : ''} — ${notice ? `${notice.label}: ${notice.title}` : state}`}>
+        <StatePip status={agentRow.status} />
+        <span className="cx-chip-name">@{agentRow.name}</span>
+      </button>
+    );
+  };
+
   return (
     <section className={`cx-proj${isSelected ? ' on' : ''}${row.node ? ' cx-proj-remote' : ''}`} data-project={project.id} data-node={row.node ?? undefined}>
       <div className="cx-proj-h">
         <button type="button" className="cx-proj-toggle cx-proj-fold" aria-expanded={open} onClick={onToggle} aria-label={`${open ? 'Fold' : 'Unfold'} ${project.name}`} title={open ? 'Fold this project' : 'Unfold this project'}>
           <Caret dir={open ? 'down' : 'right'} className="cx-caret" />
         </button>
+        <span className="cx-proj-no" aria-hidden="true">{ordinal(index)}</span>
         <button type="button" className="cx-proj-toggle cx-proj-open" onClick={() => onSelect(null)} aria-pressed={isSelected && !selectedSession}
           title={`${where} — show this project without a conversation`}>
           <span className="cx-proj-name">{project.name}</span>
         </button>
         <span className="grow" />
         {running > 0 && <span className="cx-run-badge" title={`${running} running`} aria-label={`${running} running`}>{running}</span>}
+        <button type="button" className="cx-proj-new" data-action="new-session" onClick={onNewChat} disabled={creating} title={`Start a new session in ${project.name}`}>
+          {creating ? 'Starting…' : '+ New'}
+        </button>
         <DeleteButton what="project" detail="its conversations, agents, code graph and caches go; the folder stays on disk"
           confirm={{
             title: `Delete ${project.name}?`,
@@ -588,29 +623,37 @@ function ProjectBlock({ row, notices, open, onToggle, selected, selectedSession,
       {open && (
         <>
           <ul className="lst cx-sessions" aria-label={`Conversations in ${project.name}`}>
-            <li className="cx-new">
-              <button type="button" onClick={onNewChat} disabled={creating} title={`Start a new session in ${project.name}`}>
-                <span className="cx-new-plus" aria-hidden="true">+</span>
-                <span className="cx-new-label">{creating ? 'Starting…' : 'New session'}</span>
-              </button>
-            </li>
-            {chats.map((session) => (
-              <Fragment key={session.id}>
-                <SessionRow session={session} now={now} away={away.get(session.id)} agents={agentsOf.get(session.id) ?? NO_AGENTS} notice={selectedSession === session.id ? undefined : notices.get(session.id)}
-                  selected={selectedSession === session.id} onSelect={() => onSelect(session.id)}
-                  onDelete={async () => {
-                    await onDeleteSession(session.id);
-                    await sessions.refresh();
-                  }} />
-                {agentsOf.has(session.id) && (
-                  <li className="cx-children" data-children-of={session.id}>
-                    <ul className="lst cx-agents cx-nested" aria-label={`Agents started by ${session.title.trim() || 'this conversation'}`}>
-                      {(agentsOf.get(session.id) ?? []).map(agentItem)}
-                    </ul>
-                  </li>
-                )}
-              </Fragment>
-            ))}
+            {chats.map((session) => {
+              const own = agentsOf.get(session.id) ?? NO_AGENTS;
+              // Its agents are rows while the conversation or one of them is the one shown; chips otherwise.
+              const unfolded = own.length > 0 && selectedSession !== null
+                && (selectedSession === session.id || own.some((agentRow) => agentRow.sessionId === selectedSession));
+              const label = `Agents started by ${session.title.trim() || 'this conversation'}`;
+              return (
+                <Fragment key={session.id}>
+                  <SessionRow session={session} now={now} away={away.get(session.id)} agents={own} unfolded={unfolded} notice={selectedSession === session.id ? undefined : notices.get(session.id)}
+                    selected={selectedSession === session.id} onSelect={() => onSelect(session.id)}
+                    onDelete={async () => {
+                      await onDeleteSession(session.id);
+                      await sessions.refresh();
+                    }} />
+                  {own.length > 0 && (
+                    <li className={`cx-children${unfolded ? ' cx-unfolded' : ''}`} data-children-of={session.id}>
+                      {unfolded ? (
+                        <ul className="lst cx-agents cx-nested" aria-label={label}>
+                          {own.map(agentItem)}
+                        </ul>
+                      ) : (
+                        <div className="cx-chips" role="group" aria-label={label}>
+                          <span className="ap faint cx-chips-label">Agents</span>
+                          {own.map(agentChip)}
+                        </div>
+                      )}
+                    </li>
+                  )}
+                </Fragment>
+              );
+            })}
           </ul>
           {looseAgents.length > 0 && (
             <>
@@ -645,10 +688,12 @@ function sessionState(session: Session, agents: AgentRow[]): { status: string; l
   return own;
 }
 
-function SessionRow({ session, selected, onSelect, onDelete, now, notice, away, agents }: {
+function SessionRow({ session, selected, onSelect, onDelete, now, notice, away, agents, unfolded }: {
   session: Session;
   /** The agents listed under it. */
   agents: AgentRow[];
+  /** Its agents are shown as rows under it (it, or one of them, is the one shown). */
+  unfolded: boolean;
   /** The computer its model calls run on, when not this one. */
   away?: string;
   selected: boolean;
@@ -660,17 +705,22 @@ function SessionRow({ session, selected, onSelect, onDelete, now, notice, away, 
   const title = session.title.trim() || 'New conversation';
   const state = sessionState(session, agents);
   return (
-    <li className={['cx-row', selected ? 'sel' : '', needsYou(session.status) ? 'cx-attn' : '', notice ? 'cx-notice' : ''].filter(Boolean).join(' ')}
+    <li className={['cx-row', selected ? 'sel' : '', agents.length > 0 ? 'cx-has-agents' : '', unfolded ? 'cx-unfolded' : '', needsYou(session.status) ? 'cx-attn' : '', notice ? 'cx-notice' : ''].filter(Boolean).join(' ')}
       data-session={session.id} data-status={session.status} data-notice={notice?.kind}>
       <button type="button" onClick={onSelect} aria-current={selected ? 'true' : undefined} title={notice ? notice.title : undefined}>
-        <div className="t">{title}</div>
-        <div className="r">
-          <StatePip status={state.status} />
-          <span className={`ap${statusTone(state.status)}`}>{state.label}</span>
-          <WorkerTag worker="local" away={away} />
-          {notice && <NoticeTag notice={notice} />}
-          <span className="grow" />
-          <span className="ap faint">{ago(session.updated_ms, now)}</span>
+        <StatePip status={state.status} />
+        <div className="cx-body">
+          <div className="cx-line">
+            <span className="t">{title}</span>
+            <span className="cx-dots" aria-hidden="true" />
+            <span className="ap faint cx-when">{ago(session.updated_ms, now)}</span>
+          </div>
+          <div className="r">
+            <span className={`ap${statusTone(state.status)}`}>{state.label}</span>
+            <WorkerTag worker="local" away={away} />
+            {agents.length > 0 && !state.label.includes('agent') && <span className="ap faint">{agents.length === 1 ? '1 agent' : `${agents.length} agents`}</span>}
+            {notice && <NoticeTag notice={notice} />}
+          </div>
         </div>
       </button>
       <DeleteButton what="chat" detail="the conversation and its history go; this cannot be undone"

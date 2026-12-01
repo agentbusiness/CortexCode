@@ -66,6 +66,9 @@ pub mod methods {
     pub const CLONE: &str = "vcs.clone";
     /// [`super::DevFolderParams`] -> [`super::GithubStatus`]. The folder new clones go into.
     pub const DEV_FOLDER_SET: &str = "vcs.dev_folder.set";
+    /// [`super::RootParams`] -> [`super::RemoteResult`]: where the folder's `origin` points.
+    /// Never contacts it.
+    pub const REMOTE: &str = "vcs.remote";
 
     // A runner's work on its own clones (`runner@1`): a bare mirror of a source, one working tree
     // per job. Called by host code only; `root`/`repo` is a working tree or a bare repository.
@@ -537,6 +540,14 @@ pub struct GithubPr {
 pub struct Credential {
     pub login: String,
     pub token: String,
+}
+
+/// The address of a folder's `origin`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct RemoteResult {
+    /// None: the folder is no git repository, or has no `origin`.
+    #[serde(default)]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

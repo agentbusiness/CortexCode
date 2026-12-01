@@ -65,19 +65,22 @@ pub mod topics {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct PrepareParams {
     pub job_id: String,
-    /// The repository's short id (`cortexterm`): the folder under the runner's work folder.
+    /// The repository's short id (`cortexterm`): the name of its mirror, which the manager reads
+    /// and releases from.
     pub repo: String,
-    /// The git remote of the main line.
+    /// The git remote of the main line. The job works in the folder of the project that has it
+    /// as its `origin`; with no such project, in a clone of it in the dev folder, which stays.
     pub url: String,
     /// The main branch.
     pub main: String,
-    /// `cm/<package>-<slug>`.
+    /// Not used: the job works on the branch its folder is on and makes none of its own.
+    #[serde(default)]
     pub branch: String,
-    /// The commit to start from; empty: the main branch's head after the fetch.
+    /// Not used: the job starts from the folder's head.
     #[serde(default)]
     pub base: String,
-    /// Who the job's commits are made as (author and committer). Both empty: git's own identity
-    /// on this computer.
+    /// Who the commits are made as in a clone this call makes. A folder that was there before
+    /// keeps its own identity.
     #[serde(default)]
     pub commit_name: String,
     #[serde(default)]
@@ -92,7 +95,7 @@ pub struct PrepareParams {
 pub struct Prepared {
     pub project_id: String,
     pub root: String,
-    /// The commit the worktree starts from.
+    /// The folder's head when the job was prepared: what its commits come after.
     pub base: String,
 }
 

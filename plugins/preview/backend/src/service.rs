@@ -401,11 +401,18 @@ impl Core {
 
     async fn command_set(&self, p: CommandSetParams) -> Result<PreviewResult, RpcError> {
         let name = p.name.trim().to_owned();
-        let command = p.command.trim().to_owned();
-        if name.is_empty() || command.is_empty() {
-            return Err(RpcError::invalid_params("give the service's name and the command that starts it, for example: web, npm run dev"));
+        let mut command = p.command.trim().to_owned();
+        let mut url = p.url.map(|url| url.trim().to_owned()).filter(|url| !url.is_empty());
+        // Only an address (`http://127.0.0.1:8080/`): an app the person runs themself, shown from
+        // there and never started here.
+        if !command.contains(char::is_whitespace) && crate::net::parse(&command).is_some() {
+            url = Some(std::mem::take(&mut command));
         }
-        let url = p.url.map(|url| url.trim().to_owned()).filter(|url| !url.is_empty());
+        if name.is_empty() || (command.is_empty() && url.is_none()) {
+            return Err(RpcError::invalid_params(
+                "give the service's name and the command that starts it (web, npm run dev), or the address of an app the person starts themself (web, http://127.0.0.1:8080/)",
+            ));
+        }
         if let Some(url) = &url
             && crate::net::parse(url).is_none()
         {
@@ -574,6 +581,12 @@ async fn manage(core: Arc<Core>, mut rx: mpsc::UnboundedReceiver<Msg>) {
                     Some(job) => {
                         let mut entry = Entry::new(record.clone());
                         entry.control = Some(supervisor::spawn(core.clone(), record, None, Some(job)));
+                        entries.insert(entry.record.preview.preview_id.clone(), entry);
+                    }
+                    // An app the person runs (no command, an address): looked after again.
+                    None if record.preview.command.is_empty() && !record.preview.url.is_empty() => {
+                        let mut entry = Entry::new(record.clone());
+                        entry.control = Some(supervisor::spawn_attached(core.clone(), record));
                         entries.insert(entry.record.preview.preview_id.clone(), entry);
                     }
                     // Nothing runs it: it is stopped, and says so.

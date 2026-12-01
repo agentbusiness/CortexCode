@@ -24,7 +24,7 @@ use crate::command::{self, Inputs};
 use crate::net;
 use crate::output::Reader;
 use crate::service::{Core, Msg};
-use crate::sources::Spec;
+use crate::sources::{Program, Spec};
 use crate::store::PreviewRecord;
 use crate::tab::Tab;
 use cc_protocol::contracts::now_ms;
@@ -97,11 +97,21 @@ pub fn fresh(plan: &Plan) -> PreviewRecord {
 /// Start the supervisor of `record`: with `adopt`, it watches that job (left by an earlier run of
 /// the plugin); else it starts the plan (the project's current one when none is given).
 pub fn spawn(core: Arc<Core>, record: PreviewRecord, plan: Option<Plan>, adopt: Option<String>) -> mpsc::UnboundedSender<Control> {
+    spawn_as(core, record, plan, adopt, false)
+}
+
+/// Look again after an app the person runs (left ready by an earlier run of the plugin). Nothing
+/// is started: when the project now gives it a command, it says so and waits to be run.
+pub fn spawn_attached(core: Arc<Core>, record: PreviewRecord) -> mpsc::UnboundedSender<Control> {
+    spawn_as(core, record, None, None, true)
+}
+
+fn spawn_as(core: Arc<Core>, record: PreviewRecord, plan: Option<Plan>, adopt: Option<String>, attach_only: bool) -> mpsc::UnboundedSender<Control> {
     let (control_tx, control) = mpsc::unbounded_channel();
     let (writer, records) = mpsc::unbounded_channel();
     tokio::spawn(write(core.clone(), records));
     let tab = Tab::kept(record.preview.tab_id.clone(), record.route.clone());
-    let supervisor = Supervisor { core, record, plan, control, writer, reader: Reader::default(), tab, quick: 0, stamping: true, stamp_off: false, port_used: false, configured_free: false };
+    let supervisor = Supervisor { core, record, plan, control, writer, reader: Reader::default(), tab, quick: 0, stamping: true, stamp_off: false, port_used: false, configured_free: false, attach_only };
     tokio::spawn(supervisor.run(adopt));
     control_tx
 }
@@ -133,6 +143,17 @@ struct Ending {
     gone: bool,
 }
 
+/// What a start gave.
+enum Launched {
+    /// The tools plugin's job that runs the command.
+    Job(String),
+    /// Nothing was started: the person runs the app, and it answers at this address.
+    Attached(String),
+}
+
+/// Looks in a row without an answer before a shown app counts as no longer answering.
+const MISSES: u32 = 3;
+
 /// What comes after.
 enum Next {
     Again,
@@ -157,6 +178,8 @@ struct Supervisor {
     port_used: bool,
     /// The configured address's port was free when the run started (what answers there is ours).
     configured_free: bool,
+    /// The next start may only look after an app the person runs, never run a command.
+    attach_only: bool,
 }
 
 fn event(kind: &str, text: String, url: Option<String>, source: Option<String>) -> PreviewEvent {
@@ -212,7 +235,11 @@ impl Supervisor {
                 None => {
                     self.set(status::STARTING, self.ready_note());
                     match self.launch().await {
-                        Ok(job_id) => job_id,
+                        Ok(Launched::Job(job_id)) => job_id,
+                        Ok(Launched::Attached(url)) => match self.attend(url).await {
+                            Next::Again => continue,
+                            Next::Stop(done) => return self.stopped(None, done).await,
+                        },
                         Err(note) => {
                             self.set(status::FAILED, Some(note));
                             match self.idle().await {
@@ -293,8 +320,49 @@ impl Supervisor {
         false
     }
 
-    /// Start one run; the job's id, or why it cannot run, in plain words.
-    async fn launch(&mut self) -> Result<String, String> {
+    /// Look after an app the person runs: wait for its address, show it while it answers. It is
+    /// never started, restarted or ended from here; a stop only closes its tab.
+    async fn attend(&mut self, url: String) -> Next {
+        let silent = format!("Nothing answers at {url}. This app is not started from here: the person starts it, and it shows here as soon as it answers.");
+        let mut ready = false;
+        let mut misses = 0;
+        loop {
+            if net::answers(&url).await {
+                misses = 0;
+                if ready {
+                    self.look_after_tab().await;
+                } else {
+                    ready = true;
+                    self.show_ready(net::reachable_url(&url)).await;
+                }
+            } else {
+                misses += 1;
+                // Not answering yet, or no longer (one slow answer is not that).
+                if (ready && misses >= MISSES) || (!ready && self.record.preview.status != status::FAILED) {
+                    ready = false;
+                    self.set(status::FAILED, Some(silent.clone()));
+                }
+            }
+            let pause = if ready { LOOK_READY } else { LOOK_STARTING };
+            tokio::select! {
+                control = self.control.recv() => match control {
+                    Some(Control::Stop(done)) => return Next::Stop(Some(done)),
+                    Some(Control::Restart(plan)) => {
+                        if plan.is_some() {
+                            self.plan = plan;
+                        }
+                        return Next::Again;
+                    }
+                    None => return Next::Stop(None),
+                },
+                _ = tokio::time::sleep(pause) => {}
+            }
+        }
+    }
+
+    /// Start one run: the job that runs it (or the address of an app the person runs), or why it
+    /// cannot run, in plain words.
+    async fn launch(&mut self) -> Result<Launched, String> {
         let plan = match self.plan.clone() {
             Some(plan) => plan,
             None => match self.core.plan_of(&self.record).await {
@@ -310,6 +378,22 @@ impl Supervisor {
         self.record.preview.project_id = plan.project_id.clone();
         self.record.preview.workspace = plan.workspace.clone();
         self.record.position = plan.position;
+
+        if plan.spec.program == Program::Attach {
+            let url = plan.spec.url.clone().ok_or_else(|| format!("This project gives no address for {}. Say once in the chat where it answers.", plan.spec.name))?;
+            // Not ours: nothing kept here may ever be used to end it ([`Supervisor::free_ours`]).
+            self.record.pid = None;
+            self.record.preview.job_id = None;
+            self.record.preview.command = String::new();
+            self.record.preview.port = net::parse(&url).map(|address| address.port);
+            self.record.preview.stamped = false;
+            self.reader.reset();
+            self.attach_only = false;
+            return Ok(Launched::Attached(url));
+        }
+        if std::mem::take(&mut self.attach_only) {
+            return Err(format!("How {} is run changed while the app was closed. Run it again to start it.", plan.spec.name));
+        }
 
         // A process of ours that still holds the last port (a server left from an earlier run).
         if let (Some(pid), Some(port)) = (self.record.pid, self.record.preview.port)
@@ -368,7 +452,7 @@ impl Supervisor {
         self.port_used = built.port_used;
         self.reader.reset();
         self.set(status::STARTING, self.ready_note());
-        Ok(job_id)
+        Ok(Launched::Job(job_id))
     }
 
     /// Read what the job printed since the last read; whether there was anything new.
@@ -429,6 +513,11 @@ impl Supervisor {
         {
             self.record.pid = Some(pid);
         }
+        self.show_ready(url).await;
+    }
+
+    /// The preview answers at `url`: said, and shown in its tab.
+    async fn show_ready(&mut self, url: String) {
         self.record.preview.url = url.clone();
         self.set(status::READY, self.ready_note());
         if self.shown() {

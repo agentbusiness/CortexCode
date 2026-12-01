@@ -76,6 +76,10 @@ preview's state, address, tab or note changes.
    `web` line, else the first language plugin `Server` that applies (`lang::servers::first`). The
    person's commands then replace a service of the same name or add one. `devcontainer.json`'s
    `forwardPorts` are the port tried first by a service without one.
+   A service with an address and no command (a launch configuration with `url` and no
+   `runtimeExecutable`; a person's command that is only an address) is an app the person runs:
+   steps 2 to 4 do not apply, the preview waits for the address, shows it in its tab while it
+   answers and says `Nothing answers at <url>` while it does not. It is never started or ended.
 2. **Port.** The configured or hinted port when free, else one the system gives; passed as `PORT`
    and in the command (`--port`, `-p`, `PORT=`, `http.server`, `runserver`; `--port` added for a
    known dev server). A port held by the process this preview recorded is freed; another program's

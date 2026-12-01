@@ -36,11 +36,13 @@ pub struct Job {
     pub repo: String,
     pub url: String,
     pub main: String,
+    /// The branch the job's folder is on.
     pub branch: String,
-    /// The commit of the main branch the job's branch starts from (after a rebase: the new one).
+    /// The folder's head when the job was prepared (after a rebase: the commit under the job's).
     pub base: String,
-    /// The job's worktree.
+    /// The folder the job works in: the person's project, or the source's clone in the dev folder.
     pub root: String,
+    /// Empty. (A job of an earlier version worked in a worktree of this mirror.)
     pub mirror: String,
     pub project_id: String,
     /// The session of the job's newest run; empty until `runner.start`.
