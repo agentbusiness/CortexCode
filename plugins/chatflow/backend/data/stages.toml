@@ -10,7 +10,7 @@ label = "chatflow-data 1"
 
 # Stage rules in each role's byte-stable system prompt, in order: only what that role's calls need.
 # A stage outside its role's list carries its rules in its own trailing stage message: the one-shot
-# grammar stages (ROUTE, DECIDE, CHECKS, PLAN, PLAN_EDIT, REVIEW, ACCEPT, MOCKUP, STYLE, NEW) run once per occurrence, so
+# grammar stages (ROUTE, DECIDE, CHECKS, PLAN, PLAN_EDIT, ACCEPT, MOCKUP, STYLE, NEW) run once per occurrence, so
 # their rules cost about 100-300 uncached prefill tokens there instead of context on every call.
 [protocol]
 # Chat sessions: the stages whose calls repeat within a turn (the work loop's steps, a question's
@@ -69,13 +69,9 @@ task = "low"
 step = "low"
 
 [limits]
-# Times the plan of a decided change is written again, per turn: a task ended badly, or REVIEW found
-# the tasks still to do no longer fit (the done tasks stay; the rest is planned anew).
+# Times the plan of a decided change is written again, per turn: a task ended badly (the done tasks
+# stay; the rest is planned anew).
 replans = 3
-# Times REVIEW may write the tasks still to do again after a task that ended well, per plan. Its own
-# count: a review is not a failure, and counted as one it used up the replans (seen: three reviews,
-# then a stuck task with no replan left, the tasks after it never started and the work reported).
-reviews = 3
 # Times ACCEPT may send the work on because an ask of the user is not shown met, per plan. Its own
 # count: with the replans spent on reviews and failures, acceptance never ran and the work was
 # reported done unchecked against what was asked.
@@ -218,14 +214,6 @@ sampling = "decision"
 [stage.DECIDE]
 rules = ["decide", "check_rules"]
 schema = "schemas/decide.json"
-effort = "none"
-sampling = "decision"
-
-# After a task that ended well, before the next: do the tasks still to do fit what the work
-# showed? `replan` yes writes them again (within `reviews`).
-[stage.REVIEW]
-rules = "review"
-schema = "schemas/review.json"
 effort = "none"
 sampling = "decision"
 

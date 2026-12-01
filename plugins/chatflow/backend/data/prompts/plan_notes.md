@@ -2,11 +2,12 @@
 id: plan_notes
 stage: PLAN_NOTES
 ---
-A plan is written next. Think the work through first and write your notes, a dozen short lines at most, no code. Do not call tools.
+Think the work through, then write your plan in your own words: short lines, no code. Do not call tools.
 
 1. What must be true when the work is done: each thing the user asked, in their words.
-2. The parts of the work and the order to build them in: what each part needs from the one before it.
-3. What is not known yet, and how each unknown is found out: a read, a search, a small try.
-4. What the user asked to run or test, if anything: nothing else is run.
+2. What you know and what you only guess. A guess is written as a guess, with the read or the small try that checks it.
+3. For a failure: where its cause may be and how you find it. The fix goes where the cause is, never where the error shows.
+4. The steps, numbered, each building on the one before.
+5. What the user asked to run or test, if anything: nothing else is run.
 
-Example: "Asked: a CSV export of the report, with a header line. Parts: the export function, then the report command's new option. Unknown: how the report holds its rows; read the report module first. Run: nothing asked."
+Example: "Asked: a CSV export of the report, with a header line. Known: the report command is in src/report.rs. Guess: the rows are a Vec of structs; read the report module to check. Steps: 1. read how the report holds its rows; 2. write the export function; 3. add the report command's option. Run: nothing asked."

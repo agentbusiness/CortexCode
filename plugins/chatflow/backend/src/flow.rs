@@ -277,9 +277,12 @@ fn derive_work(entries: &[JournalEntry], run_id: &str, read_rounds_limit: usize)
         "DO" if note_after(&run, last.seq, "act_done") => Stage::Reply,
         // The auto plan's tasks went to agents at once (computers were free for them).
         "DO" if note_after(&run, last.seq, "implement_done") => Stage::Done,
-        // A decided change is planned first, then carried out one step at a time (an IMPLEMENT
-        // decision comes from a plan already and runs as one loop).
+        // A change here is planned in the model's own words (PLAN_NOTES: free thinking, numbered
+        // steps) and carried out in one loop that keeps that plan in its notebook. A plan record
+        // of tasks is written only where a machine needs one: a lead session's agents (`notes_done`
+        // is never written there) and a runner job's manager plan (recorded before this decision).
         "DO" if str_field(&last.data, "stage") == "decide" => match plan::for_run(entries, run_id).filter(|(seq, _)| *seq > last.seq) {
+            None if note_after(&run, last.seq, "notes_done") => Stage::Act { decision_seq: last.seq, step: None },
             None => Stage::Plan { decision_seq: last.seq, auto: true },
             Some((_, plan)) => {
                 let total = plan.tasks.len() as u32;
@@ -738,31 +741,15 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                 let mut planned = step.and_then(|n| plan::for_run(&entries, &env.run_id).map(|(seq, plan)| (seq, plan, n)));
                 let (task, step_spec) = match planned.as_mut() {
                     Some((plan_seq, plan, n)) => {
-                        // The plan's checks stand only after the same baseline the foreground
-                        // path runs (CHECKS drops a check that cannot judge the work, e.g. a
-                        // test runner with no tests in this workspace); run once per run, then
-                        // each task keeps the checks that stood.
-                        // A check that names an approved screen is no command: it has no baseline to
-                        // run and stays with its task.
-                        let mut proposed: Vec<String> = crate::mockups::commands_only(&decision.checks);
-                        for task in plan.tasks.iter().filter(|task| task.task_id.is_none()) {
-                            for check in task.checks.iter().filter(|check| !crate::mockups::is_screen_check(check)) {
-                                if !proposed.contains(check) {
-                                    proposed.push(check.clone());
-                                }
-                            }
-                        }
-                        let stood: Vec<String> = if proposed.is_empty() {
-                            Vec::new()
-                        } else {
-                            contract::commands(&crate::checks::refine(env, journal, &contract::contract_from(&proposed)).await?)
-                        };
+                        // The host runs no check command (owner, 2026-12-01): a task keeps only its
+                        // screen checks (an approved mockup's screen, compared by the host). A
+                        // baseline that ran the plan's commands added checks the notes had ruled
+                        // out and a "Make every check pass" task (seen: a killed `cargo test` kept
+                        // as a check, and the task spent itself on test feature flags).
                         for task in plan.tasks.iter_mut().filter(|task| task.task_id.is_none()) {
-                            task.checks.retain(|check| crate::mockups::is_screen_check(check) || stood.contains(check));
+                            task.checks.retain(|check| crate::mockups::is_screen_check(check));
                         }
-                        // What the baseline revised (new commands) joins the last task.
-                        let last_checks: Vec<String> = stood.iter().filter(|check| !plan.tasks.iter().any(|task| task.checks.contains(check))).cloned().collect();
-                        materialize_plan_tasks(env, journal, *plan_seq, plan, &last_checks).await?;
+                        materialize_plan_tasks(env, journal, *plan_seq, plan, &[]).await?;
                         let planned_task = plan.tasks.get(*n as usize - 1).cloned().unwrap_or_default();
                         let task_id = planned_task.task_id.clone().ok_or_else(|| RpcError::internal("the plan's task was not made"))?;
                         let task: Task = env
@@ -939,15 +926,9 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                                 }
                             }
                             if !last && outcome_name == "done" {
-                                // Before the next task: do the tasks still to do fit what this one
-                                // showed (an error elsewhere, a wrong assumption)? If not, they are
-                                // written again now, not after one of them fails.
-                                if plan.reviews < env.data.limits.reviews
-                                    && let Some(found) = review_plan(env, journal, &plan, n).await
-                                {
-                                    set_stage(env, journal, status_seq, "plan").await?;
-                                    write_plan(env, journal, PlanMode::Replan { plan_seq, failed: n, outcome: outcome_name.clone(), summary: found }).await?;
-                                }
+                                // No REVIEW between tasks (owner, 2026-12-01): the model's notebook
+                                // carries what the work showed, and a rewrite of the tasks still to
+                                // do brought back a duplicate task REVIEW itself had named done.
                                 // The next task starts from its own context: this task's steps
                                 // become one note (its calls, the files it changed, its last test
                                 // run), and the next step message lists its reply under "Done so
@@ -1147,13 +1128,20 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
             }
             Stage::Plan { auto, .. } => {
                 set_stage(env, journal, status_seq, "plan").await?;
-                // A lead session's plan is written by a frontier planning agent (`write_plan`),
-                // and every one of its tasks goes to agents (`parallel_implementation`).
-                run_plan(env, journal, auto).await?;
-                if auto {
-                    parallel_implementation(env, journal).await?;
+                // A change carried out here: the plan is the model's own notes, and the work runs
+                // as one loop (seen: the structured plan turned the notes' guesses into facts,
+                // added checks the notes had ruled out and brought back a duplicate task).
+                if auto && !env.lead {
+                    work_notes(env, journal).await
+                } else {
+                    // A lead session's plan is written by a frontier planning agent (`write_plan`),
+                    // and every one of its tasks goes to agents (`parallel_implementation`).
+                    run_plan(env, journal, auto).await?;
+                    if auto {
+                        parallel_implementation(env, journal).await?;
+                    }
+                    Ok(())
                 }
-                Ok(())
             }
             Stage::Implement { route_seq } => {
                 set_stage(env, journal, status_seq, "implement").await?;
@@ -1305,30 +1293,6 @@ async fn fresh_start(env: &RunEnv, journal: &mut Journal, task_id: &str, n: u32,
         )
         .await?;
     Ok(())
-}
-
-/// REVIEW after plan task `n` ended well: what the work showed that the tasks still to do do not
-/// expect, when the model says they must change. A REVIEW that cannot be read changes nothing.
-async fn review_plan(env: &RunEnv, journal: &mut Journal, plan: &plan::Plan, n: u32) -> Option<String> {
-    let shape = env.data.shape("REVIEW").cloned()?;
-    let title = plan.tasks.get(n as usize - 1).map(|task| task.title.clone()).unwrap_or_default();
-    let rest: Vec<String> = plan
-        .tasks
-        .iter()
-        .filter(|task| task.n > n)
-        .map(|task| env.data.text("review_task", &[("n", &task.n.to_string()), ("title", &task.title), ("brief", task.brief.trim())]))
-        .collect();
-    let live = env.data.text("review_live", &[("n", &n.to_string()), ("title", &title), ("tasks", &rest.join("\n"))]);
-    match decide_json::<schemas::Review>(env, journal, "REVIEW", &shape, &live).await {
-        Ok((review, _)) => {
-            let found = review.found.trim();
-            (review.replan.trim() == "yes" && !found.is_empty()).then(|| found.to_owned())
-        }
-        Err(error) => {
-            tracing::warn!(%error, "the REVIEW decision could not be read; the plan stays");
-            None
-        }
-    }
 }
 
 /// STEER: whether what the user wrote during task `n` only asks how the work goes. A decision that
@@ -2380,8 +2344,8 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         (PlanMode::Replan { outcome, .. }, Some(previous)) => {
             let mut replanned = plan::replanned(previous, doc, tasks, output.note.trim());
             // Only a task that ended badly uses up the replans. The user's word is not a failure;
-            // a review after a task that ended well and an ask not shown met each have their own
-            // count (`limits.reviews`, `limits.accepts`).
+            // the runner's review before task 1 and an ask not shown met (`limits.accepts`) each
+            // have their own count.
             match outcome.as_str() {
                 "steered" | "review" => replanned.replans = previous.replans,
                 "done" => {
@@ -2532,6 +2496,22 @@ async fn plan_notes(env: &RunEnv, journal: &mut Journal, live: &str) -> Result<(
     let call = env.call(PLAN_NOTES, &env.data.effort.default, messages, None, Some(json!("none")), next_step(journal, &env.run_id), true);
     let any = env.stops.any();
     llm::chat(journal, call, &any).await.map(|_| ())
+}
+
+/// A change carried out here: the model plans it in its own words (PLAN_NOTES, numbered steps)
+/// and the work loop carries those notes out (`notes_done` sends the flow to it). No plan record,
+/// no review between steps: the model's notebook keeps the plan current as the work shows more.
+async fn work_notes(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcError> {
+    let entries = journal.entries_vec();
+    let first_live = first_plan_live(env, &entries).await;
+    let live = joined(&[
+        direction(&env.data, &entries),
+        first_live,
+        asks_live(&env.data, &entries, &env.run_id, "plan_asks", false),
+        env.data.text("notes_live", &[]),
+    ]);
+    plan_notes(env, journal, &live).await?;
+    journal.note(&env.run_id, "notes_done", "", false).await.map(|_| ())
 }
 
 /// An earlier plan of this conversation still at work in the folder when a new plan is about to

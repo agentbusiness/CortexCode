@@ -359,23 +359,15 @@ impl Footing {
     }
 }
 
-/// The law of a step, last in its prompt: how far it thinks at its level, then the notebook
-/// (as last written, or the order to write it), ending on the step to take. The level alone is
-/// one sentence the template adds and the model passed over (seen: steps at `low` thinking 90k
-/// characters, drafting a whole file, then making one `grep`); the notebook rule alone, far up in
-/// the rules, was never followed (no notebook in 350 steps).
-fn step_law(data: &Dataset, effort: &str, entries: &[JournalEntry]) -> String {
-    let level = match effort {
-        "none" => "think_law_none",
-        "low" => "think_law_low",
-        "medium" => "think_law_medium",
-        _ => "think_law_high",
-    };
-    let notebook = match crate::projection::notebook_of(entries) {
+/// What closes every step's prompt: the model's notebook (its plan and what it found), as last
+/// written or the cue to write it, ending on the step to take. No rule about how to think: the
+/// per-level thinking laws ("never draft code in your thinking", "each step costs a minute") held
+/// a good coder back (owner, 2026-12-01).
+fn step_law(data: &Dataset, entries: &[JournalEntry]) -> String {
+    match crate::projection::notebook_of(entries) {
         Some(text) => data.text("notebook", &[("notebook", &text)]),
         None => data.text("notebook_missing", &[]),
-    };
-    format!("{}\n\n{notebook}", data.text(level, &[]))
+    }
 }
 
 fn of_run<'a>(entries: &'a [JournalEntry], run_id: &'a str) -> impl Iterator<Item = &'a JournalEntry> + 'a {
@@ -1529,15 +1521,14 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
         // a run decided `high` thought 20k tokens before each read, an hour for two edits).
         let effort = footing.effort(&spec.effort, &env.data.effort);
         footing = Footing::Act;
-        let law_effort = env.data.effort_for(stage, &effort);
-        // Last, where the step is decided: the law of its thinking level and the notebook, inside
+        // Last, where the step is decided: the notebook (the model's own plan and findings), inside
         // the stage message, the one message replaced per call. As a message of its own after it,
         // the stage message became history the engine checkpointed and the next call no longer
         // had, so every step re-read all but the system block (seen: 9504 of 100k reused). It is
         // part of the prompt the fit counts: added after the count, it was never measured.
         let step_prompt = |entries: &[JournalEntry]| {
             let mut messages = prompt(entries);
-            let law = step_law(&env.data, &law_effort, entries);
+            let law = step_law(&env.data, entries);
             match messages.last_mut() {
                 Some(last) if last.role == "user" && last.parts.is_empty() => last.content = format!("{}\n\n{law}", last.content),
                 _ => messages.push(crate::projection::host_message(&env.data, &law)),

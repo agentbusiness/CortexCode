@@ -522,15 +522,6 @@ pub struct Decision {
     pub note: String,
 }
 
-/// REVIEW: after a task, whether the tasks still to do fit what the work showed.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct Review {
-    #[serde(default)]
-    pub found: String,
-    #[serde(default)]
-    pub replan: String,
-}
-
 /// ACCEPT: when every task of a plan is done, each ask of the user judged by what the runs printed.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Accept {

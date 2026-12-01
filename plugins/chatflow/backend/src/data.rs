@@ -55,7 +55,6 @@ const EMBEDDED: &[(&str, &str)] = &[
     // EXPERIMENT (2026-10-19, rule checks): see `[stage.DO]` in stages.toml to switch it off.
     ("prompts/experiment_rule_checks.md", include_str!("../data/prompts/experiment_rule_checks.md")),
     ("prompts/plan_fields.md", include_str!("../data/prompts/plan_fields.md")),
-    ("prompts/review.md", include_str!("../data/prompts/review.md")),
     ("prompts/manage.md", include_str!("../data/prompts/manage.md")),
     ("prompts/accept.md", include_str!("../data/prompts/accept.md")),
     ("prompts/steer.md", include_str!("../data/prompts/steer.md")),
@@ -72,7 +71,6 @@ const EMBEDDED: &[(&str, &str)] = &[
     ("schemas/new_backend.json", include_str!("../data/schemas/new_backend.json")),
     ("schemas/accept.json", include_str!("../data/schemas/accept.json")),
     ("schemas/steer.json", include_str!("../data/schemas/steer.json")),
-    ("schemas/review.json", include_str!("../data/schemas/review.json")),
     ("schemas/manage.json", include_str!("../data/schemas/manage.json")),
     ("schemas/router.json", include_str!("../data/schemas/router.json")),
     ("schemas/decide.json", include_str!("../data/schemas/decide.json")),
@@ -89,7 +87,7 @@ pub const ROLES: &[&str] = &[ROLE_CHAT, ROLE_AGENT];
 pub const ROLE_CHAT: &str = "chat";
 pub const ROLE_AGENT: &str = "agent";
 /// Stages the flow runs; each must be configured.
-pub const STAGES: &[&str] = &["ROUTE", "DECIDE", "CHECKS", "REPLY", "DO", "TASK", "ASK", "PLAN", "PLAN_EDIT", "KNOWLEDGE", "LEARN", "PROCEDURE", "DESCRIBE", "CONTRACT", "REVIEW", "MANAGE", "ACCEPT", "STEER", "PLAN_NOTES", "MOCKUP", "DRAW", "STYLE", "SECTION", "NEW", "NEW_BACKEND"];
+pub const STAGES: &[&str] = &["ROUTE", "DECIDE", "CHECKS", "REPLY", "DO", "TASK", "ASK", "PLAN", "PLAN_EDIT", "KNOWLEDGE", "LEARN", "PROCEDURE", "DESCRIBE", "CONTRACT", "MANAGE", "ACCEPT", "STEER", "PLAN_NOTES", "MOCKUP", "DRAW", "STYLE", "SECTION", "NEW", "NEW_BACKEND"];
 /// Fields the flow reads from each constrained stage's output, and the values it can act on.
 /// (stage, fields it reads, the enum field and the values the flow can act on).
 type SchemaNeed = (&'static str, &'static [&'static str], Option<(&'static str, &'static [&'static str])>);
@@ -102,7 +100,6 @@ const SCHEMA_NEEDS: &[SchemaNeed] = &[
     ("KNOWLEDGE", &["items"], None),
     ("LEARN", &["useful"], Some(("useful", &["no", "yes"]))),
     ("PROCEDURE", &["name", "applicability", "steps", "useful"], Some(("useful", &["no", "yes"]))),
-    ("REVIEW", &["found", "replan"], Some(("replan", &["no", "yes"]))),
     ("MANAGE", &["actions", "replan"], Some(("replan", &["no", "yes"]))),
     ("ACCEPT", &["asks"], None),
     ("STEER", &["kind"], Some(("kind", &["question", "change"]))),
@@ -156,10 +153,6 @@ fn default_task_effort() -> String {
 
 fn default_replans() -> u32 {
     2
-}
-
-fn default_reviews() -> u32 {
-    3
 }
 
 fn default_accepts() -> u32 {
@@ -256,10 +249,6 @@ pub struct Limits {
     /// Times the plan of a decided change is written again after a task ended badly, per turn.
     #[serde(default = "default_replans")]
     pub replans: u32,
-    /// Times REVIEW may write the tasks still to do again after a task that ended well, per plan
-    /// (its own count, so reviews never use up the replans a failed task needs).
-    #[serde(default = "default_reviews")]
-    pub reviews: u32,
     /// Times ACCEPT may send the work on because an ask is not shown met, per plan (its own count,
     /// so the work is always checked against what the user asked, whatever was replanned before).
     #[serde(default = "default_accepts")]

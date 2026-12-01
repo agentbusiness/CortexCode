@@ -53,8 +53,16 @@ Every prompt, stage message, tool result, skill and flow decision is written wit
   list and says how every result reads.
 - Tool results carry only the answer: no headers that repeat the request, no counts, ids, sizes or
   timings nobody acts on, no internal jargon. A failure ends with its next step.
-- Plans: the tasks are the steps (no second list); after each task a short REVIEW asks whether the
-  tasks still to do fit what the work showed, and writes them again when not.
+- Plans: a change carried out here is planned in the model's own words (PLAN_NOTES: what was
+  asked, what is known and what is only guessed, numbered steps) and carried out in one loop whose
+  notebook keeps that plan current. A structured plan of tasks is written only where a machine
+  needs one (a plan the user reviews first, a lead session's agents, a runner job's manager plan),
+  with no review between tasks.
+- Honesty is the law in every work prompt: fix the cause, never hide an issue (silencing,
+  filtering, special-casing an error); no stubs, fallbacks or no-op branches in place of the real
+  part; a guess is not a fact; a probe of the model's own is never proof; the report says what is
+  fixed, what is not and what was guessed. Changing nothing is a valid result: no host text pushes
+  the model to edit.
 - Skills: line 1 is the catalog summary (when the skill helps, at most 100 characters), then a blank
   line, then concrete steps and commands; no worked scenario examples in procedural skills (the
   model copies their shape). See `docs/SKILLS-BRIEF.md`.
