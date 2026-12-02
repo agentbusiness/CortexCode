@@ -17,7 +17,7 @@ without it a preview runs and reports its build errors, and opens its tab when t
 | Path | What |
 |---|---|
 | `plugin.toml` | identity, build command and output, provides / publishes / uses, the UI package, `data/` |
-| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit` and `cc-stats-kit` by path), binary `cc-preview`: category `preview`, contract `preview@1` |
+| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit` and `cortex-stats-kit` by path), binary `cc-preview`: category `preview`, contract `preview@1` |
 | `ui/card/` | `card.preview@1`: the project's services in the card, Run the app, Show, Restart, Stop, the failure card with Fix this |
 | `data/skills/` | `preview-run`: how the model sees the running app, reads its errors, restarts it, and asks once how it runs |
 | `data/stamp/vite-stamp.mjs` | the dependency-free Vite plugin that stamps every intrinsic element with `data-cx-src="<path>:<line>:<col>"` in development |

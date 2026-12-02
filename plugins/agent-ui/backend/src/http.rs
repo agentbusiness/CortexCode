@@ -19,6 +19,7 @@
 
 use crate::agui::{Mapper, ends_run};
 use cc_protocol::contracts::frame::{flows, methods as frame, topics};
+use cc_protocol::contracts::own::flows as own_flows;
 use cc_protocol::contracts::now_ms;
 use cc_protocol::{Ctx, RpcError};
 use serde_json::{Value, json};
@@ -300,7 +301,7 @@ async fn serve(stream: TcpStream, shared: &Shared) -> std::io::Result<()> {
                 thread_id: word("threadId"),
                 run_id: word("runId"),
                 mode: if auto { "auto" } else { "ask" },
-                flow: session.get("flow").and_then(Value::as_str).filter(|flow| !flow.is_empty()).unwrap_or(flows::CODING).to_owned(),
+                flow: own_flows::flow_or_default(session.get("flow").and_then(Value::as_str).unwrap_or_default()).to_owned(),
             };
             stream_events(stream, shared, session_id, &cors, Some(posted)).await
         }

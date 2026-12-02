@@ -656,7 +656,7 @@ const REAP_EVERY: Duration = Duration::from_secs(60);
 
 /// Serve `pack` to the frame until it shuts the plugin down; returns the process exit code.
 pub fn run_pack<P: LanguagePack>(pack: P) -> i32 {
-    cc_stats_kit::start("CORTEX_LOG", "warn", &format!("cc-lang-{}", pack.id()), env!("CARGO_PKG_VERSION"));
+    cortex_stats_kit::start("CORTEX_LOG", "warn", &format!("cc-lang-{}", pack.id()), env!("CARGO_PKG_VERSION"));
     let category = format!("lang-{}", pack.id());
     let runtime = match tokio::runtime::Builder::new_multi_thread().enable_all().build() {
         Ok(runtime) => runtime,

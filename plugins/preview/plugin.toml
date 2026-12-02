@@ -1,6 +1,6 @@
 # CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
 # data, UI packages and README together, separable into its own repository (only cc-protocol,
-# cc-lang-kit, cc-stats-kit and @cortex/sdk come from outside). `cortex-pack` builds the folder and
+# cc-lang-kit, cortex-stats-kit and @cortex/sdk come from outside). `cortex-pack` builds the folder and
 # packs it into a portable .ccplugin; the frame runs it only as an installed package.
 # Paths are relative to this folder.
 

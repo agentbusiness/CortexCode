@@ -1,3 +1,3 @@
 //! The Linux write sandbox (Landlock): kept in the shared `sandbox-kit`, re-exported here.
 
-pub use cc_sandbox_kit::landlock::*;
+pub use cortex_sandbox_kit::landlock::*;

@@ -281,11 +281,11 @@ impl Frame {
     /// The flows installed here (plugins of the `chatflow` family, enabled), CortexCode's own
     /// first; none installed: the coding flow.
     pub fn installed_flows(&self) -> Vec<String> {
-        use cc_protocol::contracts::frame::flows;
+        use cc_protocol::contracts::{frame::flows, own};
         let mut installed: Vec<String> = self.sup.slots().iter().filter(|slot| !slot.is_disabled()).filter_map(|slot| flows::flow_of(&slot.category).map(str::to_owned)).collect();
-        installed.sort_by_key(|flow| (flow != flows::CODING, flow.clone()));
+        installed.sort_by_key(|flow| (flow != own::flows::CODING, flow.clone()));
         installed.dedup();
-        if installed.is_empty() { flows::default_flows() } else { installed }
+        own::flows::flows_or_default(&installed)
     }
 
     pub fn route(&self, category: &str) -> Option<Route> {

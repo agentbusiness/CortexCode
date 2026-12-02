@@ -31,6 +31,7 @@ use cc_protocol::contracts::frontier as lent;
 use cc_protocol::contracts::mesh::methods as mesh_methods;
 use cc_protocol::contracts::model::{ChatMessage, ModelInfo, Priority, methods as model_methods};
 use cc_protocol::contracts::now_ms;
+use cc_protocol::contracts::own::flows as own_flows;
 use cc_protocol::{BoxFuture, Call, Ctx, Plugin, RpcError, codes, parse_params, to_value};
 use crate::control::{Controller, Settings as ControlSettings, Window};
 use crate::scheduler::{AgentKey, Scheduler};
@@ -443,7 +444,7 @@ async fn handoff_ended(host: &Host, record: &AgentRecord, task: &Task, outcome: 
 /// A chat flow method for a session: every chat flow call goes to the session's own flow
 /// (`chatflow-coding.steer`).
 async fn flow_method(host: &Host, session_id: &str, verb: &str) -> String {
-    let flow = host.session_get(session_id).await.map(|session| session.flow).unwrap_or_else(|_| flows::default_flow());
+    let flow = host.session_get(session_id).await.map(|session| own_flows::flow_or_default(&session.flow).to_owned()).unwrap_or_else(|_| own_flows::default_flow());
     flows::method(&flow, verb)
 }
 
@@ -1133,7 +1134,7 @@ impl Agents {
     /// option now.
     async fn place_agent(&self, host: &Host, session_id: &str, remote_only: bool) -> Option<String> {
         // The session's flow is the tag of the models it may use.
-        let tag = host.session_get(session_id).await.map(|session| session.flow).unwrap_or_else(|_| flows::default_flow());
+        let tag = host.session_get(session_id).await.map(|session| own_flows::flow_or_default(&session.flow).to_owned()).unwrap_or_else(|_| own_flows::default_flow());
         let placement = host.call(mesh_methods::PLACE, json!({"session_id": session_id, "tag": tag, "wait": false, "remote_only": remote_only})).await.ok()?;
         placement.get("node").and_then(Value::as_str)?;
         Some(placement.get("name").and_then(Value::as_str).unwrap_or_default().to_owned())

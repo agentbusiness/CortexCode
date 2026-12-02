@@ -1,5 +1,5 @@
 //! Shared engine-neutral template utilities.
-pub use cc_model_kit::template::*;
+pub use cortex_model_kit::template::*;
 
 /// Templates shipped with the plugin (see `templates/README.md`).
 pub fn template_source(name: &str) -> Option<&'static str> {

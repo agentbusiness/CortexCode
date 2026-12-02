@@ -353,7 +353,7 @@ impl Track {
                 let session = str_field(data, "session_id").to_owned();
                 if !session.is_empty() && !self.spawned.contains(&session) {
                     self.spawned.push(session.clone());
-                    changes.push(Change::Spawned(session));
+                    changes.push(Change::Spawned(session.clone()));
                 }
                 self.blocked.clear();
                 self.blocked_session.clear();

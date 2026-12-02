@@ -1,5 +1,5 @@
 //! Pictures made on a member when this computer cannot make them (`docs/BUILDER-PLAN.md` 9.3
-//! step 3; the tag `image` and the lent methods are `cc_protocol::contracts::model::pictures`, a
+//! step 3; the tag `image` and the lent methods are `cc_protocol::contracts::image::pictures`, a
 //! standard change of 2026-11-30).
 //!
 //! When this machine has no graphics processor the engine can use, or too little memory for the
@@ -23,7 +23,7 @@ use crate::pixels;
 use crate::service::{Core, new_id};
 use base64::Engine as _;
 use cc_protocol::contracts::image::{Job, Picture, kinds, stages, states};
-use cc_protocol::contracts::model::tags;
+use cc_protocol::contracts::own::tags;
 use cc_protocol::contracts::now_ms;
 use cc_protocol::RpcError;
 use serde_json::{Value, json};

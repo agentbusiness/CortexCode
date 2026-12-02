@@ -21,7 +21,9 @@ pub use super::records::{
 };
 
 pub mod methods {
-    // The methods the frame keeps its records through (`contracts::records`), part of this contract.
+    // The methods the frame keeps its records through (`contracts::records`) and the mesh's graph,
+    // stream and knowledge methods (`contracts::graph`), part of this contract.
+    pub use crate::contracts::graph::methods::*;
     pub use crate::contracts::records::methods::*;
 
     /// Open (and index on first open) the project for a repository root. With `reference: true`
@@ -139,9 +141,6 @@ pub mod methods {
     pub const KNOWLEDGE_UPSERT: &str = "memory.knowledge.upsert";
     /// [`super::KnowledgeGetParams`] -> [`super::KnowledgeItem`] (`not_found` otherwise).
     pub const KNOWLEDGE_GET: &str = "memory.knowledge.get";
-    /// [`super::KnowledgeListParams`] -> [`super::KnowledgeListResult`]: newest first; withdrawn and
-    /// superseded items only when asked.
-    pub const KNOWLEDGE_LIST: &str = "memory.knowledge.list";
     /// [`super::KnowledgeSearchParams`] -> [`super::KnowledgeSearchResult`]: live items by meaning
     /// (IronGraph's own embedding), an exact name or alias match first; best first, with `score`.
     pub const KNOWLEDGE_SEARCH: &str = "memory.knowledge.search";
@@ -249,31 +248,7 @@ pub mod methods {
 
     // The terminal's graph (docs/GRAPH-MODEL.md): every plugin's data, in the main project's
     // layers, as connected nodes and edges, plus streams and queues. CortexTerm's own methods.
-    /// [`super::GraphPutParams`] -> [`super::GraphPutResult`]: merge nodes by `(label, key)` and
-    /// edges by `(from, rel, to)`, in one batch. Every node and edge keeps `first_ms` and `last_ms`;
-    /// values under `temporal` are added to that property's history. A node with no edge, in the
-    /// batch or already stored, is refused (`Machine`, the root, excepted); so is an edge whose
-    /// end is neither in the batch nor stored. The whole batch is checked before anything is
-    /// written, so a refused batch writes nothing.
-    pub const GRAPH_PUT: &str = "memory.graph.put";
-    /// [`super::GraphRetireParams`] -> [`super::GraphRetireResult`]: mark nodes as gone
-    /// (`ended_ms`, `state: 'gone'`); the node, its edges and its history stay. A later put of the
-    /// node brings it back (both are cleared).
-    pub const GRAPH_RETIRE: &str = "memory.graph.retire";
-    /// [`super::GraphQueryParams`] -> [`super::GraphQueryResult`]: one read-only Cypher statement
-    /// over the main project's three layers, with parameters, time-limited. A statement that could
-    /// write, change the schema or name another project is refused.
-    pub const GRAPH_QUERY: &str = "memory.graph.query";
-    /// `{}` -> [`super::MachineInfo`]: this Mac's root node, `(:Machine {key, name, os})`, which
-    /// the plugin creates at start; what other nodes link to.
-    pub const GRAPH_MACHINE: &str = "memory.graph.machine";
 
-    /// [`super::StreamAppendParams`] -> [`super::StreamAppendResult`]: append records to a topic
-    /// (created on first use, with its retention), in order.
-    pub const STREAM_APPEND: &str = "memory.stream.append";
-    /// [`super::StreamReadParams`] -> [`super::StreamReadResult`]: a topic's records from an
-    /// offset and/or a time, in order. A topic that does not exist reads as empty.
-    pub const STREAM_READ: &str = "memory.stream.read";
     /// [`super::StreamTopicsParams`] -> [`super::StreamTopicsResult`]: the topics of the main
     /// project, with their record counts and retention.
     pub const STREAM_TOPICS: &str = "memory.stream.topics";
@@ -301,6 +276,9 @@ pub mod methods {
 }
 
 pub mod topics {
+    /// `{project_id, id, kind, state, action}` after a knowledge upsert, link, unlink, withdraw or
+    /// supersede (`action` names which; `project_id` null for the global scope).
+    pub use crate::contracts::graph::topics::KNOWLEDGE_CHANGED;
     /// `{project_id, files, ms}` after an incremental or full index.
     pub const INDEXED: &str = "memory.indexed";
     pub const TASK_CHANGED: &str = "memory.task.changed";
@@ -312,9 +290,6 @@ pub mod topics {
     /// An `EngineStatus` on every engine state change and, while the embedding model downloads,
     /// at most every 500 ms with the byte progress.
     pub const ENGINE: &str = "memory.engine";
-    /// `{project_id, id, kind, state, action}` after a knowledge upsert, link, unlink, withdraw or
-    /// supersede (`action` names which; `project_id` null for the global scope).
-    pub const KNOWLEDGE_CHANGED: &str = "memory.knowledge.changed";
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -2084,11 +2059,11 @@ pub struct NoteRemoveResult {
 
 /// The kinds of a [`KnowledgeItem`] and the states each kind may be in.
 pub mod knowledge {
-    pub const KINDS: &[&str] = &[DESCRIPTION, CONTRACT, CONCEPT, FACT, DECISION, HYPOTHESIS, QUESTION, LESSON];
     /// What the software is, in a short paragraph without code (what it does, its core features,
     /// how it is built, run and tested): one per project, written by the model from the
     /// repository's own documents, shown first in the brief.
-    pub const DESCRIPTION: &str = "description";
+    pub use crate::contracts::graph::knowledge::DESCRIPTION;
+    pub const KINDS: &[&str] = &[DESCRIPTION, CONTRACT, CONCEPT, FACT, DECISION, HYPOTHESIS, QUESTION, LESSON];
     /// The project's own contract (its `AGENTS.md`, else `CLAUDE.md`) written again shorter by the
     /// model with every rule kept, when the file is longer than a session's prompt shows: one per
     /// project, the file's hash in `evidence`, shown in the system prompt in the file's place. Never

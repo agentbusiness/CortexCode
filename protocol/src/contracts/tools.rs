@@ -408,15 +408,10 @@ pub struct AgentEnvResult {
 
 /// Approval classes beyond the ask-mode action classes.
 pub mod approval_classes {
-    /// `write_outside:<absolute dir or file>`: commands of the session may write there although it is
-    /// outside the write sandbox (workspace, CORTEX_HOME, temp dirs, package caches, the session's
-    /// Python venv). Implied by an ask-mode deletion/overwrite outside the workspace; granted by
-    /// `tools.approve`.
-    pub const WRITE_OUTSIDE_PREFIX: &str = "write_outside:";
-    /// `lift:<command>`: that command runs without the write sandbox (writes anywhere, and the
-    /// network, an offline workspace's too). Asked for by the model with a `run`
-    /// call's `permission`, in every mode; granted by `tools.approve`.
-    pub const LIFT_PREFIX: &str = "lift:";
+    /// `write_outside:<absolute dir or file>` (implied by an ask-mode deletion/overwrite outside the
+    /// workspace) and `lift:<command>` (asked for by the model with a `run` call's `permission`, in
+    /// every mode): the write sandbox's classes, both granted by `tools.approve`.
+    pub use crate::contracts::sandbox::approval_classes::{LIFT_PREFIX, WRITE_OUTSIDE_PREFIX};
     /// `mcp:<server>__<tool>`: that tool of an outside MCP server may be called in the session.
     /// What it does happens outside this computer's sandbox and step log, so ask mode asks for
     /// each tool once per session; auto mode calls it like any other tool.

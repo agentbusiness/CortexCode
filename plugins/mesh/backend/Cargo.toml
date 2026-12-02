@@ -5,43 +5,20 @@ edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.95"
 publish = false
-description = "CortexCode mesh@1 plugin: this person's instances linked by key, paired with a short code, exchanging capability cards and lending a model or hands through the frame's contracts."
+description = "CortexCode mesh@1 plugin: the mesh SDK's frame plugin (cortex-mesh) with CortexCode's declarations and its card amendment."
 
 # Own workspace: the plugin builds (and ships) on its own.
 [workspace]
-
-[lib]
-name = "cc_mesh"
-path = "src/lib.rs"
 
 [[bin]]
 name = "cc-mesh"
 path = "src/main.rs"
 
 [dependencies]
-cc-protocol = { path = "../../../protocol", features = ["container", "lang", "memory", "mesh", "model", "tools"] }
-cc-stats-kit = { path = "../../../stats-kit" }
-serde = { version = "1.0.228", features = ["derive"] }
+cc-protocol = { path = "../../../protocol", features = ["frontier", "image", "mesh"] }
+cortex-mesh = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
 serde_json = "1.0.149"
-tokio = { version = "1.53", features = ["full"] }
-tokio-util = { version = "0.7", features = ["rt"] }
-tokio-tungstenite = "0.30"
-futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
-iroh = "1.4"
-ignore = "0.4.34"
-iroh-mdns-address-lookup = "0.6"
-spake2 = "0.4"
-sha2 = "0.11.1"
-rand = "0.10"
-hex = "0.4"
-base64 = "0.23.1"
-data-encoding = "2"
-sysinfo = "0.40.4"
-libc = "0.2.183"
-# Container images sent to a member as their `docker save` entries (`src/images.rs`).
-tar = "0.4.46"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tokio = { version = "1.53", features = ["time"] }
 
 [profile.release]
 debug = 1

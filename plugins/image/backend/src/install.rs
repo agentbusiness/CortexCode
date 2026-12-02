@@ -1,5 +1,5 @@
 //! Getting a model's files onto disk in the models folder every Cortex app shares
-//! (`~/.cortex-models`, `cc_shared_models`, docs/SHARED-MODELS.md), on first use.
+//! (`~/.cortex-models`, `cortex_shared_models`, docs/SHARED-MODELS.md), on first use.
 //!
 //! With each revision folder's download lock held, a file already there at its pinned size
 //! (another app may have just fetched it) is used when its SHA-256 matches; else it is downloaded
@@ -31,7 +31,7 @@ fn modified_ns(path: &Path) -> Option<u64> {
 
 /// Make every file present and checked; the path of each, in the order given.
 pub async fn ensure(files: &[FileSpec], models: &Path, store: &Store, report: Report<'_>, cancel: &CancellationToken) -> Result<Vec<PathBuf>, String> {
-    cc_shared_models::ensure_root(models).map_err(|error| format!("cannot create {}: {error}", models.display()))?;
+    cortex_shared_models::ensure_root(models).map_err(|error| format!("cannot create {}: {error}", models.display()))?;
     let total: u64 = files.iter().map(|file| file.bytes).sum();
     let mut before = 0u64;
     let mut paths = Vec::new();
@@ -50,13 +50,13 @@ pub async fn ensure(files: &[FileSpec], models: &Path, store: &Store, report: Re
             continue;
         }
         // Another app downloading the same revision holds its lock: wait for it, then look again.
-        let failed = |error: std::io::Error| format!("cannot lock {}: {error}", dir.join(cc_shared_models::LOCK).display());
-        let _lock = match cc_shared_models::try_lock(&dir).map_err(failed)? {
+        let failed = |error: std::io::Error| format!("cannot lock {}: {error}", dir.join(cortex_shared_models::LOCK).display());
+        let _lock = match cortex_shared_models::try_lock(&dir).map_err(failed)? {
             Some(lock) => lock,
             None => {
                 report(before, total, "waiting while another Cortex app downloads this model");
                 let locked = dir.clone();
-                tokio::task::spawn_blocking(move || cc_shared_models::lock(&locked)).await.map_err(|error| error.to_string())?.map_err(failed)?
+                tokio::task::spawn_blocking(move || cortex_shared_models::lock(&locked)).await.map_err(|error| error.to_string())?.map_err(failed)?
             }
         };
         if std::fs::metadata(&target).is_ok_and(|meta| meta.len() == file.bytes) {

@@ -15,8 +15,5 @@ name = "cc-stats"
 path = "src/main.rs"
 
 [dependencies]
-cc-protocol = { path = "../../../protocol", features = ["mesh", "release", "reports", "service"] }
-cc-stats-kit = { path = "../../../stats-kit", features = ["files"] }
-serde_json = "1.0.149"
-tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "sync", "time"] }
-tracing = "0.1.44"
+cc-protocol = { path = "../../../protocol", features = ["release"] }
+cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5", features = ["plugin"] }

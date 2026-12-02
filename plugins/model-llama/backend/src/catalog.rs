@@ -1,5 +1,5 @@
 //! The Qwen3.8-27B variants, their pinned files, and getting them onto disk in the shared models
-//! folder (`cc_shared_models`): with each revision's download lock held, a file already there at its
+//! folder (`cortex_shared_models`): with each revision's download lock held, a file already there at its
 //! pinned size (another app may have just fetched it) is used when its SHA-256 matches, else it is
 //! downloaded with resume to `<file>.part`, checked, and renamed into place. Every check is recorded
 //! beside the file in `<file>.digest`.
@@ -221,14 +221,14 @@ pub async fn install(spec: &'static Spec, models: PathBuf, report: Report) -> Re
         let dir = file.dir(&models);
         std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
         // Another app downloading the same revision holds its lock: wait for it, then look again.
-        let failed = |e: std::io::Error| format!("cannot lock {}: {e}", dir.join(cc_shared_models::LOCK).display());
-        let _lock = match cc_shared_models::try_lock(&dir).map_err(failed)? {
+        let failed = |e: std::io::Error| format!("cannot lock {}: {e}", dir.join(cortex_shared_models::LOCK).display());
+        let _lock = match cortex_shared_models::try_lock(&dir).map_err(failed)? {
             Some(lock) => lock,
             None => {
                 let detail = "waiting while another Cortex app downloads this model".to_owned();
                 report(InstallProgress { variant: spec.id.into(), phase: "download".into(), file: file.name.into(), bytes: before, total, detail });
                 let locked = dir.clone();
-                tokio::task::spawn_blocking(move || cc_shared_models::lock(&locked)).await.map_err(|e| e.to_string())?.map_err(failed)?
+                tokio::task::spawn_blocking(move || cortex_shared_models::lock(&locked)).await.map_err(|e| e.to_string())?.map_err(failed)?
             }
         };
         let target = dir.join(file.name);

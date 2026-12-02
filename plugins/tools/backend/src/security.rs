@@ -1084,15 +1084,15 @@ const GUARD_VERSION: u32 = 1;
 
 /// How long the answer "does a CortexTerm share the guard" is reused (every command asks).
 const GUARD_FRESH: Duration = Duration::from_secs(15);
-static GUARD_CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<cc_service_kit::client::Provider>)>> = std::sync::Mutex::new(None);
+static GUARD_CACHE: std::sync::Mutex<Option<(std::time::Instant, Option<cortex_service_kit::client::Provider>)>> = std::sync::Mutex::new(None);
 
-async fn guard_provider(host: &dyn Host) -> Option<(cc_protocol::Ctx, cc_service_kit::client::Provider)> {
+async fn guard_provider(host: &dyn Host) -> Option<(cc_protocol::Ctx, cortex_service_kit::client::Provider)> {
     let link = host.link()?;
     let cached = GUARD_CACHE.lock().ok().and_then(|cache| cache.clone());
     let provider = match cached {
         Some((at, known)) if at.elapsed() < GUARD_FRESH => known,
         _ => {
-            let found = cc_service_kit::client::provider(&link, GUARD, GUARD_VERSION).await;
+            let found = cortex_service_kit::client::provider(&link, GUARD, GUARD_VERSION).await;
             if let Ok(mut cache) = GUARD_CACHE.lock() {
                 *cache = Some((std::time::Instant::now(), found.clone()));
             }
@@ -1102,8 +1102,8 @@ async fn guard_provider(host: &dyn Host) -> Option<(cc_protocol::Ctx, cc_service
     Some((link, provider?))
 }
 
-fn asker(session_id: &str) -> cc_service_kit::client::Asker {
-    cc_service_kit::client::Asker { session_id: session_id.to_owned(), by: "agent".to_owned() }
+fn asker(session_id: &str) -> cortex_service_kit::client::Asker {
+    cortex_service_kit::client::Asker { session_id: session_id.to_owned(), by: "agent".to_owned() }
 }
 
 async fn guard_packages(host: &dyn Host, installs: &[Install], session_id: &str) -> Option<Checked> {
@@ -1119,7 +1119,7 @@ async fn guard_packages(host: &dyn Host, installs: &[Install], session_id: &str)
         })
         .collect();
     let answer =
-        cc_service_kit::client::read(&link, &provider, "terminal.guard.packages.get", json!({"packages": packages}), &asker(session_id), CHECK_LIMIT).await.ok()?;
+        cortex_service_kit::client::read(&link, &provider, "terminal.guard.packages.get", json!({"packages": packages}), &asker(session_id), CHECK_LIMIT).await.ok()?;
     let rows = answer.get("packages").and_then(Value::as_array)?;
     let mut verdicts = Vec::new();
     for install in installs {
@@ -1548,7 +1548,7 @@ const SCRIPT_BYTES: usize = 1 << 20;
 pub async fn fetch_script(host: &dyn Host, url: &str, session_id: &str) -> Result<(String, Vec<String>), String> {
     if let Some((link, provider)) = guard_provider(host).await
         && let Ok(answer) =
-            cc_service_kit::client::read(&link, &provider, "terminal.guard.script.get", json!({"url": url}), &asker(session_id), Duration::from_secs(20)).await
+            cortex_service_kit::client::read(&link, &provider, "terminal.guard.script.get", json!({"url": url}), &asker(session_id), Duration::from_secs(20)).await
         && let Some(text) = answer.get("text").and_then(Value::as_str)
     {
         let found: Vec<String> = answer
@@ -1613,7 +1613,7 @@ pub fn script_threats(text: &str) -> Vec<String> {
 pub async fn guard_command(host: &dyn Host, command: &str, cwd: &Path, session_id: &str) -> Vec<Threat> {
     let Some((link, provider)) = guard_provider(host).await else { return Vec::new() };
     let params = json!({"command": command, "cwd": cwd.display().to_string()});
-    let Ok(answer) = cc_service_kit::client::read(&link, &provider, "terminal.guard.command.get", params, &asker(session_id), Duration::from_secs(3)).await else {
+    let Ok(answer) = cortex_service_kit::client::read(&link, &provider, "terminal.guard.command.get", params, &asker(session_id), Duration::from_secs(3)).await else {
         return Vec::new();
     };
     answer

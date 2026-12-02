@@ -11,14 +11,27 @@
 use crate::store::{Op, Outbox};
 use cc_protocol::contracts::frame::{
     ProjectDeleted,
-    flows, Project, Session, SessionCreateParams, SessionStatus, SessionUpdateParams, UiStateDocument,
+    Project, Session, SessionCreateParams, SessionStatus, SessionUpdateParams, UiStateDocument,
 };
 use cc_protocol::contracts::now_ms;
+use cc_protocol::contracts::own::flows as own_flows;
 use cc_protocol::RpcError;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
+
+/// A project from before flows were named carries none: it takes CortexCode's.
+fn with_flows(mut project: Project) -> Project {
+    project.flows = own_flows::flows_or_default(&project.flows);
+    project
+}
+
+/// A session from before flows were named carries none: it is CortexCode's.
+fn with_flow(mut session: Session) -> Session {
+    session.flow = own_flows::flow_or_default(&session.flow).to_owned();
+    session
+}
 
 pub struct StateStore {
     outbox: Outbox,
@@ -58,10 +71,10 @@ impl StateStore {
     /// calls on the records wait until this load is done, see `Frame::records_ready`).
     pub fn load(&self, projects: Vec<Project>, sessions: Vec<Session>, ui_state: Option<UiStateDocument>, deleted: Vec<ProjectDeleted>) {
         let mut inner = self.lock();
-        for project in projects {
+        for project in projects.into_iter().map(with_flows) {
             inner.projects.entry(project.id.clone()).or_insert(project);
         }
-        for session in sessions {
+        for session in sessions.into_iter().map(with_flow) {
             inner.sessions.entry(session.id.clone()).or_insert(session);
         }
         for project in deleted {
@@ -73,14 +86,14 @@ impl StateStore {
         // session it has newer wins), then the file goes.
         let copy: Inner = std::fs::read(&self.legacy).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
         let mut restored = 0usize;
-        for (id, project) in copy.projects {
+        for (id, project) in copy.projects.into_iter().map(|(id, project)| (id, with_flows(project))) {
             if !inner.projects.contains_key(&id) && !inner.deleted.contains_key(&id) {
                 let _ = self.outbox.send(Op::PutProject(project.clone()));
                 inner.projects.insert(id, project);
                 restored += 1;
             }
         }
-        for (id, session) in copy.sessions {
+        for (id, session) in copy.sessions.into_iter().map(|(id, session)| (id, with_flow(session))) {
             let newer = inner.sessions.get(&id).is_none_or(|stored| stored.updated_ms < session.updated_ms);
             if newer && inner.projects.contains_key(&session.project_id) {
                 let _ = self.outbox.send(Op::PutSession(session.clone()));
@@ -170,7 +183,7 @@ impl StateStore {
                 return Err(RpcError::invalid_params(format!("the project {} does not take the {flow} flow (it takes: {})", project.name, project.flows.join(", "))));
             }
             Some(flow) => flow,
-            None => parent_flow.filter(|flow| project.flows.contains(flow)).or_else(|| project.flows.first().cloned()).unwrap_or_else(flows::default_flow),
+            None => parent_flow.filter(|flow| project.flows.contains(flow)).or_else(|| project.flows.first().cloned()).unwrap_or_else(own_flows::default_flow),
         };
         let now = now_ms();
         let session = Session {

@@ -73,6 +73,41 @@ pub mod methods {
     pub const SKILL: &str = "image.skill";
 }
 
+/// Lending the picture model. A computer whose image plugin can make pictures shows a model card
+/// with the tag `own::tags::IMAGE` and the family [`pictures::FAMILY`]; a member lends it under the
+/// same switch as its language model (`mesh.lend`), the mesh's `Config` declaring
+/// [`pictures::LENT`]. Only the job methods below cross computers; a job's input files travel first
+/// (`mesh.file.send`), its pictures come back one by one (`image.read`).
+pub mod pictures {
+    use super::methods;
+
+    /// The family of a picture model on a card: no language-model rule applies to it.
+    pub const FAMILY: &str = "image";
+    /// The card entry's `plugin`: the image plugin's category.
+    pub const PLUGIN: &str = "image";
+    /// The image methods a member may call here.
+    pub const LENT: &[&str] = &[
+        methods::GENERATE_RUN,
+        methods::EDIT_RUN,
+        methods::CUTOUT_RUN,
+        methods::UPSCALE_RUN,
+        methods::VECTOR_RUN,
+        methods::JOB_GET,
+        methods::JOB_STOP,
+        methods::READ,
+        methods::MACHINE_GET,
+    ];
+    /// The params of a lent call that name a file on the lender (a string or a list of strings):
+    /// each must be a picture key ([`is_key`]) or a file a member sent (`mesh.file.send`).
+    pub const FILE_PARAMS: &[&str] = &["path", "mask_path", "references"];
+
+    /// Whether a file param's value is one of this app's picture keys (`pic-…`, `picture:pic-…`),
+    /// which the image plugin resolves itself, never a path.
+    pub fn is_key(value: &str) -> bool {
+        value.starts_with("pic-") || value.starts_with("picture:pic-")
+    }
+}
+
 pub mod topics {
     /// [`super::Progress`]: each step of a job, at most a few per second; a stage change and the
     /// end are always published.

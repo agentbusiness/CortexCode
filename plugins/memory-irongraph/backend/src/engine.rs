@@ -73,7 +73,7 @@ impl EnginePaths {
     pub fn under(home: &Path) -> Self {
         Self {
             data_dir: home.join("irongraph"),
-            model_dir: cc_shared_models::root(),
+            model_dir: cortex_shared_models::root(),
             cache_dir: home.join("irongraph-cache"),
             old_model_dir: home.join("irongraph-models"),
         }
@@ -192,8 +192,8 @@ impl Engine {
     async fn install_files(self: &Arc<Self>) -> Result<String, RpcError> {
         let paths = self.paths.clone();
         tokio::task::spawn_blocking(move || {
-            cc_shared_models::move_in(&paths.old_model_dir, &paths.model_dir);
-            cc_shared_models::ensure_root(&paths.model_dir)
+            cortex_shared_models::move_in(&paths.old_model_dir, &paths.model_dir);
+            cortex_shared_models::ensure_root(&paths.model_dir)
         })
         .await
         .map_err(|e| RpcError::internal(format!("model folder task: {e}")))?
@@ -203,10 +203,10 @@ impl Engine {
         // One installer per revision folder at a time, across the Cortex apps: what is there is
         // looked at with the lock held, since another app may have just fetched it.
         let lock_dir = dir.clone();
-        let lock = tokio::task::spawn_blocking(move || cc_shared_models::lock(&lock_dir))
+        let lock = tokio::task::spawn_blocking(move || cortex_shared_models::lock(&lock_dir))
             .await
             .map_err(|e| RpcError::internal(format!("install lock task: {e}")))?
-            .map_err(|e| io_error("cannot lock", &dir.join(cc_shared_models::LOCK), e))?;
+            .map_err(|e| io_error("cannot lock", &dir.join(cortex_shared_models::LOCK), e))?;
 
         let mut origins = Vec::new();
         let mut done = 0u64;

@@ -9,7 +9,7 @@
 use crate::when::Schedule;
 use cc_protocol::Ctx;
 use cc_protocol::contracts::memory::Routine;
-use cc_service_kit::client::{self, Asker, Provider};
+use cortex_service_kit::client::{self, Asker, Provider};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -108,7 +108,7 @@ fn job_of_trace(trace: &Value) -> Option<cc_protocol::contracts::service::Job> {
     let state = if exit_code == Some(0) { "done" } else { "failed" };
     let code = exit_code.map(|code| format!("exit {code}")).unwrap_or_else(|| "no exit code".to_owned());
     Some(cc_protocol::contracts::service::Job {
-        text: format!("{state}: {code} in {}. Its output: read trace://{id}", cc_service_kit::text::duration(duration_ms)),
+        text: format!("{state}: {code} in {}. Its output: read trace://{id}", cortex_service_kit::text::duration(duration_ms)),
         trace: Some(format!("trace://{id}")),
         id,
         state: state.into(),

@@ -43,7 +43,7 @@ const MISSED_BEATS: u32 = 3;
 /// How long a call waits for a run it stopped to end.
 const STOP_WAIT: Duration = Duration::from_secs(60);
 /// The flow a job's session belongs to.
-const FLOW: &str = flows::CODING;
+const FLOW: &str = cc_protocol::contracts::own::flows::CODING;
 
 pub fn hello() -> Hello {
     let mut hello = Hello::new("cc-runner", env!("CARGO_PKG_VERSION"), "runner", "runner@1");

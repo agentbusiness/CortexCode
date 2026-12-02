@@ -5,7 +5,7 @@
 //! them.
 
 use cc_protocol::contracts::mesh::PeersResult;
-use cc_protocol::contracts::model::tags;
+use cc_protocol::contracts::own::{tags, tags_or_default};
 use cc_protocol::{Ctx, RpcError};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -39,7 +39,7 @@ pub async fn look(ctx: &Ctx, own_loaded: bool, anywhere: bool) -> Option<Lender>
             if own_loaded {
                 return None;
             }
-            let model = card.models.into_iter().find(|model| model.tags.iter().any(|tag| tag == tags::CODING))?;
+            let model = card.models.into_iter().find(|model| tags_or_default(&model.tags).iter().any(|tag| tag == tags::CODING))?;
             let rank = if peer.member.local { 0 } else { 1 };
             Some((rank, Lender { node: peer.member.node, name: peer.member.name, software, model_id: model.model_id, plugin: model.plugin }))
         })

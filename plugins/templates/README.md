@@ -17,7 +17,7 @@ uses), never a second index. The library is one value a reload replaces whole: n
 | Path | What |
 |---|---|
 | `plugin.toml` | identity, build, provides / publishes / uses, `data/` |
-| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit`, `cc-stats-kit` by path; `reqwest` and `sha2` for the full pack), binary `cc-templates`: category `templates`, contract `templates@1` |
+| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit`, `cortex-stats-kit` by path; `reqwest` and `sha2` for the full pack), binary `cc-templates`: category `templates`, contract `templates@1` |
 | `data/schema/item.schema.json` | the item format, a superset of the shadcn registry item |
 | `data/packs/core/` | the core pack: `registry.json` and `items/<kind>/<name>/` (24 palettes, 16 type pairs, 6 scales, 40 sections, 10 pages, 21 starters, 5 backends, 24 hosts) |
 | `data/skills/` | `templates-pick` |

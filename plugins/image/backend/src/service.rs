@@ -118,7 +118,7 @@ impl Core {
         let graph = Arc::new(Graph::new(frame.clone()));
         Arc::new(Self {
             pictures: env.home.join("pictures"),
-            models: cc_shared_models::root(),
+            models: cortex_shared_models::root(),
             env,
             frame,
             store: Store::new(graph),

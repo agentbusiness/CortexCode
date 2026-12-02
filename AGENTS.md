@@ -168,7 +168,7 @@ built to the same standard as CortexCode. The standard is:
   in both repositories, byte for byte.
 - what an app records about itself and its delivery to CortexManage, `stats-kit/` (errors and
   calls as Parquet day files, `contracts::reports`): the same code in every repository, byte for
-  byte; every process calls `cc_stats_kit::start` in place of its own log setup, and the
+  byte; every process calls `cortex_stats_kit::start` in place of its own log setup, and the
   `stats` plugin (`plugins/stats`, the same in every repository) alone writes and delivers.
 
 **Any change to the plugin architecture, the mesh, or model and resource sharing is made in both

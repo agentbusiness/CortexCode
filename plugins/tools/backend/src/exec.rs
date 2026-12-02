@@ -3581,7 +3581,7 @@ async fn verifier_hits(host: &Arc<dyn Host>, command: &str, output: impl std::io
 }
 
 fn describe_class(class: &str) -> String {
-    if let Some(path) = class.strip_prefix(sandbox::WRITE_CLASS_PREFIX) {
+    if let Some(path) = class.strip_prefix(sandbox::WRITE_OUTSIDE_PREFIX) {
         return format!("writes to {path}, outside the write sandbox");
     }
     match class {

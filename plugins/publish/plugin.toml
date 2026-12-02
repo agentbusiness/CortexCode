@@ -1,13 +1,13 @@
 # CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend,
 # data, UI packages and README together, separable into its own repository (only cc-protocol,
-# cc-lang-kit, cc-stats-kit and @cortex/sdk come from outside). `cortex-pack` builds the folder and
+# cc-lang-kit, cortex-stats-kit and @cortex/sdk come from outside). `cortex-pack` builds the folder and
 # packs it into a portable .ccplugin; the frame runs it only as an installed package.
 # Paths are relative to this folder.
 
 [plugin]
 id = "publish"
 name = "Publish"
-version = "0.1.2"
+version = "0.1.3"
 description = "The project's app on a phone, on the person's own account, on a server, on a domain: the running preview on the local network with a QR code; a static build uploaded to Cloudflare, GitHub Pages, Netlify or Vercel; an image run behind Caddy on the person's own server over SSH, or through Fly.io, Render, Railway, Coolify or Dokploy; who may see it (anyone, a password, invited people) at our own gate; a check before it goes out; earlier versions with Roll back; the person's own domain."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]

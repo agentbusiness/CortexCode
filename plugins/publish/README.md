@@ -23,7 +23,7 @@ state (jobs, the phone proxies) is held by tasks fed by channels: no lock.
 | Path | What |
 |---|---|
 | `plugin.toml` | identity, build command and output, provides / publishes / uses, the UI package, `data/` |
-| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit` and `cc-stats-kit` by path), binary `cc-publish`: category `publish`, contract `publish@1` |
+| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit` and `cortex-stats-kit` by path), binary `cc-publish`: category `publish`, contract `publish@1` |
 | `gate/` | its own Cargo workspace, binary `cx-gate`: access on a server, behind Caddy's `forward_auth` (built for Linux amd64 and arm64 by the release scripts) |
 | `ui/card/` | `card.publish@1`: the row in the project card, and the Publish card over the window |
 | `data/hosts/hosts.toml` | the places, as data: label, one line, what each takes and fits, what it asks, access modes, tools and pinned versions, `verified` |

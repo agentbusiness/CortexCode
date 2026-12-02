@@ -17,7 +17,7 @@ each, listed by one task fed by a channel: no lock.
 | Path | What |
 |---|---|
 | `plugin.toml` | identity, build command and output (the engine libraries in `sd/`), provides / publishes / uses, the UI package, `data/` |
-| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit`, `cc-shared-models`, `cc-stats-kit` by path), binary `cc-image`: category `image`, contract `image@1` |
+| `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit`, `cortex-shared-models`, `cortex-stats-kit` by path), binary `cc-image`: category `image`, contract `image@1` |
 | `backend/vendor/stable-diffusion.cpp` | the engine at the commit in `backend/vendor/REVISION` (what was left out: `PATCHES.md`) |
 | `backend/native/` | the CMake project that builds it into one shared library per graphics backend, and `shim.c`, its flat C layer (`ccsd_*`) |
 | `backend/build.rs` | runs that CMake project for each backend and copies the libraries into `target/<profile>/sd/` |

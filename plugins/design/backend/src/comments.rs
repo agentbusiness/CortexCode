@@ -13,6 +13,7 @@ use cc_protocol::contracts::design::{
     change_kinds, comment_states,
 };
 use cc_protocol::contracts::frame::flows;
+use cc_protocol::contracts::own::flows as own_flows;
 use cc_protocol::contracts::now_ms;
 use cc_protocol::RpcError;
 use serde_json::{Value, json};
@@ -215,7 +216,7 @@ impl Core {
     /// The chat flow a session runs in, and the project it belongs to (`fallback` when it says none).
     pub(crate) async fn session_flow(&self, session_id: &str, fallback: &str) -> Result<(String, String), RpcError> {
         let session = self.frame.call("frame.session.get", json!({ "id": session_id })).await?;
-        let flow = session.get("flow").and_then(Value::as_str).filter(|flow| !flow.is_empty()).unwrap_or(flows::CODING).to_owned();
+        let flow = own_flows::flow_or_default(session.get("flow").and_then(Value::as_str).unwrap_or_default()).to_owned();
         let project_id = session.get("project_id").and_then(Value::as_str).filter(|project| !project.is_empty()).unwrap_or(fallback).to_owned();
         Ok((flow, project_id))
     }

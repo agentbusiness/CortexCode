@@ -88,8 +88,8 @@ impl Paths {
         match models_dir {
             Some(models_dir) => Self { home, data_dir, models_dir, moved_from: None },
             None => {
-                let (root, old) = (cc_shared_models::root(), home.join("models"));
-                cc_shared_models::move_in(&old, &root);
+                let (root, old) = (cortex_shared_models::root(), home.join("models"));
+                cortex_shared_models::move_in(&old, &root);
                 Self { home, data_dir, models_dir: root, moved_from: Some(old) }
             }
         }
@@ -858,6 +858,7 @@ impl Runtime {
             path: loaded.dir.join(spec.weights).display().to_string(),
             family: spec.family.to_owned(),
             tags: spec.tags.iter().map(|tag| (*tag).to_owned()).collect(),
+            kind: cc_protocol::contracts::model::kinds::CHAT.to_owned(),
             quant: spec.quant.to_owned(),
             file_bytes: spec.weights().map_or(0, |file| file.bytes),
             ctx_total: facts.n_ctx,

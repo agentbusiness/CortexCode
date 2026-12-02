@@ -27,7 +27,7 @@ pub struct FileSpec {
 impl FileSpec {
     /// `<models>/<org>-<repo>/<revision>` (docs/SHARED-MODELS.md).
     pub fn dir(&self, models: &Path) -> PathBuf {
-        cc_shared_models::revision_dir(models, &self.repo, &self.revision)
+        cortex_shared_models::revision_dir(models, &self.repo, &self.revision)
     }
 
     pub fn path(&self, models: &Path) -> PathBuf {

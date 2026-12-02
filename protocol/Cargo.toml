@@ -5,7 +5,7 @@ edition = "2024"
 license = "Apache-2.0"
 rust-version = "1.94"
 publish = false
-description = "Cortex Plugin Protocol: framing, RPC connection, plugin runtime and the versioned category contracts shared by the CortexCode frame and every plugin."
+description = "CortexCode's own contracts and helpers over the mesh SDK's Cortex Plugin Protocol (`cortex-protocol`), which this crate re-exports."
 
 # Standalone: every plugin is its own workspace and depends on this crate by path.
 [workspace]
@@ -17,50 +17,44 @@ description = "Cortex Plugin Protocol: framing, RPC connection, plugin runtime a
 # enables it too. Opt-in rather than default because it applies to every crate in a build: it makes
 # `serde_json::Value` (and so `RpcError`) larger, which plugins that do not need it should not pay.
 [features]
-preserve_order = ["serde_json/preserve_order"]
+preserve_order = ["cortex-protocol/preserve_order", "serde_json/preserve_order"]
 # The plugin contracts and shared helpers (src/contracts/mod.rs): a crate names the ones it uses.
-# The frame's interface (frame, lifecycle, records) is always built.
+# The frame's interface (frame, lifecycle, records) is always built. A feature that names a
+# contract of the mesh SDK enables it there.
 agents = ["chatflow", "memory"]
 browser = []
 chatflow = []
 container = []
 design = []
 filebrowser = []
-frontier = []
+frontier = ["cortex-protocol/frontier"]
 image = []
 lang = []
-memory = []
-mesh = ["frontier", "model", "service"]
-model = []
+memory = ["cortex-protocol/graph"]
+mesh = ["frontier", "model", "service", "cortex-protocol/mesh"]
+model = ["cortex-protocol/model"]
 notify = []
 preview = []
 publish = []
-reports = []
+reports = ["cortex-protocol/reports"]
 research = []
 runner = []
-service = []
+service = ["cortex-protocol/service"]
 security = []
 schedule = ["memory"]
 skills = ["lang", "memory"]
 source = []
 templates = []
 terminal = []
-tools = ["model"]
+tools = ["model", "cortex-protocol/sandbox"]
 update = []
 vcs = []
 checks = ["memory"]
 hashline = []
-host = []
+host = ["cortex-protocol/host"]
 release = []
 
 [dependencies]
+cortex-protocol = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
-tokio = { version = "1.53", features = ["net", "io-util", "sync", "rt", "macros", "time"] }
-tokio-util = { version = "0.7", features = ["rt"] }
-thiserror = "2.0.18"
-tracing = "0.1.44"
-uuid = { version = "1.29.3", features = ["v4", "serde"] }
-
-[dev-dependencies]
-tokio = { version = "1.53", features = ["full"] }

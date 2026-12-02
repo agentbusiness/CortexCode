@@ -46,7 +46,7 @@ use tokio_util::sync::CancellationToken;
 
 /// This plugin's way of working: its category is `chatflow-coding`, and the models it asks for are
 /// tagged `coding` (the same word).
-pub const FLOW: &str = cc_protocol::contracts::frame::flows::CODING;
+pub const FLOW: &str = cc_protocol::contracts::own::flows::CODING;
 
 pub fn hello() -> Hello {
     let mut hello = Hello::new("cc-chatflow", env!("CARGO_PKG_VERSION"), &cc_protocol::contracts::frame::flows::category(FLOW), "chatflow@1");

@@ -1,5 +1,5 @@
 # CortexCode plugin manifest (plugin.toml, schema ccplugin/1). One folder is one plugin: its backend
-# and UI package together, separable into its own repository (only cc-protocol and @cortex/sdk come
+# and UI package together, separable into its own repository (only cc-protocol, cortex-mesh and @cortex/sdk come
 # from outside). `cortex-pack` builds the folder and packs it into a portable .ccplugin; the frame
 # runs it only as an installed package. Paths are relative to this folder.
 
@@ -30,7 +30,7 @@ provides = [
   "mesh.guest.invite", "mesh.guest.revoke", "mesh.guest.list",
   "mesh.site.publish", "mesh.site.unpublish", "mesh.image.push", "mesh.file.send",
 ]
-subscribes = ["model.", "plugin.state", "plugin.swapped", "session.changed", "project.", "memory.knowledge.changed"]
+subscribes = ["model.", "plugin.state", "plugin.swapped", "session.changed", "project.changed", "project.deleted", "memory.knowledge.changed"]
 # Also the events a followed member sends (`mesh.follow`: `design.boards.changed`), marked `via`.
 publishes = ["mesh.changed", "mesh.presence", "design.boards.changed"]
 uses = ["frame.machine", "frame.plugins.list", "frame.project.list", "frame.session.list", "memory.knowledge.list", "memory.graph.machine", "memory.graph.put", "memory.graph.retire", "memory.graph.query", "memory.stream.append", "memory.stream.read", "memory.stream.topics", "memory.settings.get", "memory.settings.set", "model.info", "model.slots", "model.metrics", "agents.scheduler", "container.list", "preview.get", "image.machine.get", "browser.open", "browser.navigate", "browser.close", "frame.subscribe"]

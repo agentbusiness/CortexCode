@@ -21,8 +21,9 @@ use crate::server::{Launch, Server};
 use crate::store;
 use cc_protocol::contracts::model::{
     ChatParams, CompleteParams, HoldParams, ModelInfo, PrewarmParams, SelectParams, SelectResult, SlotState, SlotsResult, TokenizeParams, Variant, VariantsResult, VisionInfo,
-    methods, tags,
+    methods,
 };
+use cc_protocol::contracts::own::tags;
 use cc_protocol::{Ctx, ItemSink, RpcError, codes, parse_params, to_value};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -112,8 +113,8 @@ impl Engine {
         let models = match &config.models_dir {
             Some(dir) => PathBuf::from(dir),
             None => {
-                let root = cc_shared_models::root();
-                cc_shared_models::move_in(&home.join("models"), &root);
+                let root = cortex_shared_models::root();
+                cortex_shared_models::move_in(&home.join("models"), &root);
                 root
             }
         };
@@ -437,6 +438,7 @@ impl Engine {
             path: spec.weights.path(&self.models).display().to_string(),
             family: "qwen3.8".into(),
             tags: vec![tags::CODING.into()],
+            kind: cc_protocol::contracts::model::kinds::CHAT.to_owned(),
             quant: spec.quant.into(),
             file_bytes: spec.weights.bytes,
             ctx_total: self.config.ctx * self.config.parallel,

@@ -23,11 +23,11 @@ path = "src/main.rs"
 
 [dependencies]
 cc-protocol = { path = "../../../protocol", features = ["agents", "hashline", "lang", "memory", "mesh", "model", "skills", "tools", "vcs"] }
-cc-stats-kit = { path = "../../../stats-kit" }
+cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
 # The write sandbox, shared with CortexTerm.
-cc-sandbox-kit = { path = "../../../sandbox-kit" }
+cortex-sandbox-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
 # The caller's side of shared services and their text for a model, shared with CortexTerm.
-cc-service-kit = { path = "../../../service-kit" }
+cortex-service-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 tokio = { version = "1.53", features = ["full"] }

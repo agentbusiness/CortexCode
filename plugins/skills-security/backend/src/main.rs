@@ -80,7 +80,7 @@ impl Plugin for SecurityPlugin {
 }
 
 fn main() {
-    cc_stats_kit::start("CORTEX_LOG", "warn", "cc-skills-security", env!("CARGO_PKG_VERSION"));
+    cortex_stats_kit::start("CORTEX_LOG", "warn", "cc-skills-security", env!("CARGO_PKG_VERSION"));
     let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(runtime) => runtime,
         Err(error) => {

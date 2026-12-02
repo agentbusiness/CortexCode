@@ -29,7 +29,7 @@ pub struct Spec {
     pub id: &'static str,
     pub label: &'static str,
     pub family: &'static str,
-    /// The work the model is for (`cc_protocol::contracts::model::tags`).
+    /// The work the model is for (`cc_protocol::contracts::own::tags`).
     pub tags: &'static [&'static str],
     pub quant: &'static str,
     pub repo: &'static str,
@@ -102,7 +102,7 @@ pub const CATALOG: &[Spec] = &[
         id: "bonsai2-27b-pq2-mtp",
         label: "Ternary Bonsai 2 27B (PQ2_0, MTP drafts)",
         family: "qwen3.8",
-        tags: &[cc_protocol::contracts::model::tags::CODING],
+        tags: &[cc_protocol::contracts::own::tags::CODING],
         quant: "pq2_0-mtp",
         repo: MTP_REPO,
         revision: MTP_REVISION,
@@ -118,7 +118,7 @@ pub const CATALOG: &[Spec] = &[
         id: "bonsai2-27b-pq2",
         label: "Ternary Bonsai 2 27B (PQ2_0)",
         family: "qwen3.8",
-        tags: &[cc_protocol::contracts::model::tags::CODING],
+        tags: &[cc_protocol::contracts::own::tags::CODING],
         quant: "pq2_0",
         repo: BONSAI_REPO,
         revision: BONSAI_REVISION,
@@ -483,11 +483,11 @@ async fn hashed(
 /// Hold the revision folder's download lock (`~/.cortex-models` is shared by the Cortex apps),
 /// waiting while another app downloads into it.
 pub(crate) async fn lock_revision(dir: &Path, waiting: &(dyn Fn(String) + Send + Sync)) -> Result<std::fs::File, String> {
-    let failed = |error: std::io::Error| format!("cannot lock {}: {error}", dir.join(cc_shared_models::LOCK).display());
-    if let Some(lock) = cc_shared_models::try_lock(dir).map_err(failed)? {
+    let failed = |error: std::io::Error| format!("cannot lock {}: {error}", dir.join(cortex_shared_models::LOCK).display());
+    if let Some(lock) = cortex_shared_models::try_lock(dir).map_err(failed)? {
         return Ok(lock);
     }
     waiting("waiting while another Cortex app downloads this model".into());
     let owned = dir.to_path_buf();
-    tokio::task::spawn_blocking(move || cc_shared_models::lock(&owned)).await.map_err(|error| format!("lock task failed: {error}"))?.map_err(failed)
+    tokio::task::spawn_blocking(move || cortex_shared_models::lock(&owned)).await.map_err(|error| format!("lock task failed: {error}"))?.map_err(failed)
 }

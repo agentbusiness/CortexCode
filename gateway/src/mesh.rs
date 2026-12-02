@@ -77,7 +77,10 @@ impl Gateway {
         if relays.is_empty() {
             relays.extend(BUILT_IN_RELAY.parse::<iroh::RelayUrl>().ok());
         }
-        let endpoint = Endpoint::builder(iroh::endpoint::presets::N0)
+        // `Minimal`, not iroh's `N0` preset: that one publishes the gateway's address to n0's
+        // public directory and looks computers up there. The gateway only takes connections, and
+        // the apps reach it by its key through the relays here.
+        let endpoint = Endpoint::builder(iroh::endpoint::presets::Minimal)
             .secret_key(key)
             .alpns(vec![alpns::GATEWAY.to_vec()])
             .relay_mode(iroh::RelayMode::custom(relays))

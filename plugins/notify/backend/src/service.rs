@@ -45,6 +45,7 @@ use cc_protocol::contracts::notify::{
     methods, topics, ACTIVATIONS_QUEUE,
 };
 use cc_protocol::contracts::memory::{QueueTakeResult, methods as queue_methods};
+use cc_protocol::contracts::own::flows as own_flows;
 use cc_protocol::contracts::{agents, now_ms, tools};
 use cc_protocol::{BoxFuture, Ctx, RpcError, codes, parse_params, to_value};
 use serde::{Deserialize, Serialize};
@@ -768,8 +769,8 @@ impl Notifier {
         {
             // The session's own flow answers it.
             let flow = match self.call(frame_methods::SESSION_GET, json!({"id": session_id})).await {
-                Ok(session) => session.get("flow").and_then(Value::as_str).unwrap_or(flows::CODING).to_owned(),
-                Err(_) => flows::default_flow(),
+                Ok(session) => own_flows::flow_or_default(session.get("flow").and_then(Value::as_str).unwrap_or_default()).to_owned(),
+                Err(_) => own_flows::default_flow(),
             };
             match self.call(&flows::method(&flow, chatflow_verbs::APPROVE), json!({"session_id": session_id, "seq": seq, "approve": true})).await {
                 Ok(_) => tracing::info!(session_id, seq, "approved from the notification"),

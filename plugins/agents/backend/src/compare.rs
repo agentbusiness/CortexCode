@@ -541,7 +541,7 @@ fn changed(diff: &Option<Diff>) -> Vec<String> {
     diff.as_ref().map(|diff| diff.files.iter().map(|file| file.path.clone()).collect()).unwrap_or_default()
 }
 
-fn list(items: &[String]) -> String {
+fn named_list(items: &[String]) -> String {
     if items.is_empty() { "none".to_owned() } else { items.iter().map(|item| format!("`{item}`")).collect::<Vec<_>>().join(", ") }
 }
 
@@ -644,7 +644,7 @@ pub async fn write_report(host: &Host, id: &str) -> Result<PathBuf, RpcError> {
     let _ = writeln!(out, "{}", quote(&frontier.first_message));
     if let Some(task) = &original {
         let checks: Vec<String> = task.contract.checks.iter().filter(|check| check.kind == "command").map(|check| check.spec.clone()).collect();
-        let _ = writeln!(out, "\nThe task's checks: {}", list(&checks));
+        let _ = writeln!(out, "\nThe task's checks: {}", named_list(&checks));
     }
     out.push_str("\nThe local model got the same task in its own prompts: the first file of `prompts/try-<n>/` shows how.\n");
 
@@ -672,9 +672,9 @@ pub async fn write_report(host: &Host, id: &str) -> Result<PathBuf, RpcError> {
         let _ = write!(out, " {} |", end.side.tool_calls);
     }
     let frontier_changed = changed(&frontier_diff);
-    let _ = write!(out, "\n| Files changed | {} |", cell(&list(&frontier_changed)));
+    let _ = write!(out, "\n| Files changed | {} |", cell(&named_list(&frontier_changed)));
     for end in &tries {
-        let _ = write!(out, " {} |", cell(&list(&changed(&end.diff))));
+        let _ = write!(out, " {} |", cell(&named_list(&changed(&end.diff))));
     }
     out.push('\n');
 
@@ -684,9 +684,9 @@ pub async fn write_report(host: &Host, id: &str) -> Result<PathBuf, RpcError> {
         let only_local: Vec<String> = local_changed.iter().filter(|file| !frontier_changed.contains(file)).cloned().collect();
         let only_frontier: Vec<String> = frontier_changed.iter().filter(|file| !local_changed.contains(file)).cloned().collect();
         let unread: Vec<String> = frontier_changed.iter().filter(|file| !latest.side.read.contains(*file)).cloned().collect();
-        let _ = writeln!(out, "- Changed by the local model only: {}", list(&only_local));
-        let _ = writeln!(out, "- Changed by the frontier agent only: {}", list(&only_frontier));
-        let _ = writeln!(out, "- Changed by the frontier agent and never named by a local tool call: {}", list(&unread));
+        let _ = writeln!(out, "- Changed by the local model only: {}", named_list(&only_local));
+        let _ = writeln!(out, "- Changed by the frontier agent only: {}", named_list(&only_frontier));
+        let _ = writeln!(out, "- Changed by the frontier agent and never named by a local tool call: {}", named_list(&unread));
         let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
         for step in latest.side.steps.iter().filter(|step| step.step.is_some()) {
             let call = step.line.split(" — ").next().unwrap_or("");
@@ -694,7 +694,7 @@ pub async fn write_report(host: &Host, id: &str) -> Result<PathBuf, RpcError> {
         }
         let repeated: Vec<String> = counts.into_iter().filter(|(_, count)| *count > 1).map(|(call, count)| format!("{call} ×{count}")).collect();
         let _ = writeln!(out, "- Local calls repeated with the same target: {}", if repeated.is_empty() { "none".to_owned() } else { repeated.join("; ") });
-        let _ = writeln!(out, "- Questions to the lead: frontier {}, local {}", list(&frontier.questions), list(&latest.side.questions));
+        let _ = writeln!(out, "- Questions to the lead: frontier {}, local {}", named_list(&frontier.questions), named_list(&latest.side.questions));
         if !frontier.steers.is_empty() {
             let _ = writeln!(out, "- Messages the frontier agent got during its run (the local tries got none): {}", frontier.steers.iter().map(|text| first_sentence(text)).collect::<Vec<_>>().join(" / "));
         }

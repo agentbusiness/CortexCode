@@ -26,7 +26,7 @@ pub fn measure(home: &Path, live: &Path) -> Storage {
     let item = |name: &str, path: &Path| StorageItem { name: name.into(), bytes: size(path), path: path.display().to_string() };
     let mut items: Vec<StorageItem> = ITEMS.iter().map(|(name, folder)| item(name, &home.join(folder))).collect();
     // The models live outside the home, in the folder every Cortex app shares.
-    items.insert(0, item("Models (shared with the other Cortex apps)", &cc_shared_models::root()));
+    items.insert(0, item("Models (shared with the other Cortex apps)", &cortex_shared_models::root()));
     items.insert(1, item("Live data (skills, prompts, texts)", live));
     Storage { home: home.display().to_string(), items }
 }
