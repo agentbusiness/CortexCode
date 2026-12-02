@@ -16,7 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 cc-protocol = { path = "../../../protocol", features = ["frontier", "image", "mesh"] }
-cortex-mesh = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
+cortex-mesh = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
 serde_json = "1.0.149"
 tokio = { version = "1.53", features = ["time"] }
 

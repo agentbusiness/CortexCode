@@ -20,11 +20,11 @@ path = "src/lib.rs"
 
 [dependencies]
 cc-protocol = { path = "../../../protocol", features = ["hashline", "lang", "memory", "model", "notify", "skills"] }
-cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
+cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
 # Its own skills (data/skills, the skills format of the language and skills plugins).
 cc-lang-kit = { path = "../../../lang-kit" }
 # The models folder the Cortex apps share (~/.cortex-models), where the embedding model lives.
-cortex-shared-models = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
+cortex-shared-models = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
 irongraph-sdk = "=0.1.14"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "sync", "time", "fs"] }
 serde = { version = "1.0.228", features = ["derive"] }

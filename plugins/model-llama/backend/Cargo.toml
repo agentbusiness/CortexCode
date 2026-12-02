@@ -16,9 +16,9 @@ path = "src/main.rs"
 
 [dependencies]
 cc-protocol = { path = "../../../protocol", features = ["memory", "mesh", "model", "preserve_order"] }
-cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
+cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
 # The models folder the Cortex apps share (~/.cortex-models), where Gemma lives.
-cortex-shared-models = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
+cortex-shared-models = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.149", features = ["preserve_order"] }
 tokio = { version = "1.53", features = ["full"] }

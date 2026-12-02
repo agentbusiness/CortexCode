@@ -22,10 +22,10 @@ path = "src/lib.rs"
 
 [dependencies]
 cc-protocol = { path = "../../../protocol", features = ["model", "memory"] }
-cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
-cortex-model-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
+cortex-stats-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
+cortex-model-kit = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
 # The models folder the Cortex apps share (~/.cortex-models).
-cortex-shared-models = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.5" }
+cortex-shared-models = { git = "https://github.com/agentbusiness/CortexMeshStandard", tag = "v1.1.6" }
 tokenizers = { version = "0.23.2", default-features = false, features = ["fancy-regex"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = { version = "1.0.149", features = ["preserve_order"] }

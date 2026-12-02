@@ -7,7 +7,7 @@
 [plugin]
 id = "preview"
 name = "Preview"
-version = "0.1.3"
+version = "0.1.4"
 description = "The project's app, running and kept running: what the project declares (launch.json, a Procfile, its language's dev server, or the command the person gave once) runs as a background job on a free port, is restarted when it crashes, is shown in a browser tab of its own, and what goes wrong in it (build errors, the error screen, exceptions, failed requests) is pushed as events. A project's secrets in the Keychain; Vite pages stamped with their source places."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]

@@ -7,7 +7,7 @@
 [plugin]
 id = "templates"
 name = "Templates"
-version = "0.1.0"
+version = "0.1.1"
 description = "The library a first draft and a new project start from: palettes, type pairs, scales, page sections, pages, project starters and backends, in one format (a superset of the shadcn registry item). Searched by structure and meaning, mixed by the host, palettes from one colour (HCT), a style applied to a mockup in one move, and a new project made from a starter with its preview running. A small core pack ships with it; the full pack is fetched on first use."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]

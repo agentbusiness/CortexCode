@@ -7,7 +7,7 @@
 [plugin]
 id = "image"
 name = "Pictures"
-version = "0.1.0"
+version = "0.1.1"
 description = "Pictures made and changed on this computer: FLUX.2 klein 4B (or Z-Image Turbo on smaller machines) on stable-diffusion.cpp beside the language model, staged so one part is in memory at a time; variants with live previews, edits in a region, versions, cut-outs, larger copies, SVG tracing, saving into a project with its sizes for phones and alternative text, favicon and app icons from one picture, content credentials on every picture made."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]

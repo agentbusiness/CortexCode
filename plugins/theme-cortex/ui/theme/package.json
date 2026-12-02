@@ -22,7 +22,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
-    "@cortex/mesh-standard": "github:agentbusiness/CortexMeshStandard#v1.1.5",
+    "@cortex/mesh-standard": "github:agentbusiness/CortexMeshStandard#v1.1.6",
     "@cortex/sdk": "file:../../../../ui/sdk",
     "@fontsource-variable/archivo": "5.3.0",
     "@fontsource-variable/source-serif-4": "5.3.1",
