@@ -9,7 +9,6 @@ use tokio_util::sync::CancellationToken;
 
 const MAX_MATCHES: usize = 24;
 const MAX_FILE: u64 = 8 * 1024 * 1024;
-const MAX_LINE: usize = 600;
 
 pub async fn search(core: Arc<Core>, workspace: &Path, needle: &str, session: Option<String>) -> Result<String, String> {
     if needle.trim().is_empty() || needle.contains(['\n', '\r', '\0']) {
@@ -106,13 +105,9 @@ pub async fn search(core: Arc<Core>, workspace: &Path, needle: &str, session: Op
                     let _ = writeln!(output, "{name}:");
                 }
                 let number = index + 1;
-                // A long generated line is a locator only. Do not offer a partial line as edit text.
-                if visible.len() > MAX_LINE {
-                    let _ = writeln!(output, "{number}  [long line; read {name}:{number}-{number}]");
-                } else {
-                    let _ = writeln!(output, "{number}:{}|{visible}", hashline::tag(line));
-                    anchors.push(Shown::key(number, &hashline::tag_bytes(line)));
-                }
+                // Every matching line is shown whole, with its anchor, however long.
+                let _ = writeln!(output, "{number}:{}|{visible}", hashline::tag(line));
+                anchors.push(Shown::key(number, &hashline::tag_bytes(line)));
                 matches += 1;
             }
             if !anchors.is_empty()
