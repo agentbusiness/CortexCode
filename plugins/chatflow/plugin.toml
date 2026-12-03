@@ -7,7 +7,7 @@
 [plugin]
 id = "chatflow"
 name = "Chat flow"
-version = "0.1.72"
+version = "0.1.73"
 description = "The foreground flow: router, parallel host reads from the graph, missing-first decide, answer/do/delegate, and the coding agent loop with steering, follow-ups, cancellation and impact injection; the conversation, its composer, and its title and run state in the brand band."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]
@@ -40,3 +40,7 @@ slot = "chat.composer@1"
 # and edits it live in the live folder (<home>/live/plugins/chatflow/backend/data).
 [data]
 dirs = ["backend/data"]
+
+[settings]
+section = "chatflow"
+keys = ["chatflow.learning (boolean, default true): learn from runs and messages, propose procedures and replay lessons"]

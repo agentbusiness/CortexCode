@@ -48,7 +48,7 @@ fn read_lines(target: &str) -> (String, Option<(usize, Option<usize>)>) {
     };
     let number = |text: &str| text.trim().parse::<usize>().ok();
     let lines = if let Some((start, count)) = range.split_once('+') {
-        number(start).zip(number(count)).filter(|(_, count)| *count > 0).map(|(start, count)| (start, Some(start + count - 1)))
+        number(start).zip(number(count)).and_then(|(start, count)| Some((start, Some(start.checked_add(count.checked_sub(1)?)?))))
     } else if let Some((start, end)) = range.split_once('-') {
         number(start).map(|start| (start, if end.trim().is_empty() { None } else { number(end) }))
     } else {
@@ -71,7 +71,7 @@ fn read_target(args: &Value) -> String {
 /// (a ranged read) asks for, with no change to the file since: a whole read of it (`mode: file`)
 /// or a range that contains the asked one. None for a read without a range, or when the file
 /// changed after that read.
-fn covered_by_earlier_read(entries: &[JournalEntry], target: &str) -> Option<(u64, String)> {
+fn covered_by_earlier_read(entries: &[JournalEntry], target: &str, file_hash: &str) -> Option<(u64, String)> {
     let (file, Some((start, end))) = read_lines(target) else { return None };
     let end = end?;
     let calls: HashMap<&str, &JournalEntry> =
@@ -98,7 +98,7 @@ fn covered_by_earlier_read(entries: &[JournalEntry], target: &str) -> Option<(u6
             Some((from, Some(to))) => from <= start && end <= to,
             Some((_, None)) => false,
         };
-        if covers {
+        if covers && result.data["display"]["file_hash"].as_str() == Some(file_hash) {
             return Some((result.seq, str_field(&result.data, "output").to_owned()));
         }
     }
@@ -178,6 +178,13 @@ pub struct RunEnv {
 }
 
 impl RunEnv {
+    /// One stable surface from fitting through generation. The original session keeps all tools.
+    pub fn without_tools(&self) -> Self {
+        let mut env = self.clone();
+        env.prefix.clear_tools();
+        env
+    }
+
     pub fn set_stage(&self, stage: &str) {
         if let Ok(mut current) = self.stage.lock() {
             *current = stage.to_owned();
@@ -216,7 +223,7 @@ pub enum LoopKind {
     /// A question (the router's LOOKUP or ANSWER): explore with the tools and answer.
     Question,
     /// A named background agent working a task.
-    Agent { name: String },
+    Agent { name: String, verify_on_handoff: bool },
     /// The DRAW loop of a MOCKUP turn: the model draws the mockup's screens ([`crate::mockups`]).
     Mockup,
 }
@@ -289,11 +296,7 @@ pub fn step_live(data: &Dataset, step: &StepSpec) -> String {
         data.text("do_step_asks", &[("asks", &lines.join("\n"))])
     };
     let asks = format!("{}{asks}", step.direction);
-    let mut text = data.text("do_step", &[("asks", &asks), ("goal", &goal), ("n", &step.n.to_string()), ("of", &step.of.to_string()), ("text", step.text.trim()), ("later", &later), ("done", &done)]);
-    if step.n >= step.of {
-        text.push_str(&data.text("do_step_last", &[]));
-    }
-    text
+    data.text("do_step", &[("asks", &asks), ("goal", &goal), ("n", &step.n.to_string()), ("of", &step.of.to_string()), ("text", step.text.trim()), ("later", &later), ("done", &done)])
 }
 
 /// How a reply marks a value it chose where the request left one open (the DO and TASK rules ask
@@ -562,8 +565,81 @@ pub async fn repair_interrupted(env: &RunEnv, journal: &mut Journal) -> Result<(
     Ok(())
 }
 
+#[derive(Default)]
+struct RepairProgress {
+    calls: u32,
+    failures: HashMap<String, FailedCommand>,
+    stalled: u32,
+}
+
+#[derive(Default)]
+struct FailedCommand {
+    fingerprint: String,
+    observation: String,
+    edited: bool,
+    fruitless: u32,
+    test_runs: u32,
+}
+
+impl RepairProgress {
+    fn observe(&mut self, tool: &str, args: &Value, result: &Value) {
+        self.calls += 1;
+        if result["changed_files"].as_array().is_some_and(|files| !files.is_empty()) {
+            for failure in self.failures.values_mut() {
+                failure.edited = true;
+            }
+        }
+        let display = &result["display"];
+        if tool != "run" || display["timed_out"].as_bool() == Some(true) {
+            return;
+        }
+        let Some(exit) = display["exit_code"].as_i64() else { return };
+        let output = str_field(result, "output");
+        let signature = Detector::signature(tool, args);
+        let tests = &display["tests"];
+        if !crate::typeerrors::failed(exit, output) && result["ok"].as_bool() == Some(true) {
+            if self.failures.remove(&signature).is_some() {
+                self.stalled = 0;
+            }
+        } else if let Some(key) = crate::typeerrors::error_key(output).or_else(|| tests.is_object().then(|| crate::repetition::fingerprint(output))) {
+            let mut names: Vec<_> = tests["names"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+            names.sort_unstable();
+            let observation = if names.is_empty() {
+                crate::typeerrors::error_line(output).or_else(|| output.lines().find(|line| !line.trim().is_empty())).unwrap_or_default().chars().take(240).collect()
+            } else {
+                names.iter().take(5).copied().collect::<Vec<_>>().join(", ")
+            };
+            let fingerprint = if names.is_empty() {
+                key.to_string()
+            } else {
+                format!("{}:{names:?}", tests["failed"])
+            };
+            let failure = self.failures.entry(signature).or_default();
+            if failure.fingerprint != fingerprint {
+                if failure.test_runs >= 2 {
+                    self.stalled = 0;
+                }
+                failure.fruitless = 0;
+                failure.test_runs = 0;
+            } else if failure.edited {
+                failure.fruitless += 1;
+            }
+            failure.fingerprint = fingerprint;
+            failure.observation = format!("{}: {observation}", str_field(args, "command"));
+            failure.edited = false;
+            if tests.is_object() {
+                failure.test_runs += 1;
+            }
+        }
+        if self.failures.values().any(|failure| failure.test_runs >= 2) {
+            self.stalled += 1;
+        }
+    }
+}
+
 /// Rebuild the repetition detector from the run's journal.
-fn detector_from(entries: &[JournalEntry], run_id: &str, repeat_at: u32) -> Detector {
+fn detectors_from(entries: &[JournalEntry], run_id: &str, repeat_at: u32) -> (Detector, RepairProgress) {
+    let mut repair = RepairProgress::default();
     let mut detector = Detector::new(repeat_at);
     let calls: std::collections::HashMap<&str, &JournalEntry> = of_run(entries, run_id)
         .filter(|entry| entry.kind == kinds::TOOL_CALL)
@@ -574,19 +650,26 @@ fn detector_from(entries: &[JournalEntry], run_id: &str, repeat_at: u32) -> Dete
             kinds::TOOL_RESULT if !entry.data.get("host").and_then(Value::as_bool).unwrap_or(false) => {
                 if let Some(call) = calls.get(str_field(&entry.data, "call_id")) {
                     let args = call.data.get("args").cloned().unwrap_or(Value::Null);
+                    repair.observe(str_field(&call.data, "tool"), &args, &entry.data);
                     let _ = detector.observe_call(str_field(&call.data, "tool"), &args, str_field(&entry.data, "output"));
                 }
                 if entry.data.get("changed_files").and_then(Value::as_array).is_some_and(|files| !files.is_empty()) {
                     detector.changed();
                 }
             }
-            kinds::USER_MESSAGE => detector.reset(),
+            kinds::USER_MESSAGE => {
+                detector.reset();
+                repair = RepairProgress::default();
+            }
             // Each plan task gets its own correction before a repeat stops it.
-            kinds::NOTE if str_field(&entry.data, "purpose") == "task_start" => detector.reset(),
+            kinds::NOTE if str_field(&entry.data, "purpose") == "task_start" => {
+                detector.reset();
+                repair = RepairProgress::default();
+            }
             _ => {}
         }
     }
-    detector
+    (detector, repair)
 }
 
 fn changed_files_of(entries: &[JournalEntry], run_id: &str) -> BTreeSet<String> {
@@ -1199,16 +1282,16 @@ async fn failure_note(env: &RunEnv, journal: &mut Journal, key: &str, shown: &mu
         .map(|_| ())
 }
 
-pub async fn verify_task(host: &Host, journal: &mut Journal, task: &Task, workspace: &str, cancel: &CancellationToken) -> Result<VerifyReport, RpcError> {
+pub async fn verify_task(host: &Host, journal: &mut Journal, task: &Task, run_id: &str, workspace: &str, cancel: &CancellationToken) -> Result<VerifyReport, RpcError> {
     let via_agents = host
-        .call_with(agents_methods::VERIFY, json!({"task_id": task.id, "workspace": workspace}), host::Effect::Idempotent, Some(cancel))
+        .call_with(agents_methods::VERIFY, json!({"task_id": task.id, "run_id": run_id, "workspace": workspace}), host::Effect::Idempotent, Some(cancel))
         .await;
     match via_agents {
         Ok(value) => cc_protocol::parse_params(value),
         Err(error) if error.code == codes::UNAVAILABLE || error.code == codes::UNKNOWN_METHOD => {
             let session_id = journal.session_id().to_owned();
             let (report, _) = contract::verify(host, &task.id, &session_id, workspace, &task.contract, cancel).await?;
-            journal.append(kinds::VERIFICATION, json!({"task_id": task.id, "report": report})).await?;
+            journal.append(kinds::VERIFICATION, json!({"task_id": task.id, "run_id": run_id, "report": report})).await?;
             let undecided_only = !report.ok && report.checks.iter().all(|check| check.ok || check.indeterminate);
             let status = if report.ok {
                 "done"
@@ -1225,27 +1308,8 @@ pub async fn verify_task(host: &Host, journal: &mut Journal, task: &Task, worksp
 }
 
 fn report_text(data: &Dataset, report: &VerifyReport) -> String {
-    report_lines(data, report, &|_| true)
-}
-
-/// The failing checks of `report` whose errors all sit outside `own` (the files the task changed
-/// and those its changed signatures reached), by name: each such check's output names its errors'
-/// files and none is the task's. A failure that names no file (a failed test, a crash) is never
-/// placed outside. Empty when that would leave no failing check on the task's side: the split
-/// then says nothing the model could act on, and the report is shown whole.
-fn failing_outside(report: &VerifyReport, own: &std::collections::HashSet<String>, workspace: &str) -> std::collections::HashSet<String> {
-    let failing = || report.checks.iter().filter(|check| !check.ok);
-    let outside: std::collections::HashSet<String> = failing()
-        .filter(|check| crate::checks::error_files(&check.output_tail, workspace).is_some_and(|files| files.iter().all(|file| !own.contains(file))))
-        .map(|check| check.name.clone())
-        .collect();
-    if failing().all(|check| outside.contains(&check.name)) { std::collections::HashSet::new() } else { outside }
-}
-
-/// The checks of `report` that `keep` takes, each as its line: passed, or failed with its output.
-fn report_lines(data: &Dataset, report: &VerifyReport, keep: &dyn Fn(&cc_protocol::contracts::agents::CheckResult) -> bool) -> String {
     let mut text = String::new();
-    for check in report.checks.iter().filter(|check| keep(check)) {
+    for check in &report.checks {
         // A screen check is no command: it names its screen, and a failure is the one difference
         // to fix now (every difference at once sent the model editing all over the page).
         if let Some(screen) = screen_of(report, check) {
@@ -1339,18 +1403,47 @@ fn failing_commands(report: &VerifyReport) -> String {
 pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result<LoopOutcome, RpcError> {
     repair_interrupted(env, journal).await?;
     let entries = journal.entries_vec();
+    // LOOKUP and STATUS answer without changing the project. Procedures continued by a skill
+    // retain their tools, as do work and design stages. External services can answer questions.
+    let lookup = matches!(spec.kind, LoopKind::Question)
+        && !crate::flow::work_open_round(&entries, &env.run_id)
+        && ["LOOKUP", "STATUS", "ANSWER"].iter().any(|route| crate::flow::routed(&entries, &env.run_id, route));
+    let lookup_env = lookup.then(|| {
+        let mut env = env.clone();
+        env.prefix.tools.retain(|tool| !matches!(tool.name.as_str(), "edit" | "image" | "mockup" | "form"));
+        env.prefix.tools_guide = env.data.text("lookup_tools", &[]);
+        env
+    });
+    let env = lookup_env.as_ref().unwrap_or(env);
+    // The planner named source files, without an attached procedure or a visual check.
+    // Unknown files and work involving integrations get the full tool set from the start.
+    let coding = spec.task.as_ref().is_some_and(|task| {
+        !task.touches.is_empty()
+            && !task.brief.contains("skill://")
+            && !task.contract.checks.iter().any(|check| check.kind == cc_protocol::contracts::memory::check_kinds::SCREEN)
+            && task.touches.iter().all(|path| {
+                let name = path.rsplit('/').next().unwrap_or(path);
+                env.prefix.guides.iter().flat_map(|guide| &guide.languages).any(|lang| lang.covers(name))
+            })
+    });
+    let focused = if (lookup || coding) && env.prefix.tools.iter().any(|tool| tool.name == "run") {
+        let mut focused = env.clone();
+        let core = |name: &str| matches!(name, "read" | "edit" | "run" | "terminal" | "look");
+        let extra: Vec<_> = env.prefix.tools.iter().filter(|tool| !core(&tool.name)).map(|tool| tool.name.as_str()).collect();
+        if extra.is_empty() {
+            None
+        } else {
+            focused.prefix.tools.retain(|tool| core(&tool.name));
+            let guide = env.data.text(if lookup { "lookup_tools" } else { "coding_tools" }, &[]);
+            let discover = env.data.text("specialist_tools", &[("names", &extra.join(", "))]);
+            focused.prefix.tools_guide = format!("{guide}\n{discover}");
+            Some(focused)
+        }
+    } else {
+        None
+    };
     let mut step = next_step(&entries, &env.run_id);
-    let mut detector = detector_from(&entries, &env.run_id, env.data.limits.repeat_at);
-    // Fix cycles that did not help: the same command still failing after an edit since its last
-    // failure (debugging effectiveness decays within 2-3 attempts; a different approach beats a 4th).
-    // command -> (edited since its last failure, fruitless cycles, that failure's output)
-    let mut failing: HashMap<String, (bool, u32, String)> = HashMap::new();
-    let mut fruitless = 0u32;
-    // Commands run since a failing command last turned to pass, counted once some command has
-    // failed twice since then (a probe that fails once is an answer, not a loop): command -> its
-    // failures since that pass.
-    let mut stalled = 0u32;
-    let mut refailed: HashMap<String, u32> = HashMap::new();
+    let (mut detector, mut repair) = detectors_from(&entries, &env.run_id, env.data.limits.repeat_at);
     // The same error coming back ([`crate::typeerrors::error_key`]): its key, the failing runs it
     // came back in with other calls between (any command, any file: edits made through the
     // terminal or in scratch files count too), and whether that was said; a call since the last
@@ -1389,10 +1482,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
     };
     // The contract can be revised during the run (a check found broken in itself).
     let mut task = spec.task.clone();
-    // A task that ends with no file changed is answered once with its own title: its check passes
-    // on the untouched code too, so it shows nothing (seen: "align the code to the new model" ended
-    // on "let me extract it", no edit, and counted done because the build still passed).
-    let mut told_no_change: bool;
     // The host never asks for a test run at "done": it tests nothing the request did not ask for
     // (owner, 2026-12-01; seen: "run the tests, then finish" after every edit, a test suite run
     // again on the old code, a step of tests per task).
@@ -1411,7 +1500,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
     let told_before = |purpose: &str| {
         of_run(&entries, &env.run_id).any(|entry| entry.kind == kinds::NOTE && str_field(&entry.data, "purpose") == purpose && entry.data.get("task").and_then(Value::as_str) == Some(nudge_task.as_str()))
     };
-    told_no_change = told_before("no_change");
     let mut told_security = told_before("security_check");
     // An agent works beside the others of its tree: it hears what bears on its task from them.
     let agent_team = match (&spec.kind, &spec.task) {
@@ -1438,7 +1526,7 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                 crate::flow::asks_live(&env.data, &entries, &env.run_id, "ask_asks", true)
             },
         ),
-        LoopKind::Agent { name } => ("TASK", format!("{}{}", agent_team.as_ref().map(|team| team.live(&env.data)).unwrap_or_default(), env.data.text("agent_live", &[("name", name)]))),
+        LoopKind::Agent { name, .. } => ("TASK", format!("{}{}", agent_team.as_ref().map(|team| team.live(&env.data)).unwrap_or_default(), env.data.text("agent_live", &[("name", name)]))),
         // Drawing a mockup: the stage names the mockup and the screens still to draw (below: it
         // follows the work, step by step).
         LoopKind::Mockup => ("DRAW", crate::mockups::draw_live(&env.data, &entries, &env.run_id)),
@@ -1454,15 +1542,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
     if !resolve_pending_approvals(env, journal).await? || !resolve_pending_forms(env, journal).await? {
         return Ok(outcome(if env.stops.park.is_cancelled() { "parked" } else { "cancelled" }, String::new(), turns, tool_calls, &changed, None));
     }
-    let conversation = |entries: &[JournalEntry]| crate::prewarm::conversation(&env.prefix, &env.data, entries, env.image_input);
-    let prompt = |entries: &[JournalEntry]| {
-        let mut messages = conversation(entries);
-        // The stage message is the one message written anew for each call, so what it says may
-        // follow the work: a mockup's screens still to draw.
-        let live_now = if drawing { crate::mockups::draw_live(&env.data, entries, &env.run_id) } else { live.clone() };
-        messages.push(prompts::stage_message(&env.data, &env.prefix.role, stage, &live_now));
-        messages
-    };
     // The compacted conversation being prefilled while the step's tools run (crate::fit::prepare).
     let mut prewarm: Option<crate::fit::Prewarm> = None;
     let mut steps_since_settle = 0u32;
@@ -1481,9 +1560,27 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             return Ok(outcome("cancelled", "Cancelled.".into(), turns, tool_calls, &changed, None));
         }
         journal.sync().await?;
+        // A request for the command catalog also opens the session's specialist schemas. A
+        // journaled discovery survives a park or restart. This is selection, never permission.
+        let env = focused.as_ref().filter(|_| !journal.entries().any(|entry| {
+            entry.kind == kinds::TOOL_CALL
+                && str_field(&entry.data, "run_id") == env.run_id
+                && str_field(&entry.data, "tool") == "run"
+                && entry.data.pointer("/args/command").and_then(Value::as_str).is_some_and(|cmd| cmd.split_whitespace().eq(["cx", "tools"]))
+        })).unwrap_or(env);
+        let conversation = |entries: &[JournalEntry]| crate::prewarm::conversation(&env.prefix, &env.data, entries, env.image_input);
+        let prompt = |entries: &[JournalEntry]| {
+            let mut messages = conversation(entries);
+            // The stage message is the one message written anew for each call, so what it says may
+            // follow the work: a mockup's screens still to draw.
+            let live_now = if drawing { crate::mockups::draw_live(&env.data, entries, &env.run_id) } else { live.clone() };
+            messages.push(prompts::stage_message(&env.data, &env.prefix.role, stage, &live_now));
+            messages
+        };
         let steers = deliver_steers(journal).await?;
         if !steers.is_empty() {
             detector.reset();
+            repair = RepairProgress::default();
             // A message is new work to think through at the run's own effort.
             footing = Footing::Plan;
             answering_session = matches!(spec.kind, LoopKind::Agent { .. });
@@ -1500,7 +1597,7 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                 return Ok(outcome("steered", steers.join("\n\n"), turns, tool_calls, &changed, None));
             }
         }
-        if let LoopKind::Agent { name } = &spec.kind {
+        if let LoopKind::Agent { name, .. } = &spec.kind {
             deliver_board(journal, env, name, agent_team.as_ref()).await?;
         }
         // The guide of a language the work just reached its first file of, before the next step.
@@ -1528,6 +1625,9 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
         // part of the prompt the fit counts: added after the count, it was never measured.
         let step_prompt = |entries: &[JournalEntry]| {
             let mut messages = prompt(entries);
+            if !matches!(spec.kind, LoopKind::Agent { .. } | LoopKind::Foreground) {
+                return messages;
+            }
             let law = step_law(&env.data, entries);
             match messages.last_mut() {
                 Some(last) if last.role == "user" && last.parts.is_empty() => last.content = format!("{}\n\n{law}", last.content),
@@ -1654,12 +1754,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             if answering_session {
                 return Ok(outcome("done", summary, turns, tool_calls, &changed, None));
             }
-            if let Some(title) = task.as_ref().map(|task| task.title.clone()).filter(|_| changed.is_empty() && !told_no_change) {
-                told_no_change = true;
-                let seq = journal.note(&env.run_id, "no_change", &env.data.text("done_no_change", &[("title", &title)]), true).await?;
-                journal.set(seq, "task", json!(nudge_task)).await?;
-                continue;
-            }
             if !changed.is_empty() && !security_checked && !told_security {
                 security_checked = true;
                 env.set_stage("verify");
@@ -1675,8 +1769,13 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             let Some(task) = task.as_mut().filter(|task| !task.contract.checks.is_empty()) else {
                 return Ok(outcome("done", summary, turns, tool_calls, &changed, None));
             };
+            // The coordinator verifies command-only contracts after cleanup and every queued
+            // follow-up. Screen checks need the worker's live browser before cleanup.
+            if matches!(spec.kind, LoopKind::Agent { verify_on_handoff: true, .. }) && task.contract.checks.iter().all(|check| check.kind == cc_protocol::contracts::memory::check_kinds::COMMAND) {
+                return Ok(outcome("done", summary, turns, tool_calls, &changed, None).checked("handoff", String::new()));
+            }
             env.set_stage("verify");
-            let mut report = match verify_task(&env.host, journal, task, &env.scope.workspace, &any).await {
+            let mut report = match verify_task(&env.host, journal, task, &env.run_id, &env.scope.workspace, &any).await {
                 Ok(report) => report,
                 Err(error) if error.code == codes::CANCELLED => continue,
                 Err(error) => return Err(error),
@@ -1684,11 +1783,11 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             // A check the machine killed (out of memory, a stop from outside) could not run: it says
             // nothing about the work, so it is neither a failure to fix nor a reason to plan again.
             let fixable = |report: &VerifyReport| report.checks.iter().any(|check| !check.ok && !check.indeterminate && !contract::killed(check));
-            if fixable(&report) {
+            if fixable(&report) && !crate::checks::no_worse(journal, &env.run_id, &report) {
                 // A check can turn out to be broken in itself only now. The worker may only propose
                 // a revision; the planner accepts or refuses it (the contract is frozen).
                 let proposer = match &spec.kind {
-                    LoopKind::Agent { name } => name.clone(),
+                    LoopKind::Agent { name, .. } => name.clone(),
                     _ => format!("session:{}", env.session_id),
                 };
                 let proposal = match crate::checks::propose_after_failure(env, journal, &task.contract, &report).await {
@@ -1705,7 +1804,7 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                     if in_force != task.contract {
                         task.contract = in_force;
                         env.set_stage("verify");
-                        report = match verify_task(&env.host, journal, task, &env.scope.workspace, &any).await {
+                        report = match verify_task(&env.host, journal, task, &env.run_id, &env.scope.workspace, &any).await {
                             Ok(report) => report,
                             Err(error) if error.code == codes::CANCELLED => continue,
                             Err(error) => return Err(error),
@@ -1739,20 +1838,10 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             if report.ok {
                 return Ok(outcome("done", summary, turns, tool_calls, &changed, Some(true)).checked("passed", String::new()));
             }
-            // Only tests that failed before the work fail, and a later task waits for this one
-            // (the plan's last task fixes what failed before): this task is done.
-            // Or its errors are all outside what it changed (another task's part, seen: one agent's
-            // module removal failing every other agent's build check for hours).
-            let own: std::collections::HashSet<String> = changed.iter().map(|path| crate::impact::relative(&env.scope, path)).chain(tracker.reached.iter().cloned()).collect();
-            let awaited = crate::checks::awaited(env, task).await;
-            let not_its = awaited
-                && !crate::checks::no_worse(journal, &report)
-                && match contract::verify(&env.host, &task.id, &env.session_id, &env.scope.workspace, &task.contract, &any).await {
-                    Ok((full, outputs)) => !full.ok && crate::checks::not_its_failures(&full, &outputs, &own, &env.scope.workspace),
-                    Err(error) if error.code == codes::CANCELLED => continue,
-                    Err(_) => false,
-                };
-            if awaited && (not_its || crate::checks::no_worse(journal, &report)) {
+            // A diagnostic in another file can still be caused by this edit. Only named
+            // pre-existing failures with a dependent that owns the check can pass to that task.
+            let baseline_failure = crate::checks::no_worse(journal, &env.run_id, &report);
+            if baseline_failure && crate::checks::awaited(env, task, &report).await {
                 journal.note(&env.run_id, "verify", &env.data.text("checks_no_worse", &[]), false).await?;
                 // In the project itself it is done now; an agent's workspace waits for the merge
                 // steward, which judges it the same way after merging.
@@ -1776,18 +1865,11 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                 Verdict::Fine | Verdict::Reread(_) | Verdict::Rerun(_) => {}
             }
             let before = crate::checks::failed_before(&env.data, journal, &env.run_id, &report);
-            // A task a later task waits for fixes what fails in the files it changed; the rest is
-            // the plan's last task's. The host says which is which, so the model does not weigh
-            // "touch only your task" against "every check must pass" (seen: one task answered both
-            // ways about ten times, step after step). A task nothing waits for owns every failure.
             let note = if let Some(screen) = screen_failure(&env.data, &report) {
                 screen
-            } else if awaited {
-                let outside = failing_outside(&report, &own, &env.scope.workspace);
-                let mine = report_lines(&env.data, &report, &|check| !outside.contains(&check.name));
-                let others = format!("{}{before}", report_lines(&env.data, &report, &|check| outside.contains(&check.name)));
-                let others = if others.trim().is_empty() { String::new() } else { env.data.text("contract_failure_outside", &[("report", others.trim())]) };
-                env.data.text("contract_failure_task", &[("report", mine.trim_end()), ("outside", &others)])
+            } else if baseline_failure {
+                let failures = env.data.text("contract_failure_baseline", &[("report", &format!("{failures}{before}"))]);
+                return Ok(outcome("blocked", format!("{summary}\n{failures}"), turns, tool_calls, &changed, Some(false)).checked("failed", failing_commands(&report)));
             } else {
                 prompts::contract_failure(&env.data, &format!("{failures}{before}"))
             };
@@ -1830,9 +1912,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
         // model re-read it meanwhile.
         prewarm = crate::fit::prepare(env, journal, step_start, env.data.limits.compact_early_tokens, crate::prewarm::When::Soon, conversation).await;
         let mut verdicts = Vec::new();
-        // Whether a command run again with nothing changed passed: its note then names the reply
-        // as the step, not an edit.
-        let mut rerun_passed = false;
         let mut stopped = false;
         for (index, call) in result.tool_calls.iter().enumerate() {
             if index > 0 {
@@ -2043,7 +2122,8 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                     if outcome.tool == "read" && outcome.ok && data.get("unchanged").is_none() {
                         let entries = journal.entries_vec();
                         let path = read_target(&outcome.args);
-                        if let Some((earlier, earlier_output)) = covered_by_earlier_read(&entries, &path)
+                        if let Some(hash) = outcome.display["file_hash"].as_str()
+                            && let Some((earlier, earlier_output)) = covered_by_earlier_read(&entries, &path, hash)
                             && crate::projection::project(&entries, &env.data).iter().any(|message| message.content.contains(earlier_output.as_str()))
                         {
                             data["output"] = json!(env.data.text("read_in_view", &[]));
@@ -2051,6 +2131,7 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                             data["repeat_of"] = json!(earlier);
                         }
                     }
+                    repair.observe(&outcome.tool, &outcome.args, &data);
                     journal.append(kinds::TOOL_RESULT, data).await?;
                     // A failure something was learned from before: what worked then, right under it,
                     // where the next step is decided.
@@ -2118,67 +2199,9 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                             journal.set(seq, "reached", json!(tracker.reached.iter().collect::<Vec<_>>())).await?;
                             // The agents whose tasks change the code this reached hear it at once,
                             // with what changed (their next board delivery shows it).
-                            if let (LoopKind::Agent { name }, Some(team)) = (&spec.kind, agent_team.as_ref()) {
+                            if let (LoopKind::Agent { name, .. }, Some(team)) = (&spec.kind, agent_team.as_ref()) {
                                 tell_reached(env, name, team, &tracker.reached, &text).await;
                             }
-                        }
-                    }
-                    if !outcome.changed_files.is_empty() {
-                        for (edited, _, _) in failing.values_mut() {
-                            *edited = true;
-                        }
-                    }
-                    // A refused or unrun command (`run_failed == None`) is not a run: it counts for
-                    // nothing here. A recognised test run (`display.tests`, see the tools plugin's
-                    // test view) is what the counters watch: a green one resets them, a failing one
-                    // opens them. A probe, an install or a search never does either (seen: a task
-                    // with 16 green tests ended as stuck because a denied install and a probe that
-                    // exits 1 by design "never turned to pass").
-                    if outcome.tool == "run"
-                        && run_failed.is_some()
-                        && let Some(command) = outcome.args.get("command").and_then(Value::as_str)
-                    {
-                        let tests = outcome.display.get("tests").filter(|tests| tests.is_object());
-                        let failed_tests = tests.and_then(|tests| tests.get("failed")).and_then(Value::as_u64);
-                        if tests.is_some() && run_failed == Some(false) {
-                            stalled = 0;
-                            refailed.clear();
-                            failing.clear();
-                        } else {
-                            if tests.is_some() && run_failed == Some(true) {
-                                *refailed.entry(command.to_owned()).or_default() += 1;
-                            }
-                            if refailed.values().any(|&failures| failures >= 2) {
-                                stalled += 1;
-                            }
-                        }
-                        match run_failed {
-                            Some(false) => {
-                                failing.remove(command);
-                            }
-                            Some(true) => {
-                                // Fruitless only when an edit left the very same failure: a fix that
-                                // changed what fails is progress (fewer or other failing cases). For
-                                // a test run the failing count is the measure; otherwise the same
-                                // error lines without numbers (moved lines and counters do not make
-                                // it new), else the same output.
-                                let same = match failed_tests {
-                                    Some(failed) => format!("tests:{failed}"),
-                                    None => crate::typeerrors::error_key(&outcome.output).map(|key| key.to_string()).unwrap_or_else(|| outcome.output.clone()),
-                                };
-                                let entry = failing.entry(command.to_owned()).or_insert((false, 0, String::new()));
-                                if entry.0 {
-                                    if entry.2 == same {
-                                        entry.1 += 1;
-                                        fruitless = fruitless.max(entry.1);
-                                    } else {
-                                        entry.1 = 0;
-                                    }
-                                }
-                                entry.0 = false;
-                                entry.2 = same;
-                            }
-                            None => {}
                         }
                     }
                     // An edit refused because another agent holds the file never ran: sending it
@@ -2187,9 +2210,6 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
                     // minutes before the holder applied it for it).
                     if outcome.error_kind.as_deref() != Some("reserved") {
                         let verdict = detector.observe_call(&outcome.tool, &outcome.args, &outcome.output);
-                        if matches!(verdict, Verdict::Rerun(_)) {
-                            rerun_passed = outcome.ok;
-                        }
                         verdicts.push(verdict);
                     }
                     if !outcome.changed_files.is_empty() {
@@ -2227,29 +2247,17 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             // A reread is harmless: said once, plainly, with the step to take.
             journal.note(&env.run_id, "repeat", &env.data.text("reread", &[("what", what)]), true).await?;
         } else if let Some(Verdict::Rerun(what)) = verdicts.iter().find(|verdict| matches!(verdict, Verdict::Rerun(_))) {
-            // A command run again with nothing changed. After the task's edits the step is the
-            // next edit, or to finish on a passing check; before any edit the task is still
-            // finding out, and its step comes from the output it has (seen: "your next step is an
-            // edit" sent 22 times to an agent that had not yet found what to change). After the
-            // edits, a rerun that passed has nothing left to fix: its step is the reply (seen: a
-            // task whose fix was in and whose check passed was told "your next step is an edit"
-            // three times, and spent its steps looking for one).
-            let key = if !detector.edited() {
-                "rerun_before_edit"
-            } else if rerun_passed {
-                "rerun_passed"
-            } else {
-                "rerun"
-            };
-            journal.note(&env.run_id, "repeat", &env.data.text(key, &[("what", what)]), true).await?;
+            journal.note(&env.run_id, "repeat", &env.data.text("rerun", &[("what", what)]), true).await?;
         }
         // A plan task that used its calls without finishing is stuck: it ends here and the flow
         // writes the tasks still to do again with another approach, from where the model says it is.
         let cycles = env.data.limits.fix_cycles;
         let stall = env.data.limits.stall_runs;
+        let fruitless = repair.failures.values().map(|failure| failure.fruitless).max().unwrap_or(0);
+        let stalled = repair.stalled;
         let fixes_failed = cycles > 0 && fruitless >= cycles;
         let runs_stalled = stall > 0 && stalled >= stall;
-        if spec.step.is_some() && ((env.data.limits.task_calls > 0 && tool_calls >= env.data.limits.task_calls) || fixes_failed || runs_stalled) {
+        if (spec.step.is_some() || spec.task.is_some()) && ((env.data.limits.task_calls > 0 && repair.calls >= env.data.limits.task_calls) || fixes_failed || runs_stalled) {
             let last_words = journal
                 .entries()
                 .filter(|entry| entry.kind == kinds::ASSISTANT_MESSAGE && entry.data.get("run_id").and_then(Value::as_str) == Some(env.run_id.as_str()))
@@ -2266,10 +2274,13 @@ pub async fn run(env: &RunEnv, journal: &mut Journal, spec: &LoopSpec) -> Result
             } else {
                 "task_stuck"
             };
-            let summary = env.data.text(
+            let mut summary = env.data.text(
                 key,
-                &[("calls", &tool_calls.to_string()), ("fixes", &fruitless.to_string()), ("runs", &stalled.to_string()), ("last", last_words.trim())],
+                &[("calls", &repair.calls.to_string()), ("fixes", &fruitless.to_string()), ("runs", &stalled.to_string()), ("last", last_words.trim())],
             );
+            if let Some(failure) = repair.failures.values().max_by_key(|failure| (failure.fruitless, failure.test_runs)) {
+                summary.push_str(&env.data.text("task_stuck_observation", &[("failure", &failure.observation)]));
+            }
             journal.note(&env.run_id, "task_stuck", &summary, false).await?;
             return Ok(outcome("stuck", summary, turns, tool_calls, &changed, None));
         }

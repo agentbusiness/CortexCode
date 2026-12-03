@@ -7,7 +7,7 @@
 [plugin]
 id = "agent-ui"
 name = "Agent interfaces"
-version = "0.1.2"
+version = "0.1.3"
 description = "Interfaces a tool or an agent answers with, drawn in the conversation: a sealed frame for a tool's own page (MCP Apps, with the older window.openai names), a native renderer for described interfaces (A2UI, forms, MCP elicitation, Adaptive Cards, json-render, Open-JSON-UI), and the conversation as an AG-UI event stream for outside front ends."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]

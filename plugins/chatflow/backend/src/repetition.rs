@@ -5,12 +5,7 @@
 //!   for the `repeat_at`-th time (data, shipped as 3) since the last correction is a repetition;
 //! - the same failing contract report for the third time is a repetition;
 //! - a generation the model plugin stopped as repeating itself (`finish_reason = repeated`) is one.
-//! - the same command ([`base_command`]: without output filters and redirections) run for the
-//!   `repeat_at`-th time or more with no edit in between is a rerun, whatever its filters show and
-//!   however they end (a `| grep` that matches nothing exits 1): told at each such run that it
-//!   cannot show anything new (seen: a passing test run again eight times, each with another
-//!   `| grep`; clippy run twenty times between two edits, each filter keyed apart by its exit
-//!   status), never a stop.
+//! - a repeated command with identical shell text and no intervening edit earns a rerun note.
 //!
 //! The first repetition of a call earns a corrective replanning message; that same call repeating
 //! again after its correction stops the run with an honest status. Another call that repeats later
@@ -26,43 +21,10 @@ const READ: &str = "read";
 /// The model's command tool.
 const RUN: &str = "run";
 
-/// Programs that only set the scene for the command a `run` call is about.
-const SETTING: [&str; 5] = ["cd", "echo", "sleep", "printf", "export"];
-
-/// Whether a word sets a shell variable (`NAME=value`): before a command word it is a setting of
-/// that command, alone it is a statement that runs nothing.
-fn is_assignment(word: &str) -> bool {
-    let Some((name, _)) = word.split_once('=') else { return false };
-    let mut chars = name.chars();
-    chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
-}
-
-/// The command a `run` call is about: its first command that is not `cd`, `echo`, `sleep`,
-/// `printf` or `export`, without what follows a pipe, without redirections and without the
-/// `NAME=value` settings before it (`cargo test x 2>&1 | grep ok`, `echo ==; cargo test x > log`
-/// and `R=/repo; RUST_BACKTRACE=1 cargo test x` are all `cargo test x`). A statement that only
-/// sets variables is no command.
-/// A command given its script in the call itself (an option `-c` or `-e` followed by a quoted
-/// script, or a here-document) is the whole call, script included: its program and option say
-/// nothing about what it runs (seen: every `python3 -c "…"` of a task counted as one command, and
-/// every line that began `R=/path;`; 55 of 57 rerun notes were about commands never run before).
-/// Mechanical; empty when none.
+/// Keep the entire shell expression. A pipe may be quoted, a cd changes the target,
+/// and a later pipeline stage can be the part that actually selects the evidence.
 pub fn base_command(command: &str) -> String {
-    let statements = command.split(|c| c == ';' || c == '\n').flat_map(|part| part.split("&&")).flat_map(|part| part.split("||"));
-    for statement in statements {
-        let head = statement.split('|').next().unwrap_or("");
-        let words: Vec<&str> = head.split_whitespace().skip_while(|word| is_assignment(word)).take_while(|word| !word.contains('>') && !word.starts_with('<')).collect();
-        let Some(program) = words.first() else { continue };
-        if SETTING.contains(program) {
-            continue;
-        }
-        let script_option = words.windows(2).skip(1).any(|pair| matches!(pair[0], "-c" | "-e") && pair[1].starts_with(['"', '\'', '$']));
-        if script_option || head.contains("<<") {
-            return command.trim().to_owned();
-        }
-        return words.join(" ");
-    }
-    String::new()
+    command.trim().to_owned()
 }
 
 /// FNV-1a 64: a stable fingerprint (mechanical; equality of bytes, not meaning).
@@ -124,16 +86,14 @@ pub struct Detector {
     read_corrected: bool,
     /// How many identical (call, result) pairs make a repetition (data: `limits.repeat_at`).
     repeat_at: u32,
-    /// Base command of the runs since the last edit, with their count.
+    /// Executed run signatures since the last edit, including the working directory.
     runs: HashMap<String, u32>,
-    /// The workspace changed since the last reset (an edit, a command that wrote files): the
-    /// work is past finding out, so a rerun's next step is an edit.
-    edited: bool,
+
 }
 
 impl Detector {
     pub fn new(repeat_at: u32) -> Self {
-        Self { seen: HashMap::new(), corrected: HashSet::new(), text_corrected: false, read_corrected: false, repeat_at: repeat_at.max(2), runs: HashMap::new(), edited: false }
+        Self { seen: HashMap::new(), corrected: HashSet::new(), text_corrected: false, read_corrected: false, repeat_at: repeat_at.max(2), runs: HashMap::new() }
     }
 
     /// Canonical signature of a call: arguments with object keys sorted (mechanical).
@@ -160,7 +120,7 @@ impl Detector {
             if base.is_empty() {
                 return Verdict::Fine;
             }
-            let count = self.runs.entry(base.clone()).or_insert(0);
+            let count = self.runs.entry(signature).or_insert(0);
             *count += 1;
             if *count >= self.repeat_at {
                 return Verdict::Rerun(format!("`{base}`"));
@@ -216,11 +176,6 @@ impl Detector {
         }
     }
 
-    /// Whether the workspace changed since the last reset (the task made an edit).
-    pub fn edited(&self) -> bool {
-        self.edited
-    }
-
     /// New input from the user, or a new plan task, resets the detector.
     pub fn reset(&mut self) {
         self.seen.clear();
@@ -228,7 +183,6 @@ impl Detector {
         self.corrected.clear();
         self.text_corrected = false;
         self.read_corrected = false;
-        self.edited = false;
     }
 
     /// The workspace changed (an edit, a command that wrote files): the same call returning the
@@ -237,6 +191,5 @@ impl Detector {
     pub fn changed(&mut self) {
         self.seen.clear();
         self.runs.clear();
-        self.edited = true;
     }
 }

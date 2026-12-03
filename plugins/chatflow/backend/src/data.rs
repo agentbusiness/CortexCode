@@ -306,7 +306,7 @@ pub struct Limits {
     /// Knowledge items read by meaning for a turn's work and shown as one host note; 0 = none (P4).
     #[serde(default = "knowledge_per_turn")]
     pub knowledge_per_turn: u32,
-    /// The project's knowledge brief in the system prompt, in tokens; 0 = none (P4).
+    /// A positive value requests the whole knowledge brief. Zero omits it.
     #[serde(default = "brief_tokens")]
     pub brief_tokens: u32,
     /// Lessons (global) shown with the knowledge note after ROUTE, best first; 0 = none.
@@ -321,9 +321,8 @@ pub struct Limits {
     /// Earlier runs without a learned mark taken up after a run is learned.
     #[serde(default = "learn_backlog_runs")]
     pub learn_backlog_runs: usize,
-    /// The length the project's own contract (its `AGENTS.md`, else `CLAUDE.md`) is shown within in
-    /// the system prompt, in characters; 0 = none. A longer one is written again shorter by the
-    /// model (stage CONTRACT), never cut.
+    /// Full project contracts longer than this use their section index for routing only.
+    /// Zero keeps the full source at routing too. All planning and work see the full file.
     #[serde(default = "contract_chars")]
     pub contract_chars: usize,
     /// No longer read (every item proposed is kept; every episode is learned). Still accepted, so a

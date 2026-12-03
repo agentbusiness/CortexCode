@@ -364,7 +364,8 @@ pub async fn run(
             count += 1;
             let host = host.clone();
             let scope = scope.clone();
-            pending.push(async move { execute(&host, &scope, req, call_id).await });
+            let session_id = journal.session_id().to_owned();
+            pending.push(async move { execute(&host, &scope, &session_id, req, call_id).await });
         }
         let next = tokio::select! {
             next = pending.next() => next,
@@ -412,7 +413,7 @@ fn follow_ups(scope: &Scope, matches: &SymbolMatches, impact: bool) -> Vec<ReadR
     follow
 }
 
-async fn execute(host: &Host, scope: &Scope, req: ReadReq, call_id: String) -> Done {
+async fn execute(host: &Host, scope: &Scope, session_id: &str, req: ReadReq, call_id: String) -> Done {
     let started = Instant::now();
     // A read that waits for nothing (`wait_ms` 0) is not retried either: it fails at once.
     let outcome = if req.args.get("wait_ms") == Some(&json!(0)) { host.ctx().call(&req.tool, req.args.clone()).await } else { host.call(&req.tool, req.args.clone()).await };
@@ -441,7 +442,7 @@ async fn execute(host: &Host, scope: &Scope, req: ReadReq, call_id: String) -> D
             // `symbol://` read (anchors, repaired index); that read carries its knowledge lines.
             if req.tool == memory_methods::SYMBOL
                 && let Some(name) = req.args.get("name").and_then(Value::as_str)
-                && let Ok(read) = host.ctx().call(tools_methods::READ, file_read_args(scope, "", &format!("symbol://{name}"))).await
+                && let Ok(read) = host.ctx().call(tools_methods::READ, file_read_args(scope, session_id, &format!("symbol://{name}"))).await
                 && let Ok(read) = serde_json::from_value::<ReadResult>(read)
             {
                 output = read.text;

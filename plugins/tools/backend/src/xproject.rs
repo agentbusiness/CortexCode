@@ -243,7 +243,7 @@ fn label(known: &Known, text: String) -> String {
 
 /// Read a qualified URI; None when `uri` is not a qualified form (the caller reads it as today).
 /// `wait`: how long a graph, symbol or outline read waits for a project still being indexed.
-pub async fn read_uri(host: &dyn Host, workspace: &Path, session_project: &str, uri: &str, wait: Duration) -> Option<Result<String, UriError>> {
+pub async fn read_uri(host: &dyn Host, workspace: &Path, session_project: &str, uri: &str, wait: Duration, reader: uris::SessionRead<'_>) -> Option<Result<String, UriError>> {
     let (scheme, path, _) = uris::split_uri(uri)?;
     let query = uri.split_once('?').map(|(_, query)| format!("?{query}")).unwrap_or_default();
     if POSITION_SCHEMES.contains(&scheme) {
@@ -317,7 +317,7 @@ pub async fn read_uri(host: &dyn Host, workspace: &Path, session_project: &str, 
                 return Some(Ok(progress));
             }
             let scope = uris::Scope { project_id: &known.id, workspace: if own { workspace } else { &known.root } };
-            uris::read(host, &scope, &unqualified).await.map(|text| if own { text } else { label(&known, text) })
+            uris::read(host, &scope, &unqualified, if own { reader } else { None }).await.map(|text| if own { text } else { label(&known, text) })
         }
         Err(error) => Err(error),
     })

@@ -84,6 +84,19 @@ impl ReadState {
         });
     }
 
+    /// Remember just the anchored search hits. A match does not establish a whole-file
+    /// view or satisfy the version check for overwriting a file.
+    pub fn record_matches(&self, session: &str, path: &Path, anchors: &[u64]) {
+        self.with(|sessions| {
+            let state = sessions.entry(session.to_owned()).or_default().entry(path.to_path_buf()).or_default();
+            if state.shown.len() + anchors.len() > SHOWN_MAX {
+                state.shown.clear();
+            }
+            state.shown.extend(anchors.iter().copied());
+            state.read_since_edit = true;
+        });
+    }
+
     /// The session's view, valid only if the file is still exactly the version it maps into.
     pub fn view(&self, session: &str, path: &Path, current_hash: &str) -> Option<View> {
         self.with(|sessions| {
@@ -104,12 +117,20 @@ impl ReadState {
 
     /// The session changed the file from `old_hash` to `new_hash` with this line map; `lines` are
     /// the new version's, and `whole` says the edit's result shows all of them.
-    pub fn record_edit(&self, session: &str, path: &Path, old_hash: &str, new_hash: &str, line_map: Option<&[Option<usize>]>, lines: &[String], whole: bool) {
+    pub fn record_edit(&self, session: &str, path: &Path, old_hash: &str, new_hash: &str, line_map: Option<&[Option<usize>]>, lines: &[String], whole: bool, regions: &[(usize, usize)]) {
         self.with(|sessions| {
             let state = sessions.entry(session.to_owned()).or_default().entry(path.to_path_buf()).or_default();
             state.seen.insert(new_hash.to_owned());
             state.changed = true;
-            state.show(lines);
+            let shown_lines: usize = regions.iter().map(|(start, end)| (end + 1).saturating_sub(*start)).sum();
+            if state.shown.len() + shown_lines > SHOWN_MAX {
+                state.shown.clear();
+            }
+            for &(start, end) in regions {
+                for number in start..=end {
+                    state.shown.insert(Shown::key(number, &hashline::tag_bytes(&lines[number - 1])));
+                }
+            }
             state.whole_shown = whole.then(|| new_hash.to_owned());
             state.view = match (state.view.take(), line_map) {
                 (Some(stored), Some(step)) if stored.current_hash == old_hash => {

@@ -247,6 +247,21 @@ pub fn open_host_read(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
+/// Open a regular file at its canonical source path. Check the descriptor so a
+/// concurrent symlink or parent replacement cannot redirect the read elsewhere.
+pub fn open_source_file(path: &Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let file = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW).open(path)?;
+    #[cfg(target_os = "linux")]
+    let actual = std::fs::read_link(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
+    #[cfg(not(target_os = "linux"))]
+    let actual = descriptor_path(&file)?;
+    if actual != path || !file.metadata()?.is_file() || crate::sandbox::host_control_read_denied(&actual) {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "workspace file unavailable"));
+    }
+    Ok(file)
+}
+
 pub fn read_host_file(path: impl AsRef<Path>) -> std::io::Result<Vec<u8>> {
     let mut file = open_host_read(path.as_ref())?;
     let mut bytes = Vec::new();

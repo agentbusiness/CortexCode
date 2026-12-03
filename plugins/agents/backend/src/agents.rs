@@ -1351,7 +1351,13 @@ impl Agents {
         let local = !workers::frontier(&record.worker);
         let ended = match result.outcome.as_str() {
             "done" => {
-                if self.steward(&ctx, &host, &record, &task, &result, false).await?.done() {
+                let standing = self.steward(&ctx, &host, &record, &task, &result, false).await?;
+                if standing == Stewarded::Retry {
+                    // The controller releases its slot before the same worker takes its follow-up.
+                    lock(&self.inner.restarting).insert(key.clone());
+                    return Ok(());
+                }
+                if standing.done() {
                     self.start_dependents(&ctx, &host, &task, &session_id, &record.mode).await;
                 }
                 Ok(())
@@ -1575,8 +1581,12 @@ impl Agents {
         // The agent's work is in the project's tree as it happens; done means the task's frozen
         // contract passes there now.
         frozen_intact(task)?;
-        let (report, outputs) = contract::verify(host, &task.id, &session_id, &project.root, &task.contract, &CancellationToken::new()).await?;
-        record_verification(host, task, &report, &[&session_id]).await;
+        let started_ms = now_ms();
+        let (report, _) = contract::verify(host, &task.id, &session_id, &project.root, &task.contract, &CancellationToken::new()).await?;
+        let entries = host.journal_read(&session_id, 1).await.unwrap_or_default();
+        let last = entries.iter().rev().find(|entry| entry.kind == kinds::STATUS && fact_text(&entry.data, "task_id") == task.id);
+        let run = last.and_then(|entry| entry.data.get("run_id").and_then(Value::as_str));
+        record_verification(host, task, &report, &[&session_id], run, started_ms).await;
         let verdict = contract::Verdict::of(&report);
         let parent = host.session_get(&session_id).await.ok().and_then(|session| session.parent);
         if let Some(parent) = &parent {
@@ -1593,17 +1603,18 @@ impl Agents {
         // Every file the task's runs changed, not only the last run's: a run cut off by a restart
         // or an update leaves its edits in the project, and the run that finishes the task starts
         // after them (seen: "It changed no file" for a task whose first run changed five).
-        let entries = host.journal_read(&session_id, 1).await.unwrap_or_default();
         let mut changed_files = task_changed_files(&entries, &task.id);
         for file in &result.changed_files {
             if !changed_files.contains(file) {
                 changed_files.push(file.clone());
             }
         }
-        let own_check = own_check(&entries, &task.id, &project_commands(host).await);
+        let own_check = if verdict == contract::Verdict::NotChecked {
+            observed_runs(&entries, &task.id, &project_commands(host).await).pop().filter(|run| run["exit_code"].as_i64() == Some(0)).map(|run| fact_text(&run, "command").to_owned())
+        } else { None };
         let command = own_check.as_deref().map(|command| command.split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default();
         // How the task ends done: its checks passed, nothing checked it, or its checks fail only
-        // where the plan's last task takes over. Each is said as what it is, never as a pass.
+        // on named baseline failures that a dependent explicitly checks.
         let standing = match verdict {
             contract::Verdict::Passed => Some(Stewarded::Verified),
             // No contract check: the agent's own run of a project command after its last change is
@@ -1615,8 +1626,24 @@ impl Agents {
             // not sent back; said as checks that could not run.
             contract::Verdict::Unrun => Some(Stewarded::Unrun),
             contract::Verdict::Failed => {
-                let awaited = no_worse_and_awaited(host, &session_id, task, &report, &outputs, &changed_files, &project.root).await;
-                awaited.then_some(Stewarded::KnownFailures)
+                let baseline_run = last.and_then(|entry| entry.data.get("baseline_run").and_then(Value::as_str)).or(run);
+                let known = baseline_run.is_some_and(|run| baseline_failures_only(&entries, run, &report));
+                if known && dependent_owns_failures(host, task, &report).await {
+                    Some(Stewarded::KnownFailures)
+                } else {
+                    let handoff = !allow_stopped && last.is_some_and(|entry| entry.data.get("verify_on_handoff").and_then(Value::as_bool) == Some(true));
+                    let retried = entries.iter().any(|entry| entry.kind == kinds::STEER && fact_text(&entry.data, "verification_retry") == task.id);
+                    if handoff && !known && !retried && report.checks.iter().any(|check| !check.ok && !check.indeterminate && !contract::killed(check)) {
+                        let failures = report.checks.iter().filter(|check| !check.ok).map(|check| {
+                            let command = report.contract.checks.iter().find(|spec| spec.name == check.name).map(|spec| spec.spec.as_str()).unwrap_or(&check.name);
+                            format!("\n{command}\n{}", check.output_tail)
+                        }).collect::<String>();
+                        let text = self.inner.data.get().text("verification_retry", &[("title", &task.title), ("failures", &failures)]);
+                        host.journal_append(&session_id, kinds::STEER, json!({"kind": "followup", "target": "chat", "consumed": false, "text": text, "verification_retry": task.id, "baseline_run": baseline_run})).await?;
+                        return Ok(Stewarded::Retry);
+                    }
+                    None
+                }
             }
         };
         if let Some(standing) = standing {
@@ -1650,18 +1677,29 @@ impl Agents {
             let _ = host.call(memory_methods::REFRESH, json!({"project_id": project.id})).await;
             Ok(standing)
         } else {
-            update_task(host, json!({"id": task.id, "status": "failed", "result": "the contract fails in the project"})).await?;
+            let failed: Vec<_> = report.checks.iter().filter(|check| !check.ok).map(|check| {
+                let spec = report.contract.checks.iter().find(|spec| spec.name == check.name).map(|spec| spec.spec.as_str()).unwrap_or(&check.name);
+                match &check.failed_tests {
+                    Some(names) if !names.is_empty() => format!("{spec}: {}", names.join(", ")),
+                    _ => format!("{spec}: {}", check.output_tail.trim()),
+                }
+            }).collect();
+            let failures = failed.join("\n");
+            let baseline_run = last.and_then(|entry| entry.data.get("baseline_run").and_then(Value::as_str)).or(run);
+            let reason = if baseline_run.is_some_and(|run| baseline_failures_only(&entries, run, &report)) { "The same tests failed before editing. The task remains unverified." }
+                else { "The final check failed." };
+            let detail = format!("{reason}\n{failures}");
+            update_task(host, json!({"id": task.id, "status": "failed", "result": detail})).await?;
             updated.status = "blocked".into();
             updated.tasks_failed += 1;
             let updated = upsert(ctx, host, updated).await?;
             let post = self.inner.data.get().text("board_failing", &[("title", &task.title)]);
             board(host, &project.id, "blocker", &record.name, &post, std::slice::from_ref(&task.id)).await;
-            let failing: Vec<String> = report.checks.iter().filter(|check| !check.ok).map(|check| check.name.clone()).collect();
             let tests = report.checks.iter().filter_map(|check| check.failed_tests.clone()).reduce(|mut all, more| {
                 all.extend(more);
                 all
             });
-            let text = format!("{post} Failing: {}.", failing.join(", "));
+            let text = format!("{post}\n{detail}");
             let lead = lead_session(host, &updated).await;
             supervise(ctx, lead.as_deref(), Supervise { failed_tests: tests, ..event_of(&project.id, events::BLOCKED, &record.name, Some(task), &text) });
             Ok(Stewarded::Failed)
@@ -1739,7 +1777,7 @@ impl Agents {
             let root_dir = host.project_get(&ended.project_id).await.map(|project| project.root).unwrap_or_default();
             let known = project_commands(host).await;
             let mut facts: Vec<Value> = Vec::new();
-            for task in &list.tasks {
+            for task in list.tasks.iter().filter(|task| task.status == "done") {
                 facts.push(task_facts(host, task, &root_dir, &known).await);
             }
             let data = self.inner.data.get();
@@ -1750,6 +1788,7 @@ impl Agents {
                     ("total", &facts.len().to_string()),
                     ("passed", &count(contract::Verdict::Passed.as_str())),
                     ("unchecked", &count(contract::Verdict::NotChecked.as_str())),
+                    ("unrun", &count("unrun")),
                     ("failing", &count(contract::Verdict::Failed.as_str())),
                 ],
             );
@@ -1765,6 +1804,7 @@ impl Agents {
                     let state = match fact_text(fact, "state") {
                         "passed" => "tree_task_passed",
                         "not_checked" => "tree_task_unchecked",
+                        "unrun" => "tree_task_unrun",
                         _ => "tree_task_failing",
                     };
                     let (changed, removed) = (fact_list(fact, "changed_view"), fact_list(fact, "removed_view"));
@@ -1816,9 +1856,10 @@ impl Agents {
         let working_session = worker.as_ref().and_then(|agent| agent.session_id.clone()).or_else(|| task.session_id.clone()).unwrap_or_default();
         frozen_intact(&task)?;
         update_task(&host, json!({"id": task.id, "status": "verifying"})).await?;
+        let started_ms = now_ms();
         let (report, _) = contract::verify(&host, &task.id, &working_session, &workspace, &task.contract, &CancellationToken::new()).await?;
         let sessions: Vec<&str> = task.session_id.iter().map(String::as_str).collect();
-        record_verification(&host, &task, &report, &sessions).await;
+        record_verification(&host, &task, &report, &sessions, params.run_id.as_deref(), started_ms).await;
         // Verified in the project root: done. Verified in an agent's workspace: waiting for the
         // merge steward, which verifies again after merging.
         let undecided = report.checks.iter().any(|check| check.indeterminate);
@@ -2187,7 +2228,7 @@ impl Agents {
         let changed_files = if workers::frontier(&record.worker) {
             crate::frontier::changed_since(&host, record.workspace.as_deref().unwrap_or_default(), &session_id, 0).await
         } else {
-            host.journal_read(&session_id, 1).await.map(|entries| changed_files_of(&entries)).unwrap_or_default()
+            host.journal_read(&session_id, 1).await.map(|entries| task_changed_files(&entries, &task.id)).unwrap_or_default()
         };
         let summary = self.inner.data.get().text("finished_by_session", &[]);
         let result = AgentRunResult { outcome: "done".into(), summary, turns: 0, tool_calls: 0, changed_files, usage: Value::Null };
@@ -2604,9 +2645,10 @@ enum Stewarded {
     /// Done with its checks not run: the machine killed them (memory, a stop from outside), so
     /// they show nothing about the work. Never said as a pass, never as a failure to fix.
     Unrun,
-    /// Done while its checks fail only where they failed before the work or outside its own
-    /// files, and a later task of the plan waits for it (the plan's last task makes them pass).
+    /// The same named tests failed before editing and a dependent owns each failed check.
     KnownFailures,
+    /// An actual command failure went back to the same worker once.
+    Retry,
     /// Its checks fail in the project: the agent is blocked.
     Failed,
 }
@@ -2614,7 +2656,7 @@ enum Stewarded {
 impl Stewarded {
     /// The task is done as it stands, so the tasks waiting for it start.
     fn done(self) -> bool {
-        self != Stewarded::Failed
+        !matches!(self, Stewarded::Failed | Stewarded::Retry)
     }
 
     /// The state as records carry it: `passed`, `not_checked` or `failed` (a task done with known
@@ -2623,7 +2665,7 @@ impl Stewarded {
         match self {
             Stewarded::Verified => contract::Verdict::Passed.as_str(),
             Stewarded::Unchecked | Stewarded::OwnRun | Stewarded::Unrun => contract::Verdict::NotChecked.as_str(),
-            Stewarded::KnownFailures | Stewarded::Failed => contract::Verdict::Failed.as_str(),
+            Stewarded::KnownFailures | Stewarded::Retry | Stewarded::Failed => contract::Verdict::Failed.as_str(),
         }
     }
 
@@ -2634,7 +2676,7 @@ impl Stewarded {
             Stewarded::OwnRun => "result_own_run",
             Stewarded::Unrun => "result_unrun",
             Stewarded::KnownFailures => "result_known_failures",
-            Stewarded::Verified | Stewarded::Failed => "result_verified",
+            Stewarded::Verified | Stewarded::Retry | Stewarded::Failed => "result_verified",
         }
     }
 
@@ -2645,7 +2687,7 @@ impl Stewarded {
             Stewarded::OwnRun => "progress_own_run",
             Stewarded::Unrun => "progress_unrun",
             Stewarded::KnownFailures => "progress_known_failures",
-            Stewarded::Verified | Stewarded::Failed => "progress_verified",
+            Stewarded::Verified | Stewarded::Retry | Stewarded::Failed => "progress_verified",
         }
     }
 
@@ -2657,7 +2699,7 @@ impl Stewarded {
             Stewarded::OwnRun => "merge_own_run",
             Stewarded::Unrun => "merge_unrun",
             Stewarded::KnownFailures => "merge_known_failures",
-            Stewarded::Failed => "merge_failing",
+            Stewarded::Retry | Stewarded::Failed => "merge_failing",
         }
     }
 }
@@ -2675,7 +2717,7 @@ fn pick_name(taken: &BTreeSet<&str>) -> String {
 /// `chatflow.agent_run`, retried while the chat flow restarts (the call resumes from the journal,
 /// so repeating it is safe).
 async fn call_agent_run(host: &Host, session_id: &str, task_id: &str, effort: &str, mode: &str, cancel: &CancellationToken) -> Result<AgentRunResult, RpcError> {
-    let params = json!({"session_id": session_id, "task_id": task_id, "mode": mode, "options": {"effort": effort}});
+    let params = json!({"session_id": session_id, "task_id": task_id, "mode": mode, "options": {"effort": effort, "verify_on_handoff": true}});
     let method = flow_method(host, session_id, chatflow_verbs::AGENT_RUN).await;
     let mut delay = Duration::from_millis(250);
     loop {
@@ -2718,83 +2760,32 @@ fn checks_text(data: &Dataset, contract: &Contract) -> String {
     contract.checks.iter().map(|check| data.text("review_check", &[("command", &check.spec)])).collect()
 }
 
-/// Whether the work made nothing worse than its run's baseline (the agent session's `baseline`
-/// notes: every failed check fails only tests named as failing for the same command before, both
-/// known) while a later task of its plan still waits for it: then it is done, and what failed
-/// before is the waiting task's work (the plan's last task fixes it). The worker's loop judges
-/// the same way.
-/// Also done while awaited: every failed check's errors are in files outside the task's own (the
-/// files it changed and those its changed signatures reached, the session's `impact` notes):
-/// another task's part, which the plan's last task makes pass.
-async fn no_worse_and_awaited(host: &Host, session_id: &str, task: &Task, report: &VerifyReport, outputs: &[String], changed: &[String], root: &str) -> bool {
+fn baseline_failures_only(entries: &[JournalEntry], run: &str, report: &VerifyReport) -> bool {
+    let Some(baseline) = entries.iter().rev().find(|entry| entry.kind == kinds::NOTE && fact_text(&entry.data, "purpose") == "baseline" && fact_text(&entry.data, "run_id") == run) else { return false };
     let failed: Vec<_> = report.checks.iter().filter(|check| !check.ok).collect();
-    if failed.is_empty() || session_id.is_empty() {
-        return false;
-    }
-    let Ok(entries) = host.journal_read(session_id, 1).await else { return false };
-    let mut own: std::collections::HashSet<String> = changed.iter().map(|path| path.strip_prefix(root).map(|rest| rest.trim_start_matches('/')).unwrap_or(path).trim_start_matches("./").to_owned()).collect();
-    for note in entries.iter().filter(|entry| entry.kind == kinds::NOTE && entry.data.get("purpose").and_then(Value::as_str) == Some("impact")) {
-        own.extend(note.data.get("reached").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_owned));
-    }
-    let not_its = report.checks.iter().zip(outputs).filter(|(check, _)| !check.ok && !check.indeterminate).all(|(_, output)| {
-        error_files(output, root).is_some_and(|files| files.iter().all(|file| !own.contains(file)))
-    });
-    let no_worse = not_its || failed.iter().all(|check| {
-        let (Some(now), Some(spec)) = (&check.failed_tests, report.contract.checks.iter().find(|spec| spec.name == check.name)) else { return false };
-        let before = entries
-            .iter()
-            .filter(|entry| entry.kind == kinds::NOTE && entry.data.get("purpose").and_then(Value::as_str) == Some("baseline"))
-            .filter_map(|note| note.data.get("failed_tests")?.get(&spec.spec)?.as_array().cloned())
-            .last();
-        before.is_some_and(|before| now.iter().all(|name| before.iter().any(|known| known.as_str() == Some(name.as_str()))))
-    });
-    if !no_worse {
-        return false;
-    }
+    !failed.is_empty() && failed.iter().all(|check| {
+        let Some(now) = check.failed_tests.as_ref().filter(|names| !names.is_empty()) else { return false };
+        let Some(spec) = report.contract.checks.iter().find(|spec| spec.name == check.name) else { return false };
+        let Some(before) = baseline.data.get("failed_tests").and_then(|by_command| by_command.get(&spec.spec)).and_then(Value::as_array) else { return false };
+        now.iter().all(|name| before.iter().any(|known| known.as_str() == Some(name.as_str())))
+    })
+}
+
+async fn dependent_owns_failures(host: &Host, task: &Task, report: &VerifyReport) -> bool {
     let Some(parent) = &task.parent_id else { return false };
     let Ok(list) = host.get::<TaskListResult>(memory_methods::TASK_LIST, json!({"project_id": task.project_id, "parent_id": parent})).await else { return false };
-    list.tasks.iter().any(|other| other.id != task.id && other.depends_on.contains(&task.id) && !matches!(other.status.as_str(), "done" | "cancelled" | "failed"))
+    report.checks.iter().filter(|check| !check.ok).all(|check| report.contract.checks.iter().find(|spec| spec.name == check.name).is_some_and(|spec| {
+        list.tasks.iter().any(|other| other.depends_on.contains(&task.id) && !matches!(other.status.as_str(), "done" | "cancelled" | "failed")
+            && other.contract.checks.iter().any(|later| later.kind == spec.kind && later.spec == spec.spec && later.expect == spec.expect))
+    }))
 }
 
-/// The files a check's output names in its error lines (warnings and notes do not count); None
-/// when no error line names a file. The worker's loop reads them the same way
-/// (`chatflow::checks::error_files`).
-fn error_files(output: &str, workspace: &str) -> Option<std::collections::HashSet<String>> {
-    let mut files = std::collections::HashSet::new();
-    let mut in_error = false;
-    for line in output.lines() {
-        let trimmed = line.trim_start();
-        let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("error") {
-            in_error = true;
-        } else if lower.starts_with("warning") || lower.starts_with("note") || lower.starts_with("help") {
-            in_error = false;
-        }
-        let (located, rest) = match trimmed.strip_prefix("--> ") {
-            Some(rest) if in_error => (true, rest),
-            _ => (false, trimmed),
-        };
-        let path: String = rest.chars().take_while(|c| !matches!(c, ':' | '(' | ' ')).collect();
-        let after = &rest[path.len()..];
-        let has_line = (after.starts_with(':') || after.starts_with('(')) && after[1..].starts_with(|c: char| c.is_ascii_digit());
-        let file_like = path.rsplit('/').next().is_some_and(|name| name.contains('.') && !name.ends_with('.')) && !path.contains("://");
-        if !(has_line && file_like) {
-            continue;
-        }
-        let message = after.to_ascii_lowercase();
-        if located || (!message.contains("warning") && !message.contains(" note:")) {
-            files.insert(path.strip_prefix(workspace).map(|rest| rest.trim_start_matches('/')).unwrap_or(&path).trim_start_matches("./").to_owned());
-        }
-    }
-    (!files.is_empty()).then_some(files)
-}
-
-async fn record_verification(host: &Host, task: &Task, report: &VerifyReport, sessions: &[&str]) {
+async fn record_verification(host: &Host, task: &Task, report: &VerifyReport, sessions: &[&str], run_id: Option<&str>, started_ms: u64) {
     for session in sessions.iter().filter(|session| !session.is_empty()) {
         // `state` says what the report showed: `passed`, `failed`, or `not_checked` when the
         // contract held no check (the report's `ok` is true then: no check failed).
         let state = contract::Verdict::of(report).as_str();
-        if let Err(error) = host.journal_append(session, kinds::VERIFICATION, json!({"task_id": task.id, "report": report, "state": state})).await {
+        if let Err(error) = host.journal_append(session, kinds::VERIFICATION, json!({"task_id": task.id, "run_id": run_id, "started_ms": started_ms, "report": report, "state": state})).await {
             tracing::warn!(%error, "could not journal the verification");
         }
     }
@@ -2843,104 +2834,93 @@ async fn lang_descriptions(host: &Host) -> Vec<Description> {
     descriptions
 }
 
-/// The first words of the commands that check, build or run a project's code, as the active
-/// language plugins declare them (their verifiers and their runners): `["cargo", "test"]`. A
-/// verifier's words stop before its first placeholder (`{files}`).
-async fn project_commands(host: &Host) -> Vec<Vec<String>> {
-    let mut known: Vec<Vec<String>> = Vec::new();
+#[derive(Default)]
+struct ProjectCommands {
+    verifiers: Vec<Vec<String>>,
+    runners: Vec<Vec<String>>,
+}
+
+async fn project_commands(host: &Host) -> ProjectCommands {
+    let mut known = ProjectCommands::default();
     for description in lang_descriptions(host).await {
-        let verifiers = description.verifiers.iter().map(|verifier| verifier.command.iter().take_while(|word| !word.contains('{')).cloned().collect::<Vec<String>>());
-        let runners = description.runs.iter().map(|runner| runner.command.clone());
-        for words in verifiers.chain(runners) {
-            if !words.is_empty() && !known.contains(&words) {
-                known.push(words);
-            }
+        for verifier in &description.verifiers {
+            let words: Vec<_> = verifier.command.iter().take_while(|word| !word.contains('{')).cloned().collect();
+            if !words.is_empty() && !known.verifiers.contains(&words) { known.verifiers.push(words); }
+        }
+        for runner in &description.runs {
+            let commands = match runner.kind.as_str() {
+                "build" | "test" => &mut known.verifiers,
+                "run" | "server" => &mut known.runners,
+                _ => continue,
+            };
+            if !runner.command.is_empty() && !commands.contains(&runner.command) { commands.push(runner.command.clone()); }
         }
     }
     known
 }
 
-/// Whether a `run` command runs one of the project's own commands: one of its parts (between
-/// `;`, `|`, `&&`, `||` and line ends) starts with a declared command's words, after any leading
-/// `NAME=value` settings. Mechanical: words compared, nothing guessed.
+/// Recognize a single foreground project command. The status of a shell list, pipeline,
+/// substitution or wrapper cannot establish the status of the named project command.
 fn runs_project_command(command: &str, known: &[Vec<String>]) -> bool {
-    command.split(['\n', ';', '|', '&']).any(|part| {
-        let words: Vec<&str> = part.split_whitespace().skip_while(|word| word.contains('=') && !word.starts_with('-')).collect();
-        known.iter().any(|prefix| words.len() >= prefix.len() && words.iter().zip(prefix).all(|(word, want)| *word == want.as_str()))
-    })
-}
-
-/// The command of the agent's newest run of a project command (or a test run) for `task_id`, when
-/// it came after the task's last change to a file and exited 0; None otherwise (no such run, or the
-/// newest failed).
-fn own_check(entries: &[JournalEntry], task_id: &str, known: &[Vec<String>]) -> Option<String> {
-    let runs: std::collections::HashSet<&str> = entries
-        .iter()
-        .filter(|entry| entry.kind == kinds::STATUS && entry.data.get("task_id").and_then(Value::as_str) == Some(task_id))
-        .filter_map(|entry| entry.data.get("run_id").and_then(Value::as_str))
-        .collect();
-    let results: HashMap<&str, &JournalEntry> = entries
-        .iter()
-        .filter(|entry| entry.kind == kinds::TOOL_RESULT)
-        .filter_map(|entry| Some((entry.data.get("call_id")?.as_str()?, entry)))
-        .collect();
-    let mut newest: Option<(String, bool)> = None;
-    for call in entries.iter().filter(|entry| entry.kind == kinds::TOOL_CALL && entry.data.get("run_id").and_then(Value::as_str).is_some_and(|run| runs.contains(run))) {
-        let Some(result) = call.data.get("call_id").and_then(Value::as_str).and_then(|id| results.get(id)) else { continue };
-        // A change to a file makes every earlier run old.
-        if result.data.get("changed_files").and_then(Value::as_array).is_some_and(|files| !files.is_empty()) {
-            newest = None;
-        }
-        if call.data.get("tool").and_then(Value::as_str) != Some("run") {
-            continue;
-        }
-        let command = call.data.get("args").and_then(|args| args.get("command")).and_then(Value::as_str).unwrap_or("").trim();
-        let display = result.data.get("display").cloned().unwrap_or(Value::Null);
-        if command.is_empty() || display.get("background").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        let tests = display.get("tests").is_some_and(|tests| !tests.is_null());
-        if !tests && !runs_project_command(command, known) {
-            continue;
-        }
-        let passed = display.get("exit_code").and_then(Value::as_i64) == Some(0);
-        newest = Some((command.to_owned(), passed));
+    if command.contains(['\n', ';', '|', '&', '`', '$', '(', ')', '<', '>', '#']) {
+        return false;
     }
-    newest.filter(|(_, passed)| *passed).map(|(command, _)| command)
+    let words: Vec<_> = command.split_whitespace().collect();
+    known.iter().any(|prefix| words.len() >= prefix.len() && words.iter().zip(prefix).all(|(word, want)| *word == want.as_str()))
 }
 
-/// The files a session changed, from its tool results, in the order first changed.
-fn changed_files_of(entries: &[JournalEntry]) -> Vec<String> {
-    let mut changed: Vec<String> = Vec::new();
-    for entry in entries.iter().filter(|entry| entry.kind == kinds::TOOL_RESULT) {
-        for file in entry.data.get("changed_files").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            if !changed.iter().any(|known| known == file) {
-                changed.push(file.to_owned());
-            }
-        }
-    }
-    changed
+/// The runs that belong to this task. A worker's session can work another task later.
+fn task_runs<'a>(entries: &'a [JournalEntry], task_id: &str) -> std::collections::HashSet<&'a str> {
+    entries.iter().filter(|entry| entry.kind == kinds::STATUS && fact_text(&entry.data, "task_id") == task_id)
+        .map(|entry| fact_text(&entry.data, "run_id")).filter(|run| !run.is_empty()).collect()
 }
 
-/// The files the runs of one task changed (each run's `status` names its task), in the order first
-/// changed.
+fn changed(entry: &JournalEntry) -> bool {
+    entry.kind == kinds::TOOL_RESULT && entry.data.get("changed_files").and_then(Value::as_array).is_some_and(|files| !files.is_empty())
+}
+
 fn task_changed_files(entries: &[JournalEntry], task_id: &str) -> Vec<String> {
-    let runs: std::collections::HashSet<&str> = entries
-        .iter()
-        .filter(|entry| entry.kind == kinds::STATUS && entry.data.get("task_id").and_then(Value::as_str) == Some(task_id))
-        .filter_map(|entry| entry.data.get("run_id").and_then(Value::as_str))
-        .collect();
-    let calls: std::collections::HashSet<&str> = entries
-        .iter()
-        .filter(|entry| entry.kind == kinds::TOOL_CALL && entry.data.get("run_id").and_then(Value::as_str).is_some_and(|run| runs.contains(run)))
-        .filter_map(|entry| entry.data.get("call_id").and_then(Value::as_str))
-        .collect();
-    let of_task: Vec<JournalEntry> = entries
-        .iter()
-        .filter(|entry| entry.kind == kinds::TOOL_RESULT && entry.data.get("call_id").and_then(Value::as_str).is_some_and(|id| calls.contains(id)))
-        .cloned()
-        .collect();
-    changed_files_of(&of_task)
+    let runs = task_runs(entries, task_id);
+    let mut files = Vec::new();
+    for entry in entries.iter().filter(|entry| runs.contains(fact_text(&entry.data, "run_id"))) {
+        let paths = match entry.kind.as_str() {
+            kinds::TOOL_RESULT => entry.data.get("changed_files"),
+            kinds::STATUS => entry.data.get("result").and_then(|result| result.get("changed_files")),
+            _ => None,
+        };
+        for file in paths.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            if !files.iter().any(|known| known == file) { files.push(file.to_owned()); }
+        }
+    }
+    files
+}
+
+/// Foreground project runs after the latest recorded workspace edit, paired within their run.
+fn observed_runs(entries: &[JournalEntry], task_id: &str, known: &ProjectCommands) -> Vec<Value> {
+    let task_runs = task_runs(entries, task_id);
+    let cutoff = entries.iter().rev().find(|entry| changed(entry)).map_or(0, |entry| entry.seq);
+    let results: HashMap<_, _> = entries.iter().filter(|entry| entry.kind == kinds::TOOL_RESULT && entry.seq > cutoff)
+        .map(|entry| ((fact_text(&entry.data, "run_id"), fact_text(&entry.data, "call_id")), entry)).collect();
+    let mut runs: Vec<Value> = Vec::new();
+    for call in entries.iter().filter(|entry| entry.kind == kinds::TOOL_CALL && entry.seq > cutoff && fact_text(&entry.data, "tool") == "run") {
+        let run = fact_text(&call.data, "run_id");
+        if !task_runs.contains(run) { continue; }
+        let args = &call.data["args"];
+        let command = fact_text(args, "command").trim();
+        let verifier = runs_project_command(command, &known.verifiers);
+        if !(verifier || runs_project_command(command, &known.runners)) || !matches!(fact_text(args, "cwd"), "" | ".") { continue; }
+        let Some(result) = results.get(&(run, fact_text(&call.data, "call_id"))) else { continue };
+        let display = &result.data["display"];
+        if display.get("background").and_then(Value::as_bool) == Some(true) { continue; }
+        let exit = display.get("exit_code").and_then(Value::as_i64).filter(|code| {
+            display["exit_hidden"] != true && display["timed_out"] != true && (*code != 0 || result.data.get("ok").and_then(Value::as_bool) == Some(true))
+        });
+        let tests = verifier || display.get("tests").is_some_and(|tests| !tests.is_null());
+        runs.retain(|prior| fact_text(prior, "command") != command);
+        if runs.len() == 8 { runs.remove(0); }
+        runs.push(json!({"command": command, "exit_code": exit, "tests": tests, "output": fact_text(&result.data, "output"), "started_ms": call.ts_ms}));
+    }
+    runs
 }
 
 /// A text field of a task's facts ([`task_facts`]); empty when absent.
@@ -2994,6 +2974,38 @@ fn files_text<'a>(files: impl Iterator<Item = &'a str>) -> String {
     files.map(|file| format!("  {file}")).collect::<Vec<String>>().join("\n")
 }
 
+/// Keep only exact source lines a worker actually saw and then cited as path:line.
+fn cited_source(entries: &[JournalEntry], task_id: &str) -> Vec<Value> {
+    let Some(status) = entries.iter().rev().find(|entry| entry.kind == kinds::STATUS && fact_text(&entry.data, "task_id") == task_id && fact_text(&entry.data, "state") == "done") else { return Vec::new() };
+    let summary = fact_text(&status.data, "detail");
+    let runs = task_runs(entries, task_id);
+    let mut citations = Vec::new();
+    for entry in entries.iter().rev().filter(|entry| entry.kind == kinds::TOOL_RESULT && entry.data["ok"] == true && runs.contains(fact_text(&entry.data, "run_id"))) {
+        let display = &entry.data["display"];
+        if !matches!(fact_text(display, "mode"), "file" | "outline" | "range") { continue; }
+        let path = fact_text(display, "path");
+        if path.is_empty() || !summary.contains(path) { continue; }
+        for line in fact_text(&entry.data, "output").lines() {
+            let Some((location, source)) = line.split_once('|') else { continue };
+            let Some((number, _tag)) = location.split_once(':') else { continue };
+            let Ok(number) = number.parse::<u32>() else { continue };
+            if number == 0 || source.trim().is_empty() || source.len() > 400 { continue; }
+            let reference = format!("{path}:{number}");
+            let cited = summary.match_indices(&reference).any(|(at, _)| {
+                let prior = summary[..at].chars().next_back();
+                !prior.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '/' | '-' | '.'))
+                    && !summary[at + reference.len()..].starts_with(|c: char| c.is_ascii_digit())
+            });
+            if cited {
+                let item = json!({"path": path, "line": number, "source": source});
+                if !citations.contains(&item) { citations.push(item); }
+                if citations.len() == 4 { return citations; }
+            }
+        }
+    }
+    citations
+}
+
 /// One task of a finished tree as its session judges it, all from records (no judgement here):
 /// `{task_id, title, agent, session_id, state, changed_files, removed_files, runs}`.
 /// - `state`: what the task's newest verification showed, `passed`, `failed` or `not_checked` (a
@@ -3005,49 +3017,39 @@ fn files_text<'a>(files: impl Iterator<Item = &'a str>) -> String {
 ///   first; `output` is the result whole as the agent saw it (the tools plugin's view: a failing
 ///   test run's failing tests with the pointer to its whole output, a long output's start, the
 ///   pointer and its end).
-async fn task_facts(host: &Host, task: &Task, root: &str, known: &[Vec<String>]) -> Value {
+async fn task_facts(host: &Host, task: &Task, root: &str, known: &ProjectCommands) -> Value {
     let entries = match task.session_id.as_deref().filter(|session| !session.is_empty()) {
         Some(session) => host.journal_read(session, 1).await.unwrap_or_default(),
         None => Vec::new(),
     };
-    let state = entries
-        .iter()
-        .rev()
-        .filter(|entry| entry.kind == kinds::VERIFICATION && entry.data.get("task_id").and_then(Value::as_str) == Some(task.id.as_str()))
-        .find_map(|entry| match entry.data.get("state").and_then(Value::as_str) {
-            Some(state) => Some(state.to_owned()),
-            // A verification recorded before `state` was: read from its report.
-            None => serde_json::from_value::<VerifyReport>(entry.data.get("report")?.clone()).ok().map(|report| contract::Verdict::of(&report).as_str().to_owned()),
-        })
-        .unwrap_or_else(|| contract::Verdict::NotChecked.as_str().to_owned());
-    let (changed, removed): (Vec<String>, Vec<String>) = changed_files_of(&entries).into_iter().partition(|file| std::path::Path::new(root).join(file).exists());
-    let results: HashMap<&str, &JournalEntry> = entries
-        .iter()
-        .filter(|entry| entry.kind == kinds::TOOL_RESULT)
-        .filter_map(|entry| Some((entry.data.get("call_id")?.as_str()?, entry)))
-        .collect();
-    let mut runs: Vec<Value> = Vec::new();
-    for call in entries.iter().filter(|entry| entry.kind == kinds::TOOL_CALL && entry.data.get("tool").and_then(Value::as_str) == Some("run")) {
-        let command = call.data.get("args").and_then(|args| args.get("command")).and_then(Value::as_str).unwrap_or("").trim().to_owned();
-        let Some(result) = call.data.get("call_id").and_then(Value::as_str).and_then(|id| results.get(id)) else { continue };
-        let display = result.data.get("display").cloned().unwrap_or(Value::Null);
-        // A background start printed nothing yet; its result comes as the job's own note.
-        if command.is_empty() || display.get("background").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        let tests = display.get("tests").is_some_and(|tests| !tests.is_null());
-        if !tests && !runs_project_command(&command, known) {
-            continue;
-        }
-        let output = result.data.get("output").and_then(Value::as_str).unwrap_or("").trim_end();
-        runs.push(json!({"command": command, "exit_code": display.get("exit_code").cloned().unwrap_or(Value::Null), "tests": tests, "output": output}));
-    }
+    let last_edit = entries.iter().rev().find(|entry| changed(entry));
+    // A frontier worker records its file list on the final status; its individual tool
+    // results have no change list. Use completion as a conservative bound on its edits.
+    let frontier_edit = entries.iter().rev().find(|entry| entry.kind == kinds::STATUS && workers::frontier(fact_text(&entry.data, "worker"))
+        && entry.data["result"]["changed_files"].as_array().is_some_and(|files| !files.is_empty()));
+    let last_edit = last_edit.into_iter().chain(frontier_edit).max_by_key(|entry| entry.seq);
+    let verification = entries.iter().rev().find(|entry| entry.kind == kinds::VERIFICATION && fact_text(&entry.data, "task_id") == task.id && last_edit.is_none_or(|edit| entry.seq > edit.seq));
+    let report = verification.and_then(|entry| serde_json::from_value::<VerifyReport>(entry.data.get("report")?.clone()).ok()).filter(|report| report.contract == task.contract);
+    let state = report.as_ref().map(|report| match contract::Verdict::of(report) {
+        contract::Verdict::Unrun => "unrun", verdict => verdict.as_str(),
+    }).unwrap_or("not_checked");
+    let checks: Vec<_> = report.iter().flat_map(|report| report.checks.iter().filter_map(move |check| {
+        let spec = report.contract.checks.iter().find(|spec| spec.name == check.name)?;
+        Some(json!({"spec": spec.spec, "ok": check.ok, "inconclusive": check.indeterminate || contract::killed(check)}))
+    })).collect();
+    let (changed, removed): (Vec<_>, Vec<_>) = task_changed_files(&entries, &task.id).into_iter().partition(|file| std::path::Path::new(root).join(file).exists());
+    let runs = observed_runs(&entries, &task.id, known);
     json!({
         "task_id": task.id,
         "title": task.title,
         "agent": task.assignee,
         "session_id": task.session_id,
         "state": state,
+        "status": task.status,
+        "checks": checks,
+        "cited_source": cited_source(&entries, &task.id),
+        "checked_from_ms": verification.and_then(|entry| entry.data.get("started_ms")),
+        "last_edit_ms": last_edit.map(|entry| entry.ts_ms),
         "changed_view": files_view(host, &changed).await,
         "removed_view": files_view(host, &removed).await,
         "changed_files": changed,

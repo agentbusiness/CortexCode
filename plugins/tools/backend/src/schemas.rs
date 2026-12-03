@@ -36,7 +36,7 @@ fn intent() -> Value {
 
 /// Every URI `read` takes, with what it gives. The one place they are listed for the model.
 const READ_PATH: &str = "What to read: a file or folder relative to the workspace (a file may end in a line range: src/app.ts:120-180, or name one definition: src/app.ts#Cart::total), or one of these.\n\
-Find code by meaning: graph://search/<words>.\n\
+Exact text in Git-tracked workspace files: text://<literal>. By meaning: graph://search/<words>.\n\
 One function or class, by its name: symbol://<name> (its code, what it takes and returns), graph://used-by/<name> (every place that uses it), graph://uses/<name> (everything it uses), graph://impact/<name> (what a change to it reaches), graph://path/<name>/<name> (how two relate), outline://<path> (what a file contains). For a Python local value before a line executes: graph://value/<path>?line=<line>&name=<variable>.\n\
 Language server, at path:line:col: definition://<path:line:col>, references://<path:line:col> (every use), hover://<path:line:col> (type and docs), diagnostics://<path> (errors; diagnostics:// for every file).\n\
 Host: artifact://<id> (a saved long output; may end in :range), task://<id> and agent://<name> (background agents and their tasks), board:// (messages between agents), schedule:// (routines: what runs on a clock), rule:// (project rules), skill://<plugin>/<name> (a how-to).\n\
@@ -60,9 +60,9 @@ pub fn read_spec(offline: bool) -> ToolSpec {
         // Online reads named in the description: a model that wants to go online picks its tool by
         // what the tools say they do (seen: a call named `research` with read's arguments).
         description: if offline {
-            "See a file or folder, or find code by meaning or name. For exact text, use run with grep -rn."
+            "Read files or find code by exact text, name or meaning. Run commands with run."
         } else {
-            "See a file or folder, find code by meaning or name, search online. Exact text: run grep -rn."
+            "Read files, find code by text, name or meaning, or search online. Run commands with run."
         }
         .to_owned(),
         parameters: json!({
@@ -157,7 +157,7 @@ pub fn terminal_spec() -> ToolSpec {
 pub fn run_spec() -> ToolSpec {
     ToolSpec {
         name: "run".to_owned(),
-        description: "Run bash: build, test, grep, scripts. Project files: read with read, change with edit; no cat, sed.".to_owned(),
+        description: "Run commands, builds and checks. Find and read project code with read. Change it with edit.".to_owned(),
         parameters: json!({
             "type": "object",
             "properties": {
@@ -309,8 +309,8 @@ pub fn guide(format: EditFormat, offline: bool) -> String {
         EditFormat::Replace | EditFormat::Whole => "  The N:hhhh| prefix is not part of the file: leave it out of what you send to edit.",
     };
     let change = match format {
-        EditFormat::Hashline => "each function it changed, whole, as it is now (other code: the changed lines and 2 around them), with new anchors; then any lines it removed",
-        EditFormat::Replace | EditFormat::Whole => "each function it changed, whole, as it is now (other code: the changed lines and 2 around them); then any lines it removed",
+        EditFormat::Hashline => "the changed lines with context and current anchors, then any lines removed",
+        EditFormat::Replace | EditFormat::Whole => "the changed lines with context, then any lines removed",
     };
     // Local first: the project answers most questions, and the network is used only when it cannot
     // (seen: a request naming a pull request sent the model to the network before the code).
@@ -320,9 +320,9 @@ pub fn guide(format: EditFormat, offline: bool) -> String {
         "To find out how something works (the code, an API, a tool), look in the project first: its files, docs and tests, graph://search. Go online only when the project cannot answer: read research://search/<words>, then read research://fetch/<url> for the page that answers it."
     };
     let read_for = if offline {
-        "to see a file or folder, and to find code by meaning or by name (below)"
+        "to see a file or folder, and to find code by exact text, name or meaning (below)"
     } else {
-        "to see a file or folder, to find code by meaning or by name (below), and to search and read online (research://search/<words>, research://fetch/<url>)"
+        "to see a file or folder, to find code by exact text, name or meaning (below), and to search and read online (research://search/<words>, research://fetch/<url>)"
     };
     let (how, fresh) = match format {
         EditFormat::Hashline => ("by anchors", ", with new anchors"),
@@ -332,7 +332,7 @@ pub fn guide(format: EditFormat, offline: bool) -> String {
         "Which tool:\n\
 1. read: {read_for}.\n\
 2. edit: to change or write a file (below).\n\
-3. run: to build, test, run a script, list files or search exact text (`grep -rn`). cat, head, tail, sed and here-documents on project files are blocked in run: read a project file with read, change it with edit. Check your change with the project's own tests that cover it and by running what the user asked to run; add a test when the request asks for one or the project already tests that code. Run a check whole: no `| tail` or `| grep`, the result shows each failure. A one-off try (call a function, print a value) is a file in `tmp/`, run from the project.\n\
+3. run: to build, test or run a script. cat, head, tail, sed and here-documents on project files are blocked in run: read a project file with read, change it with edit. Use the focused checks allowed by the request and the project. Run a check whole: no `| tail` or `| grep`, the result shows each failure. A one-off try (call a function, print a value) is a file in `tmp/`, run from the project.\n\
 4. terminal: only for a program that waits for input or redraws the screen. Everything else: run.\n\
 5. An install, another write outside the workspace, or a program the sandbox cannot start (\"Operation not permitted\"): run the command that does it with `permission` saying why. An install changes the user's machine, so in ask mode the user is asked first; use it only when the task needs it. Never change the user's shell setup or tool settings (dotfiles, global config) to get a command through.\n\
 6. {network}\n\
@@ -345,7 +345,7 @@ Give every call a short `intent` first.\n\
 Working with files:\n\
 1. Read a file before you change it: its lines come numbered (N:hhhh|). A long file shows its definitions; read one of them with `path#Name`.\n\
 2. Change an existing file with edit {how}, one or two top-level definitions per call (a class with its methods is one). Never rewrite, reformat or clean up code that works, and never write a file with working code whole again: code the task does not touch stays exactly as it is, unless the user asks to change it.\n\
-3. The result shows each changed function as it is now{fresh}: your next edit uses that. Read the file again only after a command changed it.\n\
+3. The result shows the changed lines in context{fresh}: your next edit uses that. Read another range when you need its anchors.\n\
 4. Write whole with `content` only a new file, a file of empty stubs, or a probe in the scratch folder `tmp/` (`tmp/<name>`, as often as you like; git ignores it).\n\
 5. A refused edit wrote nothing: its message shows the current lines and what to send instead.\n\
 6. Keep every existing name (function, type, field, variable, module, file): other code and other agents' tasks use it. Rename, move or delete one only when the task asks for it, and then change every use listed by graph://used-by/<name> in the same turn.\n\
@@ -354,7 +354,7 @@ Working with files:\n\
 How results read:\n\
 - A file: `path:` and then its lines as N:hhhh|text.\n{anchors}\n  A long file shows only its definitions; ⋮ N-M marks lines left out: read path:N-M to see them.\n\
 - A folder: one entry per line; a name ending in / is a folder.\n\
-- edit: {change}, then the file's errors, or `No errors.` and the next step.\n\
+- edit: {change}, then the available syntax and language diagnostics for that file.\n\
 - run: the command's output, then `[exit N]`: exit 0 means it succeeded. A long output is cut in the middle: `[N lines not shown: read artifact://<id>:A-B for them]`.\n\
 - A code result: one line, `path:line  signature — what it does`.\n\
 - A call result: `path:line  in <function>: <calling line>` (used-by) or `path:line  calls <function>: <calling line>` (uses).\n\
@@ -366,7 +366,7 @@ How results read:\n\
 - A failure says what went wrong; its last sentence is the next step.\n\
 \n\
 Find code:\n\
-- By meaning first: read graph://search/<words>. When nothing fits, search again with other words. Exact text: `grep -rn <text> .` in run.\n\
+- Exact error or phrase: read text://<literal> for paths and anchored lines. Unfamiliar concept: read graph://search/<words>.\n\
 - A result names its code: read it with symbol://<name>. What else read takes (who uses a name, what a change reaches, a file's outline) is listed once, in read's `path`.\n\
 - Before you change what a function takes or returns, read graph://used-by/<name>: every call listed there changes with it.\n\
 \n\
@@ -395,7 +395,7 @@ pub fn with_outside_tools(guide: &mut String) {
 /// `run` for a lead session: it looks and checks; agents change the files.
 pub fn lead_run_spec() -> ToolSpec {
     let mut spec = run_spec();
-    spec.description = "Run bash to look and check: tests, grep, git status, cx. Agents change the files.".to_owned();
+    spec.description = "Run checks, git status or cx. Use read to find code. Agents change the files.".to_owned();
     spec
 }
 
@@ -410,8 +410,8 @@ pub fn lead_guide(offline: bool) -> String {
         "You lead this work: agents change the files, you plan, watch and direct them.\n\
 \n\
 Which tool:\n\
-1. read: to see a file or folder, and to find code by meaning (graph://search/<words>) or by name (symbol://<name>).\n\
-2. run: to run the project's checks, search exact text (`grep -rn`), read git's state, and reach the agents with `cx` (`cx tools` lists its commands).\n\
+1. read: to see a file or folder, and to find code by exact text (text://<literal>), meaning (graph://search/<words>) or name (symbol://<name>).\n\
+2. run: to run the project's checks, read git's state, and reach the agents with `cx` (`cx tools` lists its commands).\n\
 3. Never change a file yourself, not even one line, and not through run: write what should change as a task for an agent.\n\
 4. {network}\n\
 Give every call a short `intent` first.\n\

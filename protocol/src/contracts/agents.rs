@@ -399,6 +399,9 @@ pub struct AgentRefParams {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct VerifyParams {
     pub task_id: String,
+    /// The worker run requesting verification, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
     /// Workspace to verify in (default: the assignee's workspace, else the project root).
     #[serde(default)]
     pub workspace: Option<String>,

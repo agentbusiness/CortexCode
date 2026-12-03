@@ -721,8 +721,8 @@ fn map_read(payload: Payload, raw_name: &str, mut notes: Vec<String>) -> Result<
     let range = read_range(&mut args, raw_name)?;
     if path_list.len() == 1 {
         let path = path_list.remove(0);
-        // A language-server position URI ends in `:line:column`, which is not a range.
-        let (base, suffix) = if crate::langs::is_position_uri(&path) { (path.clone(), None) } else { split_path_range(&path) };
+        // Numeric suffixes in a literal (e.g. localhost:8080) or an LSP position are data.
+        let (base, suffix) = if path.trim_start().starts_with("text://") || crate::langs::is_position_uri(&path) { (path.clone(), None) } else { split_path_range(&path) };
         match (suffix, range) {
             (Some(suffix), Some(range)) if suffix != range => {
                 args.tell(format!("`range` {range} and the path's :{suffix} differ; read :{suffix}"));

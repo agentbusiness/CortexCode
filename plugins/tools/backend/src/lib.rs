@@ -40,6 +40,7 @@ pub mod shell;
 pub mod term;
 pub mod testout;
 pub mod textedit;
+mod textsearch;
 pub mod trace;
 pub mod tree;
 pub mod undo;

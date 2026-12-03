@@ -201,13 +201,17 @@ static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b\d+\b").expect(
 /// an exception's `Name: message`, a compiler's `error: ...` or `error[E0382]: ...`, a panic.
 static STATEMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b[A-Z]\w*(Error|Exception):|^\s*(error|fatal error)(\[\w+\])?:|panicked at").expect("valid"));
 
+/// The first diagnostic statement, falling back to the runner's error header.
+pub fn error_line(output: &str) -> Option<&str> {
+    output.lines().find_map(|line| STATEMENT.find(line).map(|found| &line[found.start()..]))
+        .or_else(|| output.lines().find(|line| HEAD.is_match(line)))
+}
+
 /// The shape of a failing run's error, the same in any project: its first error statement (else its
 /// first error line), with locations, quoted names, paths and numbers taken out (`error[E0382]:
 /// borrow of moved value: `_``). `None` when the output has no error line.
 pub fn error_shape(output: &str) -> Option<String> {
-    // From the statement on: a digest's `ERROR test_total: TypeError: ...` keeps no test name.
-    let statement = output.lines().find_map(|line| STATEMENT.find(line).map(|found| &line[found.start()..]));
-    let line = statement.or_else(|| output.lines().find(|line| HEAD.is_match(line)))?;
+    let line = error_line(output)?;
     let line = LOCATION.replace_all(line, "<file>");
     let line = QUOTED.replace_all(&line, "`_`");
     let line = PATHLIKE.replace_all(&line, "<path>");

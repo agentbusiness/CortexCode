@@ -49,17 +49,9 @@ fn canonical(value: &Value) -> String {
     }
 }
 
-/// The command a `run` call is about: its first command that is not `cd`, `echo`, `sleep` or
-/// `printf`, without what follows a pipe and without redirections (as the chat flow tells a check
-/// run from other commands, `repetition::base_command`).
+/// Match the complete requested shell operation, as in chatflow::repetition.
 pub fn base_command(command: &str) -> String {
-    command
-        .split([';', '\n'])
-        .flat_map(|part| part.split("&&"))
-        .flat_map(|part| part.split("||"))
-        .map(|part| part.split('|').next().unwrap_or("").split_whitespace().take_while(|word| !word.contains('>') && !word.starts_with('<')).collect::<Vec<_>>().join(" "))
-        .find(|part| !part.is_empty() && !["cd", "echo", "sleep", "printf"].contains(&part.split(' ').next().unwrap_or("")))
-        .unwrap_or_default()
+    command.trim().to_owned()
 }
 
 /// One task of the session's plan, as the chat flow holds it.

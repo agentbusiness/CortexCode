@@ -45,8 +45,7 @@ pub struct PlanTask {
     /// is there, a conclusion), so its agent does not find it again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub known: Vec<String>,
-    /// The request's rules this task makes true (a behaviour, a value, an error, a limit), each to
-    /// get its own test in the project.
+    /// The request's requirements this task covers (a behaviour, a value, an error, a limit).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<String>,
     /// Numbers of earlier tasks.
@@ -645,19 +644,6 @@ pub fn drop_tasks(tasks: Vec<PlanTask>, drop: &HashSet<u32>) -> Vec<PlanTask> {
         .collect()
 }
 
-/// `first` becomes task 1 and every other task waits for it: the others move up one number, and
-/// their dependencies with them.
-pub fn put_first(tasks: &mut Vec<PlanTask>, mut first: PlanTask) {
-    for task in tasks.iter_mut() {
-        task.n += 1;
-        task.depends_on = task.depends_on.iter().map(|n| n + 1).collect();
-        task.depends_on.insert(0, 1);
-    }
-    first.n = 1;
-    first.depends_on.clear();
-    tasks.insert(0, first);
-}
-
 pub fn keep_dependencies(previous: &Plan, tasks: &mut [PlanTask]) {
     let numbers: HashMap<String, u32> = tasks.iter().map(|task| (task.title.trim().to_lowercase(), task.n)).collect();
     for task in tasks.iter_mut().filter(|task| task.depends_on.is_empty()) {
@@ -776,8 +762,7 @@ pub fn in_place(ds: &Dataset, entry: &JournalEntry, newest: &HashMap<String, u64
     Some(if carried_out { render_compact(ds, &plan) } else { render_with(ds, &plan, placed_heading(ds, &plan)) })
 }
 
-/// A plan task as its step states it: its brief, then the rules it makes true, in the user's own
-/// words (the whole work is framed once, in one sentence, by the step message).
+/// The planner's assigned outcome, cited evidence and requirements.
 pub fn task_focus(ds: &Dataset, task: &PlanTask) -> String {
     let mut text = task.brief.trim().to_owned();
     // What the conversation already found: given, so the task starts from it instead of reading
@@ -813,33 +798,13 @@ pub fn render_compact(ds: &Dataset, plan: &Plan) -> String {
     text
 }
 
-/// The brief of a plan task as an agent (or the foreground loop) gets it: the task's own brief and
-/// rules, and the plan's goal and approach.
+/// The assigned outcome and, for a multi-task plan, the goal it contributes to.
 pub fn task_brief(ds: &Dataset, plan: &Plan, task: &PlanTask) -> String {
     let mut text = task_focus(ds, task);
-    // Every task by its title and what it waits for: the agent sees where its part sits in the
-    // whole, and which tasks build on what it makes.
-    let tasks: String = plan
-        .tasks
-        .iter()
-        .map(|other| {
-            let after = if other.depends_on.is_empty() { String::new() } else { ds.text("plan_task_after", &[("numbers", &other.depends_on.iter().map(u32::to_string).collect::<Vec<_>>().join(", "))]) };
-            ds.text("plan_task_compact", &[("number", &other.n.to_string()), ("title", &format!("{}{after}", other.title))])
-        })
-        .collect();
-    text.push_str(&ds.text("plan_task_context", &[("plan_id", &plan.plan_id), ("goal", &plan.doc.goal), ("n", &task.n.to_string()), ("tasks", &tasks)]));
-    text.push_str(&write_step(ds, task));
-    text
-}
-
-/// A brief's last line: the step to take next is to write the change (seen: agents whose brief
-/// ended on the plan's context read for thirty minutes and wrote nothing).
-pub fn write_step(ds: &Dataset, task: &PlanTask) -> String {
-    if task.touches.is_empty() {
-        ds.text("plan_task_write", &[])
-    } else {
-        ds.text("plan_task_write_files", &[("files", &task.touches.join(", "))])
+    if plan.tasks.len() > 1 {
+        text.push_str(&ds.text("task_plan_goal", &[("goal", &plan.doc.goal)]));
     }
+    text
 }
 
 /// A plan task's brief for its agent (a memory task): [`task_brief`] and the skills the task chose,

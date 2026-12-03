@@ -291,7 +291,7 @@ impl Drop for ReplayGuard {
 /// What runs a replay's turns: exclusive idle ownership and a turn awaited to its final state.
 pub trait Replayer: Send + Sync {
     fn idle(&self) -> bool;
-    fn begin(&self) -> Option<ReplayGuard>;
+    fn begin(&self, pass: &CancellationToken) -> Option<ReplayGuard>;
     fn turn(&self, session_id: String, text: String, cancel: CancellationToken) -> BoxFuture<'static, Result<String, RpcError>>;
 }
 
@@ -376,8 +376,8 @@ async fn forget(host: &Host, paths: &Paths) {
 
 /// Replay one candidate (see the module's doc). Returns whether one was replayed to a decision,
 /// and the kind it was (for taking turns).
-pub async fn replay_one(host: &Host, paths: &Paths, replayer: &dyn Replayer, last_dom: Option<bool>) -> Option<bool> {
-    let guard = replayer.begin()?;
+pub async fn replay_one(host: &Host, paths: &Paths, replayer: &dyn Replayer, last_dom: Option<bool>, pass: &CancellationToken) -> Option<bool> {
+    let guard = replayer.begin(pass)?;
     let c = tokio::select! {
         biased;
         _ = guard.cancel.cancelled() => return None,

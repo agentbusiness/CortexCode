@@ -14,6 +14,7 @@ use crate::host::Host;
 use crate::journal::{Journal, extra_kinds};
 use crate::prompts::{PrefixParts, system_prompt};
 use cc_protocol::RpcError;
+use cc_protocol::contracts::frame::Project;
 use cc_protocol::contracts::lang::{Applies, LanguageInfo};
 use cc_protocol::contracts::memory::{
     FilesResult, KnowledgeBriefResult, ProjectStatus, RuleListResult, StyleListResult, methods as memory_methods,
@@ -31,6 +32,10 @@ pub struct Prefix {
     /// The role the system prompt was built for (`data::ROLES`).
     pub role: String,
     pub system: String,
+    pub contract: String,
+    pub routing_contract: Option<String>,
+    /// Supplied only on calls that can use these tools.
+    pub tools_guide: String,
     pub tools: Vec<ToolSpec>,
     /// Tokens one conversation may use: the model's whole shared pool, at most the model's native
     /// context. The pool is not divided among conversations: each grows into it as it needs, and
@@ -77,11 +82,34 @@ impl Prefix {
     /// is kept in the prefix, the skills catalog in the session's order. Byte-stable per session
     /// (both are frozen in the `context` entry), so it stays in the model's cache across turns.
     pub fn system_message(&self, data: &Dataset) -> ChatMessage {
+        let mut system = self.system.clone();
+        if !self.tools_guide.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&data.text("section_tools", &[("text", self.tools_guide.trim())]));
+        }
+        if !self.contract.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&self.contract);
+        }
         if !self.catalog_in_prefix(data) {
-            return ChatMessage::new("system", self.system.clone());
+            return ChatMessage::new("system", system);
         }
         let lines: Vec<String> = self.skills.iter().map(|uri| self.skill_line(uri)).collect();
-        ChatMessage::new("system", format!("{}\n\n{}", self.system, crate::prompts::skills_list(data, &lines)))
+        ChatMessage::new("system", format!("{system}\n\n{}", crate::prompts::skills_list(data, &lines)))
+    }
+
+    /// Routing only classifies the user's words. Any stage that plans, acts or answers uses
+    /// the complete project-authored rules, even if a shorter routing copy exists.
+    pub fn for_routing(&mut self) {
+        self.clear_tools();
+        if let Some(short) = self.routing_contract.take() {
+            self.contract = short;
+        }
+    }
+
+    pub fn clear_tools(&mut self) {
+        self.tools.clear();
+        self.tools_guide.clear();
     }
 
     fn from_entry(data: &Value) -> Option<Self> {
@@ -89,6 +117,10 @@ impl Prefix {
         Some(Self {
             role: data.get("role")?.as_str()?.to_owned(),
             system: data.get("system")?.as_str()?.to_owned(),
+            // Rebuild older journals once: their tool guide is embedded in the system text.
+            contract: data.get("contract")?.as_str()?.to_owned(),
+            routing_contract: data.get("routing_contract").and_then(Value::as_str).map(str::to_owned),
+            tools_guide: data.get("tools_guide")?.as_str()?.to_owned(),
             tools: serde_json::from_value(data.get("tools")?.clone()).ok()?,
             // `ctx_slot`: journals written before the window was the whole pool.
             ctx_window: data.get("ctx_window").or_else(|| data.get("ctx_slot")).and_then(Value::as_u64).unwrap_or(0) as u32,
@@ -297,12 +329,14 @@ async fn always_section(host: &Host, data: &Dataset, always: &[(String, String)]
 /// (`skills_changed_ms`) or before the project's languages were known is rebuilt once (the new
 /// prompts and catalog take effect on the next call); otherwise it stays byte-identical, so the
 /// conversation stays in the model's cache across turns.
-pub async fn ensure(journal: &mut Journal, project_id: &str, data: &Dataset, role: &str, lead: bool, skills_changed_ms: u64) -> Result<Prefix, RpcError> {
-    let project = ProjectFacts::read(journal.host(), project_id).await;
+pub async fn ensure(journal: &mut Journal, record: &Project, data: &Dataset, role: &str, lead: bool, skills_changed_ms: u64) -> Result<Prefix, RpcError> {
+    let project = ProjectFacts::read(journal.host(), &record.id).await;
+    let policy = contract_section(data, Path::new(&record.root));
     let languages = project.languages.clone();
     if let Some(entry) = journal.context_entry()
         && entry.data.get("data_version").and_then(Value::as_str) == Some(data.version().as_str())
         && entry.data.get("role").and_then(Value::as_str) == Some(role)
+        && entry.data.get("contract").and_then(Value::as_str) == Some(policy.0.as_str())
         // Leading frontier agents or not: another tool set, so the prefix is rebuilt when it flips.
         && entry.data.get("lead").and_then(Value::as_bool).unwrap_or(false) == lead
         // The catalog follows the project once: a prefix built before the graph knew the languages
@@ -324,12 +358,15 @@ pub async fn ensure(journal: &mut Journal, project_id: &str, data: &Dataset, rol
     let tasks_through = mark(crate::fit::TASKS_THROUGH);
     let reads_through = mark(crate::fit::READS_THROUGH);
     let host = journal.host().clone();
-    let (prefix, facts) = build_with(&host, project_id, data, role, lead, project).await?;
+    let (prefix, facts) = build_with(&host, record, data, role, lead, project, policy).await?;
     journal
         .append(
             extra_kinds::CONTEXT,
             json!({
                 "system": prefix.system,
+                "contract": prefix.contract,
+                "routing_contract": prefix.routing_contract,
+                "tools_guide": prefix.tools_guide,
                 "tools": prefix.tools,
                 "versions": facts.versions,
                 "ctx_window": prefix.ctx_window,
@@ -370,9 +407,10 @@ pub struct BuiltFacts {
 
 /// The prefix for `role` in the project as it is now: what a session without one journals, and what
 /// the project's next conversation starts with (prefilled before it exists, `chatflow.prewarm`).
-pub async fn build(host: &Host, project_id: &str, data: &Dataset, role: &str, lead: bool) -> Result<Prefix, RpcError> {
-    let project = ProjectFacts::read(host, project_id).await;
-    Ok(build_with(host, project_id, data, role, lead, project).await?.0)
+pub async fn build(host: &Host, record: &Project, data: &Dataset, role: &str, lead: bool) -> Result<Prefix, RpcError> {
+    let project = ProjectFacts::read(host, &record.id).await;
+    let policy = contract_section(data, Path::new(&record.root));
+    Ok(build_with(host, record, data, role, lead, project, policy).await?.0)
 }
 
 /// The project's own contract file: the name it is read by and its text (`AGENTS.md`, else
@@ -399,131 +437,44 @@ pub(crate) fn contract_file(root: &Path) -> Option<(String, String)> {
     None
 }
 
-/// The project's own contract as a prompt section, never cut: the whole file when it is within
-/// `limits.contract_chars`, else the copy the model wrote shorter with every rule kept (a
-/// `contract` knowledge item keyed by the file's hash). While that copy is not written yet it is
-/// being written in the background and the whole file is shown. Empty when the project has none.
-async fn contract_section(host: &Host, data: &Dataset, project_id: &str, root: &Path) -> String {
-    let goal = data.limits.contract_chars;
-    if goal == 0 {
-        return String::new();
+/// ROUTE classifies the request, without planning or acting. For large policies it needs only
+/// the document's own section names. All other stages receive every line of the source.
+fn contract_section(data: &Dataset, root: &Path) -> (String, Option<String>) {
+    if root.as_os_str().is_empty() {
+        return (String::new(), None);
     }
-    let Some((file, text)) = contract_file(root) else { return String::new() };
-    if text.chars().count() <= goal {
-        return data.text("section_contract", &[("file", &file), ("text", &text)]);
+    let Some((file, text)) = contract_file(root) else { return (String::new(), None) };
+    let full = data.text("section_contract", &[("file", &file), ("text", &text)]);
+    let limit = data.limits.contract_chars;
+    if limit == 0 || text.chars().count() <= limit {
+        return (full, None);
     }
-    let hash = contract_hash(&text, goal);
-    if let Some(short) = stored_contract(host, project_id, &hash).await {
-        return data.text("section_contract_short", &[("file", file.split(", ").next().unwrap_or(&file)), ("text", short.trim())]);
-    }
-    shorten_in_background(host, data, project_id, &text, &hash);
-    data.text("section_contract", &[("file", &file), ("text", &text)])
-}
-
-/// What a stored short copy is keyed by: the file's text and the length it was written for.
-fn contract_hash(text: &str, goal: usize) -> String {
-    format!("contract:{:016x}:{goal}", crate::repetition::fingerprint(text))
-}
-
-/// The short copy written from this version of the file, when there is one: the item's `as_of`
-/// names the version it was written from (replaced on every write; its `evidence` keeps every
-/// version it ever had, so a file back at an older version would match it with newer rules).
-async fn stored_contract(host: &Host, project_id: &str, hash: &str) -> Option<String> {
-    let listed = host
-        .get::<Value>(memory_methods::KNOWLEDGE_LIST, json!({"project_id": project_id, "kind": cc_protocol::contracts::memory::knowledge::CONTRACT}))
-        .await
-        .ok()?;
-    listed
-        .get("items")
-        .and_then(Value::as_array)?
-        .iter()
-        .find(|item| item.get("as_of").and_then(Value::as_str) == Some(hash))
-        .and_then(|item| item.get("text").and_then(Value::as_str))
-        .filter(|text| !text.trim().is_empty())
-        .map(str::to_owned)
-}
-
-/// Projects whose contract is being written shorter now: one writer per project.
-static SHORTENING: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
-/// Versions of a contract the model could not write shorter in this process: not tried again on
-/// every prefix build (each is several model calls); the whole file stays in the prompt.
-static SHORTEN_FAILED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
-
-/// Start writing the contract shorter in the background: never on a turn's path. Its stored item's
-/// `memory.knowledge.changed` has the next conversation's block prefilled again with it.
-fn shorten_in_background(host: &Host, data: &Dataset, project_id: &str, text: &str, hash: &str) {
-    if SHORTEN_FAILED.lock().map(|failed| failed.contains(hash)).unwrap_or(false) {
-        return;
-    }
-    let first = SHORTENING.lock().map(|mut shortening| shortening.insert(project_id.to_owned())).unwrap_or(false);
-    if !first {
-        return;
-    }
-    let (host, data, project_id, text, hash) = (host.clone(), data.clone(), project_id.to_owned(), text.to_owned(), hash.to_owned());
-    tokio::spawn(async move {
-        match shorten_contract(&host, &data, &project_id, &text).await {
-            Ok(short) => {
-                let upsert = json!({
-                    "project_id": project_id, "kind": cc_protocol::contracts::memory::knowledge::CONTRACT, "name": "contract",
-                    "text": short.trim(), "source": "inferred", "by": "chatflow", "evidence": [hash], "as_of": hash,
-                });
-                if let Err(error) = host.effect(memory_methods::KNOWLEDGE_UPSERT, upsert).await {
-                    tracing::warn!(%error, "the project's contract written shorter could not be stored");
-                }
+    let mut headings = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in text.lines().map(str::trim_start) {
+        let marker = line.chars().next();
+        let width = line.chars().take_while(|ch| Some(*ch) == marker).count();
+        if let Some((ch, n)) = fence {
+            if marker == Some(ch) && width >= n && line[width..].trim().is_empty() {
+                fence = None;
             }
-            Err(error) => {
-                tracing::warn!(%error, "the project's contract could not be written shorter; the whole file stays in the prompt");
-                if let Ok(mut failed) = SHORTEN_FAILED.lock() {
-                    failed.insert(hash.clone());
-                }
-            }
+        } else if let Some(ch @ ('`' | '~')) = marker.filter(|_| width >= 3) {
+            fence = Some((ch, width));
+        } else if marker == Some('#') && width <= 6 && line[width..].starts_with(char::is_whitespace) {
+            headings.push(line.trim());
         }
-        if let Ok(mut shortening) = SHORTENING.lock() {
-            shortening.remove(&project_id);
-        }
-    });
-}
-
-/// Characters of the contract one CONTRACT call reads: a longer file is written shorter part by part
-/// (whole sections, each part given its share of the goal) and the parts joined.
-const CONTRACT_PART_CHARS: usize = 60_000;
-
-/// Rounds of writing shorter: a result still longer than the goal is written shorter again from
-/// itself while each round gains.
-const CONTRACT_ROUNDS: usize = 3;
-
-/// The contract written shorter within `limits.contract_chars`, every rule kept. Each round reads
-/// the previous one's text whole; the best (shortest) result is kept, even one a little over the
-/// goal, since it still holds every rule. An answer the model could not finish fails the round:
-/// a cut copy is never stored.
-async fn shorten_contract(host: &Host, data: &Dataset, project_id: &str, text: &str) -> Result<String, String> {
-    let goal = data.limits.contract_chars;
-    let mut best = text.to_owned();
-    for _ in 0..CONTRACT_ROUNDS {
-        let total = best.chars().count();
-        if total <= goal {
-            break;
-        }
-        let mut written = String::new();
-        for part in contract_parts(&best) {
-            let size = part.chars().count();
-            let share = (goal * size).div_ceil(total).max(1);
-            let short = shorten_part(host, data, project_id, &part, share).await?;
-            written.push_str(short.trim());
-            written.push_str("\n\n");
-        }
-        let written = written.trim().to_owned();
-        if written.is_empty() || written.chars().count() >= total {
-            break;
-        }
-        best = written;
     }
-    if best == text { Err("the model wrote nothing shorter".to_owned()) } else { Ok(best) }
+    let index = headings.join("\n");
+    // All headings or just the source location. An incomplete list suggests an incomplete scope.
+    let index = if index.chars().count() <= limit { index.as_str() } else { "" };
+    (full, Some(data.text("section_contract_short", &[("file", &file), ("text", index)])))
 }
+
+const DOCUMENT_PART_CHARS: usize = 60_000;
 
 /// The contract in parts of whole sections (a `#` heading outside a fenced block opens one), each
-/// part at most [`CONTRACT_PART_CHARS`] unless one section alone is longer.
-fn contract_parts(text: &str) -> Vec<String> {
+/// part at most `limit` characters unless one section alone is longer.
+fn contract_parts(text: &str, limit: usize) -> Vec<String> {
     let mut sections: Vec<String> = vec![String::new()];
     let mut fenced = false;
     for line in text.lines() {
@@ -541,38 +492,11 @@ fn contract_parts(text: &str) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
     for section in sections.into_iter().filter(|section| !section.trim().is_empty()) {
         match parts.last_mut() {
-            Some(part) if part.chars().count() + section.chars().count() <= CONTRACT_PART_CHARS => part.push_str(&section),
+            Some(part) if part.chars().count() + section.chars().count() <= limit => part.push_str(&section),
             _ => parts.push(section),
         }
     }
     parts
-}
-
-/// One part written shorter within `chars`. The answer may take as many tokens as the part has
-/// characters (it is meant to be shorter than the part): one that still ran out was not finished.
-async fn shorten_part(host: &Host, data: &Dataset, project_id: &str, part: &str, chars: usize) -> Result<String, String> {
-    let key = format!("contract:{project_id}");
-    let messages = vec![
-        ChatMessage::new("system", data.prompt("contract").to_owned()),
-        ChatMessage::new("user", data.text("contract_goal", &[("text", part.trim()), ("chars", &chars.to_string())])),
-    ];
-    let params = json!({
-        "messages": messages,
-        "tools": [],
-        "sampling": data.sampling("CONTRACT", false),
-        "thinking": crate::llm::thinking("none"),
-        "priority": "background",
-        "max_tokens": part.chars().count().max(1024),
-        "cache_key": key,
-    });
-    let result = crate::llm::on_best_model(host, &key, None, host.get::<cc_protocol::contracts::model::ChatResult>(model_methods::CHAT, params)).await.map_err(|error| error.to_string())?;
-    if result.finish_reason == "length" {
-        return Err("the model did not finish writing a part".to_owned());
-    }
-    if result.content.trim().is_empty() {
-        return Err("the model wrote an empty part".to_owned());
-    }
-    Ok(result.content)
 }
 
 /// What the description is written from: the top of the repository (names only, all of them), its
@@ -656,7 +580,7 @@ async fn ensure_description(host: &Host, data: &Dataset, project_id: &str, root:
     }
     // The call is keyed by the project, so the network places it on its best free model.
     let key = format!("describe:{project_id}");
-    let documents = if whole.chars().count() <= CONTRACT_PART_CHARS {
+    let documents = if whole.chars().count() <= DOCUMENT_PART_CHARS {
         whole
     } else {
         match describe_parts(host, data, &key, &inputs).await {
@@ -683,18 +607,18 @@ async fn ensure_description(host: &Host, data: &Dataset, project_id: &str, root:
 
 /// The documents described part by part: each part (whole documents, a document longer than one
 /// call reads split at its sections, [`contract_parts`]) within what one call reads
-/// ([`CONTRACT_PART_CHARS`]) is described with the folder list and languages, and the parts'
+/// ([`DOCUMENT_PART_CHARS`]) is described with the folder list and languages, and the parts'
 /// descriptions are joined. Joined descriptions still longer than one call reads are described in
 /// parts again, while each round gains.
 async fn describe_parts(host: &Host, data: &Dataset, key: &str, inputs: &DescribeInputs) -> Result<String, String> {
     let mut units: Vec<String> = Vec::new();
     for (name, text) in &inputs.documents {
         let whole = data.text("describe_document", &[("name", name), ("text", text)]);
-        if whole.chars().count() <= CONTRACT_PART_CHARS {
+        if whole.chars().count() <= DOCUMENT_PART_CHARS {
             units.push(whole);
             continue;
         }
-        let sections = contract_parts(text);
+        let sections = contract_parts(text, DOCUMENT_PART_CHARS);
         let count = sections.len();
         for (n, section) in sections.iter().enumerate() {
             let name = data.text("describe_document_part", &[("name", name), ("n", &(n + 1).to_string()), ("count", &count.to_string())]);
@@ -706,7 +630,7 @@ async fn describe_parts(host: &Host, data: &Dataset, key: &str, inputs: &Describ
         let mut parts: Vec<String> = Vec::new();
         for unit in units {
             match parts.last_mut() {
-                Some(part) if part.chars().count() + unit.chars().count() <= CONTRACT_PART_CHARS => part.push_str(&unit),
+                Some(part) if part.chars().count() + unit.chars().count() <= DOCUMENT_PART_CHARS => part.push_str(&unit),
                 _ => parts.push(unit),
             }
         }
@@ -718,7 +642,7 @@ async fn describe_parts(host: &Host, data: &Dataset, key: &str, inputs: &Describ
         }
         let joined: String = described.concat();
         let size = joined.chars().count();
-        if size <= CONTRACT_PART_CHARS {
+        if size <= DOCUMENT_PART_CHARS {
             return Ok(joined.trim().to_owned());
         }
         if size >= total {
@@ -751,8 +675,9 @@ async fn describe(host: &Host, data: &Dataset, key: &str, message: &str) -> Resu
     Ok(result.content)
 }
 
-async fn build_with(host: &Host, project_id: &str, data: &Dataset, role: &str, lead: bool, mut project: ProjectFacts) -> Result<(Prefix, BuiltFacts), RpcError> {
-    let root = host.project_get(project_id).await.map(|project| project.root).unwrap_or_default();
+async fn build_with(host: &Host, record: &Project, data: &Dataset, role: &str, lead: bool, mut project: ProjectFacts, policy: (String, Option<String>)) -> Result<(Prefix, BuiltFacts), RpcError> {
+    let project_id = record.id.as_str();
+    let root = record.root.as_str();
     // The project's folder: an offline one gets a tools guide that says so before any call. A
     // lead session gets the lead's tools (read and run) and the guide that sends changes to agents.
     let schemas: SchemasResult = host.get(tools_methods::SCHEMAS, json!({"workspace": root, "lead": lead})).await?;
@@ -778,13 +703,15 @@ async fn build_with(host: &Host, project_id: &str, data: &Dataset, role: &str, l
     // misleading cue. The prompt carries what the software is (the description, in the brief) and
     // the project's own contract; code is found per task by searching for its topic.
     let (map_text, map_files) = (String::new(), 0);
-    let contract = if root.is_empty() { String::new() } else { contract_section(host, data, project_id, Path::new(&root)).await };
+    let (contract, routing_contract) = policy;
+    // A frontier lead can dispatch from ROUTE's privacy decision before the local planner
+    // sees the request. That decision needs the project's complete routing constraints.
+    let routing_contract = if lead { None } else { routing_contract };
     if !root.is_empty() && data.limits.brief_tokens > 0 {
-        describe_in_background(host, data, project_id, Path::new(&root), &project.languages);
+        describe_in_background(host, data, project_id, Path::new(root), &project.languages);
     }
     // What the project knows (docs/PROJECT-KNOWLEDGE-PLAN.md P4): accepted decisions, the user's
-    // facts, the concepts that bind most code, open questions, within `limits.brief_tokens`, as the
-    // memory plugin composes and counts it. Computed once per session with the rest of the prefix,
+    // facts and open questions, whole as the memory contract requires. Computed once per session with the rest of the prefix,
     // so it stays byte-stable and cached; the next session sees what was learned since.
     let brief = if data.limits.brief_tokens == 0 {
         KnowledgeBriefResult::default()
@@ -792,7 +719,7 @@ async fn build_with(host: &Host, project_id: &str, data: &Dataset, role: &str, l
         host.get::<KnowledgeBriefResult>(memory_methods::KNOWLEDGE_BRIEF, json!({"project_id": project_id, "budget_tokens": data.limits.brief_tokens})).await.unwrap_or_default()
     };
     let ProjectSkills { lines: skills, always, guides, done: skill_done, units: skill_units } = project_skills(host, project_id, &mut project).await;
-    let mut system = system_prompt(data, role, &PrefixParts { project_root: &root, tools_guide: &schemas.guide, rules: &rules, style: &style, brief: &brief.text, contract: &contract, repo_map: &map_text });
+    let mut system = system_prompt(data, role, &PrefixParts { project_root: root, rules: &rules, style: &style, brief: &brief.text, repo_map: &map_text });
     // General always-loaded skills sit in the byte-stable, cached system message. The language
     // guides do not: every call (a greeting's too) would read them; they come with the work.
     let always_text = always_section(host, data, &always).await;
@@ -800,7 +727,7 @@ async fn build_with(host: &Host, project_id: &str, data: &Dataset, role: &str, l
         system = format!("{system}\n\n{always_text}");
     }
     let catalog: Vec<String> = skills.iter().filter_map(|line| line.split_whitespace().next()).map(str::to_owned).collect();
-    let prefix = Prefix { role: role.to_owned(), system, tools: schemas.tools, ctx_window, skills: catalog, skill_lines: skills, skill_done, skill_units, guides };
+    let prefix = Prefix { role: role.to_owned(), system, contract, routing_contract, tools_guide: schemas.guide, tools: schemas.tools, ctx_window, skills: catalog, skill_lines: skills, skill_done, skill_units, guides };
     let facts = BuiltFacts { versions: json!(schemas.versions), repo_map_files: map_files, rules: rules.len(), style: style.len(), brief_items: brief.ids.len() };
     Ok((prefix, facts))
 }

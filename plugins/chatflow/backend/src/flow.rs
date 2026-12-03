@@ -349,6 +349,11 @@ pub(crate) async fn decide_json<T: serde::de::DeserializeOwned>(
     shape: &schemas::Shape,
     live: &str,
 ) -> Result<(T, String), RpcError> {
+    let mut decision_env = env.without_tools();
+    if stage == "ROUTE" {
+        decision_env.prefix.for_routing();
+    }
+    let env = &decision_env;
     let grammar = schemas::grammar(shape);
     let any = env.stops.any();
     let mut live = live.to_owned();
@@ -417,7 +422,10 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                 effort = schemas::effort_or_default(level);
             }
         }
-        let stage = derive(&entries, &env.run_id, env.data.limits.read_rounds);
+        let mut stage = derive(&entries, &env.run_id, env.data.limits.read_rounds);
+        if matches!(stage, Stage::Knowledge { .. }) && !crate::learn::enabled(&env.host).await {
+            stage = Stage::Done;
+        }
         let outcome: Result<(), RpcError> = match stage.clone() {
             Stage::Done => {
                 let (state, detail) = match &agent_outcome {
@@ -711,16 +719,17 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                 if !asks.is_empty() {
                     reply_live = [reply_live.as_str(), asks.as_str()].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n");
                 }
+                let env = &env.without_tools();
                 let messages = crate::fit::fitted(env, journal, |entries| {
                     let mut messages = base_messages(env, entries);
                     messages.push(prompts::stage_message(&env.data, &env.prefix.role, "REPLY", &reply_live));
                     messages
                 })
                 .await?;
-                // A reply runs no tools. They stay listed, so the system block matches the other
-                // calls' and is read from the cache; `none` makes the model plugin refuse the
-                // tool-call token (listed and allowed, the model wrote a tool call into the answer).
-                let call = env.call("REPLY", &effort, messages, None, Some(json!("none")), next_step(journal, &env.run_id), true);
+                // A host outcome already records the tasks, checks and limits. Render that report
+                // directly. An open-ended answer still gets its own decided reasoning effort.
+                let effort = if recorded.is_empty() || !open.is_empty() { effort.as_str() } else { "none" };
+                let call = env.call("REPLY", effort, messages, None, Some(json!("none")), next_step(journal, &env.run_id), true);
                 let any = env.stops.any();
                 llm::chat(journal, call, &any).await.map(|_| ())
             }
@@ -862,27 +871,10 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                                 write_plan(env, journal, PlanMode::Replan { plan_seq, failed: n, outcome: outcome.outcome.clone(), summary: outcome.summary.clone() }).await?;
                                 continue;
                             }
-                            // A task whose work is verified as it stands (a command that passed
-                            // since its last edit) is done, also when its loop ended with nothing
-                            // left to do or was stopped for re-running that same passing check.
-                            let task_id = plan.tasks.get(n as usize - 1).and_then(|task| task.task_id.clone()).unwrap_or_default();
-                            // Only a check counts: the task's own (a screen check).
-                            // A task stopped while the host's own checks kept failing is not made
-                            // done by a narrower run of its own that passed.
-                            let promotable = outcome.verified != Some(false) && (outcome.outcome == "stopped" || (outcome.outcome == "done" && outcome.tool_calls == 0));
-                            let verified = promotable && {
-                                let entries = journal.entries_vec();
-                                let checks: Vec<String> = plan.tasks.get(n as usize - 1).map(|task| task.checks.clone()).unwrap_or_default();
-                                verified_since_last_edit(&entries, &env.run_id, &task_id, &checks)
-                            };
-                            let outcome = if verified {
-                                agent_loop::LoopOutcome { outcome: "done".into(), tool_calls: outcome.tool_calls.max(1), ..outcome.clone() }
-                            } else {
-                                outcome.clone()
-                            };
-                            // A task whose loop made no tool call did nothing: the model is told
-                            // so once and the task runs again; a second time it counts as failed.
-                            if outcome.outcome == "done" && outcome.tool_calls == 0 {
+                            // A tool-free conclusion can still have run the full frozen contract
+                            // through the host. A shell command alone cannot promote a stopped task.
+                            let did_nothing = outcome.outcome == "done" && outcome.tool_calls == 0 && outcome.verified != Some(true);
+                            if did_nothing {
                                 let nudged = journal.entries().any(|entry| {
                                     entry.kind == kinds::NOTE && str_field(&entry.data, "run_id") == env.run_id && str_field(&entry.data, "purpose") == "task_nudge" && entry.data.get("n").and_then(Value::as_u64) == Some(n as u64)
                                 });
@@ -894,7 +886,6 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                                     continue;
                                 }
                             }
-                            let did_nothing = outcome.outcome == "done" && outcome.tool_calls == 0;
                             let outcome_name = if did_nothing { "failed".to_owned() } else { outcome.outcome.clone() };
                             let mut done = plan.steps_done.clone();
                             // What the task established (its notebook's Known: the names it made
@@ -963,7 +954,8 @@ pub async fn run_turn(env: &RunEnv, journal: &mut Journal, status_seq: u64) -> R
                                 // stuck attempt's picture of the code.
                                 if outcome_name == "stuck" {
                                     let title = plan.tasks.get(n as usize - 1).map(|task| task.title.clone()).unwrap_or_default();
-                                    fresh_start(env, journal, &task_id, n, &title, &outcome.summary).await?;
+                                    let task_id = plan.tasks.get(n as usize - 1).and_then(|task| task.task_id.as_deref()).unwrap_or_default();
+                                    fresh_start(env, journal, task_id, n, &title, &outcome.summary).await?;
                                 }
                                 set_stage(env, journal, status_seq, "plan").await?;
                                 // Written: the work goes on with the new tasks. Refused (a runner
@@ -1505,8 +1497,8 @@ pub(crate) fn asks_unplanned(entries: &[JournalEntry], run_id: &str, plan_id: &s
 /// What the work's runs printed, for ACCEPT: the newest result of each command this run's `run`
 /// calls ran (not the plan's checks, not test runs, not a background start), oldest first, and the
 /// background jobs' results. The newest eight: the ones the work ended with.
-fn project_runs(data: &crate::data::Dataset, entries: &[JournalEntry], run_id: &str, checks: &HashSet<String>) -> Vec<String> {
-    let Some(first) = entries.iter().find(|entry| str_field(&entry.data, "run_id") == run_id).map(|entry| entry.seq) else { return Vec::new() };
+fn project_runs(data: &crate::data::Dataset, entries: &[JournalEntry], run_id: &str, checks: &HashSet<String>) -> Vec<RunEvidence> {
+    let last_edit = entries.iter().rev().find(|entry| entry.kind == kinds::TOOL_RESULT && entry.data.get("changed_files").and_then(Value::as_array).is_some_and(|files| !files.is_empty())).map_or(0, |entry| entry.seq);
     let results: HashMap<&str, &JournalEntry> =
         entries.iter().filter(|entry| entry.kind == kinds::TOOL_RESULT && str_field(&entry.data, "run_id") == run_id).map(|entry| (str_field(&entry.data, "call_id"), entry)).collect();
     // The files this run created or changed: a run of one of them is the work's own script.
@@ -1516,12 +1508,16 @@ fn project_runs(data: &crate::data::Dataset, entries: &[JournalEntry], run_id: &
         .collect();
     changed.sort();
     changed.dedup();
-    let mut runs: Vec<(String, String)> = Vec::new();
-    for entry in entries.iter().filter(|entry| entry.seq >= first) {
+    let mut runs: Vec<(String, RunEvidence)> = Vec::new();
+    let mut jobs: HashMap<String, String> = HashMap::new();
+    for entry in entries.iter().filter(|entry| entry.seq > last_edit) {
         if entry.kind == kinds::NOTE && str_field(&entry.data, "purpose") == "job" {
-            let text = str_field(&entry.data, "text").trim();
-            if !text.is_empty() {
-                runs.push((format!("job:{}", entry.seq), data.text("accept_job", &[("text", text)])));
+            let job = &entry.data["job"];
+            if str_field(job, "state") == "exited" && let Some(command) = jobs.remove(str_field(job, "job_id")) {
+                let output = str_field(job, "output_tail").trim_end();
+                let exit = job.get("exit_code").and_then(Value::as_i64);
+                runs.retain(|(key, _)| key != &command);
+                runs.push((command.clone(), accept_run_text(data, &command, exit, output, &changed)));
             }
             continue;
         }
@@ -1537,19 +1533,17 @@ fn project_runs(data: &crate::data::Dataset, entries: &[JournalEntry], run_id: &
         }
         let Some(result) = results.get(str_field(&entry.data, "call_id")) else { continue };
         let display = result.data.get("display").cloned().unwrap_or(Value::Null);
-        if display.get("tests").is_some_and(|tests| !tests.is_null()) || display.get("background").and_then(Value::as_bool) == Some(true) {
+        if display.get("tests").is_some_and(|tests| !tests.is_null()) { continue; }
+        if display.get("background").and_then(Value::as_bool) == Some(true) {
+            if let Some(id) = display.get("job_id").and_then(Value::as_str) { jobs.insert(id.to_owned(), command); }
             continue;
         }
-        // A hidden status (`exit_hidden`: the status was another command's) is said as not shown,
-        // so the run is never read as a pass.
-        let exit = match display.get("exit_code").and_then(Value::as_i64) {
-            Some(code) => code.to_string(),
-            None if display.get("exit_hidden").and_then(Value::as_bool) == Some(true) => data.text("accept_exit_hidden", &[]),
-            None => "-".to_owned(),
-        };
+        let exit = display["exit_code"].as_i64().filter(|code| {
+            display["exit_hidden"] != true && display["timed_out"] != true && (*code != 0 || result.data["ok"] == true)
+        });
         let output = str_field(&result.data, "output").trim_end();
         runs.retain(|(key, _)| key != &command);
-        runs.push((command.clone(), accept_run_text(data, &command, &exit, output, &changed)));
+        runs.push((command.clone(), accept_run_text(data, &command, exit, output, &changed)));
     }
     let skip = runs.len().saturating_sub(8);
     runs.into_iter().skip(skip).map(|(_, text)| text).collect()
@@ -1571,10 +1565,30 @@ fn runs_own_script(command: &str, files: &[String]) -> bool {
     })
 }
 
-/// One run as ACCEPT reads it, marked when it runs a script the work wrote ([`runs_own_script`]).
-fn accept_run_text(data: &crate::data::Dataset, command: &str, exit: &str, output: &str, files: &[String]) -> String {
-    let key = if runs_own_script(command, files) { "accept_run_own" } else { "accept_run" };
-    data.text(key, &[("command", command), ("exit", exit), ("output", output)])
+/// Keep the output separate from the host's descriptive header when validating a citation.
+struct RunEvidence {
+    view: String,
+    output: String,
+}
+
+fn accept_run_text(data: &crate::data::Dataset, command: &str, exit: Option<i64>, output: &str, files: &[String]) -> RunEvidence {
+    let own = runs_own_script(command, files);
+    let status = exit.map(|code| code.to_string()).unwrap_or_else(|| data.text("accept_exit_hidden", &[]));
+    let view = data.text(if own { "accept_run_own" } else { "accept_run" }, &[("command", command), ("exit", &status), ("output", output)]);
+    // An inline probe, printed literal or source dump is not an observation of the application.
+    let mut words = command.split_whitespace();
+    let first = words.next().unwrap_or("").rsplit('/').next().unwrap_or("");
+    let inline = words.any(|word| matches!(word, "-c" | "-e" | "--eval" | "--print"));
+    let reader = matches!(first, "echo" | "printf" | "cat" | "head" | "tail" | "grep" | "rg" | "sed" | "awk" | "ls" | "find");
+    let compound = command.contains([';', '|', '&', '`', '$', '\n']);
+    RunEvidence { view, output: if own || inline || reader || compound || exit.parse::<i64>().is_err() { String::new() } else { output.to_owned() } }
+
+}
+
+fn shown_runs(data: &crate::data::Dataset, runs: Vec<RunEvidence>) -> (String, HashSet<String>) {
+    if runs.is_empty() { return (data.text("accept_no_runs", &[]), HashSet::new()); }
+    let evidence = runs.iter().flat_map(|run| run.output.lines().map(str::trim).filter(|line| !line.is_empty()).map(str::to_owned)).collect();
+    (runs.into_iter().map(|run| run.view).collect::<Vec<_>>().join("\n"), evidence)
 }
 
 /// Whether one of the shell command's parts (split at `&&`, `||`, `;` and `|`) starts with one
@@ -1590,10 +1604,12 @@ fn runs_a_check(command: &str, checks: &HashSet<String>) -> bool {
 /// The host's checks as the newest verification of this run left them, one line each (`cargo
 /// test` passes / fails); empty when the run verified nothing.
 fn host_checks(data: &crate::data::Dataset, entries: &[JournalEntry], run_id: &str) -> String {
-    let Some(first) = entries.iter().find(|entry| str_field(&entry.data, "run_id") == run_id).map(|entry| entry.seq) else { return String::new() };
-    let Some(report) = entries.iter().rev().filter(|entry| entry.seq >= first && entry.kind == kinds::VERIFICATION).find_map(|entry| entry.data.get("report")) else {
-        return String::new();
-    };
+    let last_edit = entries.iter().rev().find(|entry| entry.kind == kinds::TOOL_RESULT && entry.data.get("changed_files").and_then(Value::as_array).is_some_and(|files| !files.is_empty())).map_or(0, |entry| entry.seq);
+    let tasks: HashMap<_, _> = entries.iter().filter(|entry| entry.kind == kinds::TASK_LINK && str_field(&entry.data, "run_id") == run_id)
+        .map(|entry| (str_field(&entry.data, "task_id"), entry.seq)).filter(|(id, _)| !id.is_empty()).collect();
+    let Some(report) = entries.iter().rev().filter(|entry| entry.seq > last_edit && entry.kind == kinds::VERIFICATION
+        && (str_field(&entry.data, "run_id") == run_id || (str_field(&entry.data, "run_id").is_empty() && tasks.get(str_field(&entry.data, "task_id")).is_some_and(|linked| *linked < entry.seq))))
+        .find_map(|entry| entry.data.get("report")) else { return String::new() };
     let specs: HashMap<&str, &str> = report
         .get("contract")
         .and_then(|contract| contract.get("checks"))
@@ -1610,10 +1626,31 @@ fn host_checks(data: &crate::data::Dataset, entries: &[JournalEntry], run_id: &s
         .map(|check| {
             let name = str_field(check, "name");
             let command = specs.get(name).copied().unwrap_or(name);
-            let key = if check.get("ok").and_then(Value::as_bool) == Some(true) { "accept_check_passes" } else { "accept_check_fails" };
+            let key = if check.get("ok").and_then(Value::as_bool) == Some(true) { "accept_check_passes" }
+                else if check.get("indeterminate").and_then(Value::as_bool) == Some(true) || matches!(check.get("exit_code").and_then(Value::as_i64), Some(137 | 143)) { "accept_check_unshown" }
+                else { "accept_check_fails" };
             data.text(key, &[("command", command)])
         })
         .collect()
+}
+
+/// Re-read at most four source locations explicitly cited by completed workers. A stale
+/// line, an out-of-workspace path or a failed read yields no acceptance evidence.
+async fn current_citations(env: &RunEnv, facts: &[Value]) -> Vec<String> {
+    let Ok(root) = std::fs::canonicalize(&env.scope.workspace) else { return Vec::new() };
+    let mut lines = Vec::new();
+    for citation in facts.iter().flat_map(|fact| fact.get("cited_source").and_then(Value::as_array).into_iter().flatten()).take(4) {
+        let path = str_field(citation, "path");
+        let source = str_field(citation, "source");
+        let Some(number) = citation.get("line").and_then(Value::as_u64).filter(|n| *n > 0) else { continue };
+        if !std::path::Path::new(path).components().all(|part| matches!(part, std::path::Component::Normal(_))) { continue; }
+        if !root.join(path).canonicalize().is_ok_and(|resolved| resolved.starts_with(&root) && resolved.is_file()) { continue; }
+        let read = env.host.get::<cc_protocol::contracts::tools::ReadResult>(tools_methods::READ, json!({"workspace": env.scope.workspace, "project_id": env.scope.project_id, "target": path, "range": format!("{number}-{number}")})).await;
+        if read.is_ok_and(|read| read.total_lines.is_some_and(|total| u64::from(total) >= number) && read.text.trim_end_matches(['\r', '\n']) == source) {
+            lines.push(format!("{path}:{number} | {source}"));
+        }
+    }
+    lines
 }
 
 /// What ACCEPT is shown of the work, each part worded for its place in `accept_live`.
@@ -1621,6 +1658,8 @@ struct Shown {
     files: String,
     checks: String,
     runs: String,
+    output_lines: HashSet<String>,
+    source: Vec<String>,
 }
 
 /// ACCEPT: each of `asks` judged by what is shown of the work. Some(what is not met yet, one line
@@ -1634,7 +1673,7 @@ async fn judge_asks(env: &RunEnv, journal: &mut Journal, asks: &[String], shown:
     let numbers: Vec<String> = (1..=asks.len()).map(|number| number.to_string()).collect();
     let shape = shape.filled(schemas::ASKS_PLACEHOLDER, &numbers, None);
     let list: String = asks.iter().enumerate().map(|(index, ask)| format!("{}. {}\n", index + 1, env.data.text("ask_line", &[("quote", ask)]))).collect();
-    let live = env.data.text("accept_live", &[("asks", list.trim_end()), ("files", &shown.files), ("checks", shown.checks.trim_end()), ("runs", shown.runs.trim_end())]);
+    let live = env.data.text("accept_live", &[("asks", list.trim_end()), ("files", &shown.files), ("checks", shown.checks.trim_end()), ("runs", shown.runs.trim_end()), ("source", &shown.source.join("\n"))]);
     let marked = |note: Value| {
         let mut note = note;
         if let (Some(into), Some(from)) = (note.as_object_mut(), mark.as_object()) {
@@ -1646,31 +1685,38 @@ async fn judge_asks(env: &RunEnv, journal: &mut Journal, asks: &[String], shown:
     };
     match decide_json::<schemas::Accept>(env, journal, "ACCEPT", &shape, &live).await {
         Ok((accept, _)) => {
-            let unmet: String = accept
-                .asks
-                .iter()
-                // Only an ask shown not done sends the work on: one nothing ran for is reported
-                // as not run, never a reason to run tests or the software unasked (owner,
-                // 2026-12-01: the harness tests nothing unless the request asks).
-                .filter(|judged| judged.met.trim() == "no" && !judged.missing.trim().is_empty())
-                .filter_map(|judged| {
-                    let quote = asks.get(judged.ask.trim().parse::<usize>().ok()?.checked_sub(1)?)?;
-                    let evidence = judged.evidence.trim();
-                    let evidence = if evidence.is_empty() { String::new() } else { env.data.text("accept_unmet_evidence", &[("evidence", evidence)]) };
-                    Some(env.data.text("accept_unmet_item", &[("quote", quote), ("missing", judged.missing.trim()), ("evidence", &evidence)]))
-                })
-                .collect();
-            // The verdict on every ask is kept with the note: the report of the work tells each ask
-            // as it was judged ([`work_outcome`]), whether or not the work goes on for it.
-            let verdict: Vec<Value> = accept
-                .asks
-                .iter()
-                .filter_map(|judged| {
-                    let quote = asks.get(judged.ask.trim().parse::<usize>().ok()?.checked_sub(1)?)?;
-                    Some(json!({"quote": quote, "met": judged.met.trim(), "missing": judged.missing.trim(), "evidence": judged.evidence.trim()}))
-                })
-                .collect();
-            let text = if unmet.is_empty() { env.data.text("accept_met", &[]) } else { env.data.text("accept_note", &[("unmet", unmet.trim_end())]) };
+            let mut unmet = String::new();
+            let mut verdict = Vec::with_capacity(asks.len());
+            let mut all_met = true;
+            let no_checks = env.data.text("accept_no_checks", &[]);
+            let no_runs = env.data.text("accept_no_runs", &[]);
+            for (index, quote) in asks.iter().enumerate() {
+                let mut matching = accept.asks.iter().filter(|item| item.ask.trim().parse::<usize>().ok() == Some(index + 1));
+                let item = matching.next().filter(|_| matching.next().is_none());
+                let (mut met, mut evidence, mut missing) = ("unshown", "", "");
+                if let Some(item) = item {
+                    let cited = item.evidence.trim();
+                    // ACCEPT copies its evidence verbatim. Missing, duplicate or ungrounded
+                    // verdicts stay unverified and cannot start another worker.
+                    let present = !cited.is_empty() && cited != "-" && cited != no_checks && cited != no_runs
+                        && (shown.files.split(", ").chain(shown.checks.lines()).any(|line| line.trim() == cited) || shown.output_lines.contains(cited) || shown.source.iter().any(|line| line == cited));
+                    if present && matches!(item.met.trim(), "yes" | "no") {
+                        met = item.met.trim();
+                        evidence = cited;
+                        if met == "no" {
+                            missing = item.missing.trim();
+                            if !missing.is_empty() {
+                                let cited = env.data.text("accept_unmet_evidence", &[("evidence", evidence)]);
+                                unmet.push_str(&env.data.text("accept_unmet_item", &[("quote", quote), ("missing", missing), ("evidence", &cited)]));
+                            }
+                        }
+                    }
+                }
+                all_met &= met == "yes";
+                verdict.push(json!({"quote": quote, "met": met, "missing": missing, "evidence": evidence}));
+            }
+            let text = if !unmet.is_empty() { env.data.text("accept_note", &[("unmet", unmet.trim_end())]) }
+                else if all_met { env.data.text("accept_met", &[]) } else { env.data.text("accept_unshown", &[]) };
             let note = marked(json!({"text": text, "purpose": "accept", "run_id": env.run_id, "host_message": false, "asks": verdict}));
             if let Err(error) = journal.append(kinds::NOTE, note).await {
                 tracing::warn!(%error, "the ACCEPT verdict could not be recorded");
@@ -1682,7 +1728,8 @@ async fn judge_asks(env: &RunEnv, journal: &mut Journal, asks: &[String], shown:
         }
         Err(error) => {
             tracing::warn!(%error, "the ACCEPT decision could not be read; the work is reported as it is");
-            let note = marked(json!({"text": "", "purpose": "accept", "run_id": env.run_id, "host_message": false}));
+            let verdict: Vec<_> = asks.iter().map(|quote| json!({"quote": quote, "met": "unshown", "missing": "", "evidence": ""})).collect();
+            let note = marked(json!({"text": env.data.text("accept_unshown", &[]), "purpose": "accept", "run_id": env.run_id, "host_message": false, "asks": verdict}));
             let _ = journal.append(kinds::NOTE, note).await;
             None
         }
@@ -1700,7 +1747,7 @@ async fn accept_plan(env: &RunEnv, journal: &mut Journal, plan_seq: u64) -> Opti
     }
     let checks: HashSet<String> = plan.tasks.iter().flat_map(|task| task.checks.iter().map(|check| check.trim().to_owned())).collect();
     let runs = project_runs(&env.data, &entries, &env.run_id, &checks);
-    let runs = if runs.is_empty() { env.data.text("accept_no_runs", &[]) } else { runs.join("\n") };
+    let (runs, output_lines) = shown_runs(&env.data, runs);
     let mut files: Vec<String> = plan.steps_done.iter().flat_map(|step| step.changed_files.iter().cloned()).collect();
     files.sort();
     files.dedup();
@@ -1712,7 +1759,7 @@ async fn accept_plan(env: &RunEnv, journal: &mut Journal, plan_seq: u64) -> Opti
     // run in this repo ... a real gap the remaining tasks don't address", then the ask judged met).
     let found = reviews_found(&entries, &env.run_id);
     let runs = if found.is_empty() { runs } else { format!("{runs}\n\n{}", env.data.text("accept_found", &[("found", found.trim_end())])) };
-    judge_asks(env, journal, &asks, Shown { files, checks, runs }, json!({"plan_seq": plan_seq})).await
+    judge_asks(env, journal, &asks, Shown { files, checks, runs, output_lines, source: Vec::new() }, json!({"plan_seq": plan_seq})).await
 }
 
 /// What this run's REVIEW decisions found, one line each, oldest first (empty when none found
@@ -1776,9 +1823,10 @@ pub(crate) async fn accept_tree(env: &RunEnv, journal: &mut Journal) -> Result<b
             let (check, detail) = match fact.map(|fact| str_field(fact, "state")).unwrap_or("") {
                 "passed" => ("passed", String::new()),
                 "failed" => ("left", task.checks.join("`, `")),
+                "unrun" => ("unrun", task.checks.join("`, `")),
                 _ => ("", String::new()),
             };
-            plan::StepDone { n: task.n, outcome: "done".into(), summary: String::new(), changed_files: fact.map(|fact| list(fact, "changed_files")).unwrap_or_default(), check: check.into(), check_detail: detail }
+            plan::StepDone { n: task.n, outcome: if fact.is_some() { "done" } else { "unreported" }.into(), summary: String::new(), changed_files: fact.map(|fact| list(fact, "changed_files")).unwrap_or_default(), check: check.into(), check_detail: detail }
         })
         .collect();
     journal.set(plan_seq, "steps_done", serde_json::to_value(&steps)?).await?;
@@ -1793,28 +1841,29 @@ pub(crate) async fn accept_tree(env: &RunEnv, journal: &mut Journal) -> Result<b
     changed.sort();
     changed.dedup();
     let files = if changed.is_empty() { "-".to_owned() } else { changed.join(", ") };
-    let checks: String = plan
-        .tasks
-        .iter()
-        .map(|task| {
-            let state = match fact_of(task).map(|fact| str_field(fact, "state")).unwrap_or("") {
-                "passed" => "accept_task_passed",
-                "failed" => "accept_task_failing",
-                _ => "accept_task_unchecked",
-            };
-            env.data.text("accept_task", &[("title", &task.title), ("state", &env.data.text(state, &[]))])
-        })
+    let last_edit = facts.iter().filter_map(|fact| fact.get("last_edit_ms").and_then(Value::as_u64)).max();
+    let checks: String = facts.iter().filter(|fact| last_edit.is_none_or(|cutoff| fact.get("checked_from_ms").and_then(Value::as_u64).is_some_and(|start| start > cutoff)))
+        .flat_map(|fact| fact.get("checks").and_then(Value::as_array).into_iter().flatten()).map(|check| {
+            let key = if check["ok"] == true { "accept_check_passes" } else if check["inconclusive"] == true { "accept_check_unshown" } else { "accept_check_fails" };
+            env.data.text(key, &[("command", str_field(check, "spec"))])
+        }).collect();
+    let checks = if checks.is_empty() { env.data.text("accept_no_checks", &[]) } else { checks };
+    let mut latest: Vec<_> = facts.iter().flat_map(|fact| fact.get("runs").and_then(Value::as_array).into_iter().flatten())
+        .filter(|run| run.get("tests").and_then(Value::as_bool) != Some(true) && last_edit.is_none_or(|cutoff| run.get("started_ms").and_then(Value::as_u64).is_some_and(|start| start > cutoff)))
         .collect();
-    let runs: String = facts
-        .iter()
-        .flat_map(|fact| fact.get("runs").and_then(Value::as_array).cloned().unwrap_or_default())
+    latest.sort_by_key(|run| run.get("started_ms").and_then(Value::as_u64).unwrap_or_default());
+    let mut seen = HashSet::new();
+    let mut recent: Vec<_> = latest.into_iter().rev().filter(|&run| seen.insert(str_field(run, "command"))).take(8).collect();
+    recent.reverse();
+    let runs: Vec<RunEvidence> = recent.into_iter()
         .map(|run| {
-            let exit = run.get("exit_code").and_then(Value::as_i64).map(|code| code.to_string()).unwrap_or_else(|| "-".to_owned());
-            accept_run_text(&env.data, str_field(&run, "command"), &exit, str_field(&run, "output").trim_end(), &changed)
+            let exit = run.get("exit_code").and_then(Value::as_i64);
+            accept_run_text(&env.data, str_field(run, "command"), exit, str_field(run, "output").trim_end(), &changed)
         })
         .collect();
-    let runs = if runs.is_empty() { env.data.text("accept_no_runs", &[]) } else { runs };
-    let Some(unmet) = judge_asks(env, journal, &asks, Shown { files, checks, runs }, mark).await else { return Ok(false) };
+    let (runs, output_lines) = shown_runs(&env.data, runs);
+    let source = current_citations(env, &facts).await;
+    let Some(unmet) = judge_asks(env, journal, &asks, Shown { files, checks, runs, output_lines, source }, mark).await else { return Ok(false) };
     if plan.accepts >= env.data.limits.accepts {
         return Ok(false);
     }
@@ -1834,7 +1883,7 @@ pub(crate) async fn accept_tree(env: &RunEnv, journal: &mut Journal) -> Result<b
     {
         tracing::warn!(%error, task = %root, "the plan's root task could not be opened again");
     }
-    let started = match implement_by_agents(env, journal, new_seq, &mut made, false).await {
+    let started = match implement_by_agents(env, journal, new_seq, &mut made).await {
         Ok(text) => text,
         Err(error) if error.code == codes::CANCELLED => return Err(error),
         Err(error) => env.data.text("implement_failed", &[("error", &error.message)]),
@@ -1904,6 +1953,7 @@ fn asks_outcome(data: &crate::data::Dataset, accept: &JournalEntry) -> String {
             let quote = str_field(ask, "quote");
             match (str_field(ask, "met"), str_field(ask, "missing")) {
                 ("yes", _) => data.text("outcome_ask_met", &[("quote", quote)]),
+                ("no", "") => data.text("outcome_ask_failed", &[("quote", quote), ("evidence", str_field(ask, "evidence"))]),
                 (_, "") => data.text("outcome_ask_unshown", &[("quote", quote)]),
                 (_, missing) => data.text("outcome_ask_unmet", &[("quote", quote), ("missing", missing)]),
             }
@@ -2095,8 +2145,7 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
     let pending: Vec<plan::PlanTask> = match (&mode, &previous) {
         (PlanMode::Replan { .. }, Some(previous)) => {
             let done = previous.steps_done.iter().filter(|step| step.outcome == "done").count();
-            // The host's own last task ("Make every check pass") is not the planner's to carry:
-            // it is made again from the checks of the tasks written now ([`final_check_task`]).
+            // Older versions appended a catch-all task; do not carry it into a new plan.
             // Carried, it brought back checks the user had said to drop (seen: `cargo test` back
             // after "I don't care about unit tests", and the run spent itself on a test again).
             let fix_title = env.data.text("baseline_task_title", &[]);
@@ -2382,9 +2431,6 @@ async fn write_plan(env: &RunEnv, journal: &mut Journal, mode: PlanMode) -> Resu
         }
         None => {}
     }
-    if matches!(mode, PlanMode::Replan { .. }) {
-        final_check_task(env, journal, &mut made);
-    }
     made.replaces = open_work.iter().filter(|item| output.replaces.contains(&item.label())).map(|item| item.task.id.clone()).collect();
     // The earlier plan's work stops with this plan's start, whatever the planner named: its agents'
     // tasks, and its tasks not started yet (so none starts later beside this plan).
@@ -2476,6 +2522,7 @@ async fn plan_notes(env: &RunEnv, journal: &mut Journal, live: &str) -> Result<(
     if written {
         return Ok(());
     }
+    let env = &env.without_tools();
     let messages = crate::fit::fitted(env, journal, |entries| {
         let mut messages = base_messages(env, entries);
         messages.push(prompts::stage_message(&env.data, &env.prefix.role, PLAN_NOTES, live));
@@ -2493,7 +2540,7 @@ struct EarlierPlan {
     /// Its newest version.
     plan: plan::Plan,
     /// Its tasks still to do (neither done nor cancelled; the host's own closing and build tasks
-    /// are made again for the new plan, not carried).
+    /// from older plans are not carried).
     pending: Vec<plan::PlanTask>,
     /// The tasks agents of this conversation work on for any plan (memory task ids).
     work: Vec<String>,
@@ -2522,52 +2569,6 @@ async fn earlier_at_work(env: &RunEnv, entries: &[JournalEntry], open_work: &[cr
         }
     }
     Some(EarlierPlan { plan, pending, work })
-}
-
-/// A replanned plan's last task, made again by the host: every check the tasks still to do pick,
-/// with what failed before any change, run until each passes. None when they pick no check (the
-/// user's word that the work is judged by its own runs, not by a test suite, holds).
-fn final_check_task(env: &RunEnv, journal: &Journal, made: &mut plan::Plan) {
-    let fix_title = env.data.text("baseline_task_title", &[]);
-    let kept = made.steps_done.len();
-    // The planner's copy of it, written last, gives way to the host's.
-    while made.tasks.len() > kept && made.tasks.last().is_some_and(|task| task.title == fix_title) {
-        made.tasks.pop();
-    }
-    let open: Vec<&plan::PlanTask> = made.tasks.iter().skip(kept).collect();
-    if open.is_empty() {
-        return;
-    }
-    let failures = crate::checks::baseline_failures(journal, &env.run_id);
-    let mut every_check: Vec<String> = Vec::new();
-    // Commands only: a screen check stays with the task that builds its screen.
-    for check in open.iter().flat_map(|task| &task.checks).filter(|check| !crate::mockups::is_screen_check(check)).chain(failures.iter().map(|(command, _)| command)) {
-        if !every_check.contains(check) {
-            every_check.push(check.clone());
-        }
-    }
-    if every_check.is_empty() {
-        return;
-    }
-    let n = made.tasks.len() as u32 + 1;
-    let brief = if failures.is_empty() {
-        env.data.text("final_task_brief", &[("checks", &every_check.iter().map(|command| format!("- `{command}`\n")).collect::<String>())])
-    } else {
-        let lines: String = failures
-            .iter()
-            .map(|(command, tests)| {
-                let tests = match tests {
-                    Some(names) if !names.is_empty() => names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "),
-                    _ => env.data.text("baseline_task_unknown", &[]),
-                };
-                env.data.text("baseline_task_failure", &[("command", command), ("tests", &tests)])
-            })
-            .collect();
-        env.data.text("baseline_task_brief", &[("failures", &lines)])
-    };
-    // The fix task of a plan held to the local model stays there too.
-    let local = !made.tasks.is_empty() && made.tasks.iter().all(|task| task.local);
-    made.tasks.push(plan::PlanTask { n, title: fix_title, brief, checks: every_check, depends_on: ((kept as u32 + 1)..n).collect(), local, ..Default::default() });
 }
 
 /// The tasks earlier plans of this conversation made that are done now, each once: its title and
@@ -2723,7 +2724,7 @@ async fn implement(env: &RunEnv, journal: &mut Journal, route_seq: u64) -> Resul
         }
         journal.set(plan_seq, "tasks", serde_json::to_value(&current.tasks)?).await?;
     }
-    match implement_by_agents(env, journal, plan_seq, &mut current, true).await {
+    match implement_by_agents(env, journal, plan_seq, &mut current).await {
         Ok(text) => journal.note(&env.run_id, "implement_done", &text, true).await.map(|_| ()),
         Err(error) if error.code == codes::CANCELLED => Err(error),
         Err(error) => {
@@ -2770,81 +2771,22 @@ async fn materialize_plan_tasks(env: &RunEnv, journal: &mut Journal, plan_seq: u
             root.id
         }
     };
-    // What failed before any change is one task of its own, the last, waiting for all the others:
-    // they are done when they make nothing worse (`checks::awaited`), and it leaves every check
-    // passing. Added once, before any task is made.
-    let fix_title = env.data.text("baseline_task_title", &[]);
-    // Each other task hears what already fails and which task fixes it, so it neither tries to fix
-    // it nor stops on it (seen: an agent spent 17 steps on a contract the baseline already failed).
-    // The last task also owns what the other tasks leave failing outside their own files (each of
-    // them is judged by the errors in what it changed, `checks::not_its_failures`), so it is there
-    // whenever the plan has checks, and its contract is every check of the plan.
-    let mut already_failing = String::new();
-    if current.tasks.iter().all(|task| task.task_id.is_none()) && current.tasks.last().is_some_and(|task| task.title != fix_title) {
-        let failures = crate::checks::baseline_failures(journal, &env.run_id);
-        let mut every_check: Vec<String> = Vec::new();
-        for check in current.tasks.iter().flat_map(|task| &task.checks).filter(|check| !crate::mockups::is_screen_check(check)).chain(failures.iter().map(|(command, _)| command)) {
-            if !every_check.contains(check) {
-                every_check.push(check.clone());
+    let dirs = [env.scope.workspace.as_str(), env.scope.root.as_str()];
+    let entries = journal.entries_vec();
+    let direction = direction(&env.data, &entries);
+    // Use the source messages behind the ask ledger. A router quote can omit a qualifier
+    // such as a file restriction or an instruction not to run a command.
+    let mut messages = Vec::new();
+    if let Some(start) = asks_start(&entries, &env.run_id, Some(&current.plan_id)) {
+        let sources: HashSet<_> = asks_since(&entries, start).into_iter().map(|(seq, _)| seq).collect();
+        for entry in entries.iter().filter(|entry| sources.contains(&entry.seq)) {
+            let text = str_field(&entry.data, "text").trim();
+            if !text.is_empty() && !direction.contains(text) && !messages.contains(&text) {
+                messages.push(text);
             }
         }
-        if failures.is_empty() && !every_check.is_empty() {
-            let n = current.tasks.len() as u32 + 1;
-            current.tasks.push(plan::PlanTask {
-                n,
-                title: fix_title.clone(),
-                brief: env.data.text("final_task_brief", &[("checks", &every_check.iter().map(|command| format!("- `{command}`\n")).collect::<String>())]),
-                checks: every_check.clone(),
-                depends_on: (1..n).collect(),
-                ..Default::default()
-            });
-            journal.set(plan_seq, "tasks", serde_json::to_value(&current.tasks)?).await?;
-        }
-        // A check that fails without naming failing tests did not get as far as running them: the
-        // project does not build. Every task waits for one that makes it build, first (seen: four
-        // agents started on a crate with 62 compile errors; none could run its own work, so they
-        // read instead, for hours, while the fix waited as the last task).
-        let broken: Vec<&String> = failures.iter().filter(|(_, tests)| tests.as_ref().is_none_or(Vec::is_empty)).map(|(command, _)| command).collect();
-        if !broken.is_empty() && current.tasks.first().is_some_and(|task| task.title != env.data.text("build_task_title", &[])) {
-            let commands: String = broken.iter().map(|command| format!("- `{command}`\n")).collect();
-            plan::put_first(
-                &mut current.tasks,
-                plan::PlanTask {
-                    title: env.data.text("build_task_title", &[]),
-                    brief: env.data.text("build_task_brief", &[("checks", &commands)]),
-                    checks: broken.iter().map(|command| (*command).clone()).collect(),
-                    ..Default::default()
-                },
-            );
-            journal.set(plan_seq, "tasks", serde_json::to_value(&current.tasks)?).await?;
-        }
-        if !failures.is_empty() {
-            let lines: String = failures
-                .iter()
-                .map(|(command, tests)| {
-                    let tests = match tests {
-                        Some(names) if !names.is_empty() => names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "),
-                        _ => env.data.text("baseline_task_unknown", &[]),
-                    };
-                    env.data.text("baseline_task_failure", &[("command", command), ("tests", &tests)])
-                })
-                .collect();
-            let n = current.tasks.len() as u32 + 1;
-            already_failing = env.data.text("baseline_known", &[("failures", &lines), ("n", &n.to_string()), ("title", &fix_title)]);
-            current.tasks.push(plan::PlanTask {
-                n,
-                title: fix_title.clone(),
-                brief: env.data.text("baseline_task_brief", &[("failures", &lines)]),
-                checks: every_check,
-                depends_on: (1..n).collect(),
-                ..Default::default()
-            });
-            journal.set(plan_seq, "tasks", serde_json::to_value(&current.tasks)?).await?;
-        }
     }
-    let dirs = [env.scope.workspace.as_str(), env.scope.root.as_str()];
-    // Each agent works from its brief alone: the direction the user set opens it.
-    let direction = direction(&env.data, &journal.entries_vec());
+    let request = if messages.is_empty() { String::new() } else { env.data.text("worker_request", &[("messages", &messages.join("\n\n"))]) };
     for index in 0..current.tasks.len() {
         if current.tasks[index].task_id.is_some() {
             continue;
@@ -2864,7 +2806,7 @@ async fn materialize_plan_tasks(env: &RunEnv, journal: &mut Journal, plan_seq: u
                     "project_id": env.scope.project_id,
                     "parent_id": root,
                     "title": task.title,
-                    "brief": if task.title == fix_title { format!("{direction}{}", plan::agent_brief(&env.data, current, &task)) } else { format!("{direction}{}{already_failing}{}", plan::agent_brief(&env.data, current, &task), missing_note(env, current, &task).await) },
+                    "brief": format!("{direction}{request}{}", plan::agent_brief(&env.data, current, &task)),
                     "plan": "",
                     "worker": task.local.then_some(cc_protocol::contracts::agents::workers::LOCAL),
                     "contract": task_contract,
@@ -2882,49 +2824,6 @@ async fn materialize_plan_tasks(env: &RunEnv, journal: &mut Journal, plan_seq: u
     Ok(root)
 }
 
-/// The code names a task's brief relies on that the project does not have and that no task of the
-/// plan adds, looked up in the graph (structural): named in the brief, so the agent knows at its
-/// first step instead of finding out an hour in (seen: a task built on an engine call that did not
-/// exist, found by its agent after sixty minutes of reading). Empty when every name resolves.
-async fn missing_note(env: &RunEnv, plan: &plan::Plan, task: &plan::PlanTask) -> String {
-    let text = format!("{}\n{}", task.brief, task.known.join("\n"));
-    let mut names: Vec<String> = Vec::new();
-    for span in text.split('`').skip(1).step_by(2) {
-        let span = span.trim();
-        let span = span.strip_prefix("fn ").or_else(|| span.strip_prefix("def ")).or_else(|| span.strip_prefix("func ")).unwrap_or(span);
-        let name: String = span.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == ':').collect();
-        let name = name.trim_matches(':').to_owned();
-        // An identifier, not a path, a command or a value.
-        let identifier = name.len() > 3 && name.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_') && (span.len() == name.len() || span[name.len()..].starts_with('('));
-        if identifier && !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    // A name some task says it adds is planned, not missing.
-    let adds = |name: &str| {
-        plan.tasks.iter().any(|other| {
-            let brief = other.brief.to_lowercase();
-            ["add `", "adds `", "create `", "creates `", "new `", "define `", "defines `", "write `", "writes `", "introduce `"]
-                .iter()
-                .any(|verb| brief.split(verb).skip(1).any(|rest| rest.trim_start_matches("fn ").trim_start_matches("def ").starts_with(&name.to_lowercase())))
-        })
-    };
-    let mut missing = Vec::new();
-    for name in names {
-        if adds(&name) {
-            continue;
-        }
-        let found = env.host.get::<cc_protocol::contracts::memory::SymbolMatches>(memory_methods::SYMBOL, json!({"project_id": env.scope.project_id, "name": name})).await;
-        // Only a lookup that answered "none" counts; a failed lookup says nothing.
-        if found.is_ok_and(|found| found.matches.is_empty()) {
-            missing.push(format!("`{name}`"));
-        }
-    }
-    if missing.is_empty() { String::new() } else { env.data.text("plan_task_missing", &[("names", &missing.join(", "))]) }
-}
-
-/// `baseline`: run the plan's checks first (a skill's units check work that is not there yet, so
-/// theirs fail by design and are never a baseline).
 /// A stopped plan as its next version, ready to carry out again: the same tasks, the done ones
 /// kept (by the plan's own record, or by their task's state when agents carried them out), each
 /// other task given a fresh task (its old one was stopped or cancelled). No planner call: nothing
@@ -2946,17 +2845,7 @@ async fn restart_stopped(env: &RunEnv, journal: &mut Journal, mut plan: plan::Pl
     Ok((seq, plan))
 }
 
-async fn implement_by_agents(env: &RunEnv, journal: &mut Journal, plan_seq: u64, current: &mut plan::Plan, baseline: bool) -> Result<String, RpcError> {
-    // The plan's checks on the code before any task: what fails already becomes the last task.
-    if baseline && current.tasks.iter().all(|task| task.task_id.is_none()) {
-        let mut checks: Vec<String> = Vec::new();
-        for check in current.tasks.iter().flat_map(|task| &task.checks).filter(|check| !crate::mockups::is_screen_check(check)) {
-            if !checks.contains(check) {
-                checks.push(check.clone());
-            }
-        }
-        crate::checks::record_baseline(env, journal, &checks).await?;
-    }
+async fn implement_by_agents(env: &RunEnv, journal: &mut Journal, plan_seq: u64, current: &mut plan::Plan) -> Result<String, RpcError> {
     materialize_plan_tasks(env, journal, plan_seq, current, &[]).await?;
     let spawned: HashSet<String> = journal.entries().filter(|entry| entry.kind == kinds::AGENT_SPAWNED).map(|entry| str_field(&entry.data, "task_id").to_owned()).collect();
     // The tasks done before (a plan written again after its tree finished keeps them): only the
@@ -2999,7 +2888,7 @@ async fn parallel_implementation(env: &RunEnv, journal: &mut Journal) -> Result<
         return journal.note(&env.run_id, "implement_done", &env.data.text("plan_no_tasks", &[]), true).await.map(|_| ());
     }
     journal.set(plan_seq, "status", json!(plan_status::IMPLEMENTING)).await?;
-    match implement_by_agents(env, journal, plan_seq, &mut current, true).await {
+    match implement_by_agents(env, journal, plan_seq, &mut current).await {
         Ok(text) => journal.note(&env.run_id, "implement_done", &text, true).await.map(|_| ()),
         Err(error) if error.code == codes::CANCELLED => Err(error),
         // The work is never done here instead: the failure is the answer, and the plan stays.
@@ -3062,7 +2951,7 @@ async fn units_delegation(env: &RunEnv, journal: &mut Journal, route_seq: u64) -
     };
     let plan_seq = journal.append(chatflow_kinds::PLAN, made.entry(&env.run_id)).await?;
     journal.set(plan_seq, "implement_run", json!(env.run_id)).await?;
-    match implement_by_agents(env, journal, plan_seq, &mut made, false).await {
+    match implement_by_agents(env, journal, plan_seq, &mut made).await {
         Ok(text) => {
             journal.note(&env.run_id, "implement_done", &text, true).await?;
             Ok(true)
@@ -3148,7 +3037,7 @@ async fn knowledge_note(env: &RunEnv, journal: &mut Journal) -> Result<(), RpcEr
         let lines: Vec<String> = found
             .items
             .iter()
-            .filter(|item| item.kind != cc_protocol::contracts::memory::knowledge::CONTRACT && !item.text.trim().is_empty() && !env.prefix.system.contains(item.text.trim()))
+            .filter(|item| item.kind != cc_protocol::contracts::memory::knowledge::CONTRACT && !item.text.trim().is_empty() && !env.prefix.system.contains(item.text.trim()) && !env.prefix.contract.contains(item.text.trim()))
             .map(knowledge_line)
             .collect();
         if !lines.is_empty() {
@@ -3284,55 +3173,6 @@ async fn propose_knowledge(env: &RunEnv, journal: &mut Journal, route_seq: u64) 
         known.push(key(name));
     }
     journal.note(&env.run_id, "knowledge_done", "", false).await.map(|_| ())
-}
-
-/// Whether a plan task's work stands verified: since the task started, a check that passed came
-/// after the task's last edit (a task that edited nothing counts from its start). A check is a run
-/// the tools read as a test report with tests in it, or a run of one of `checks` (the task's own
-/// checks and the project's check commands, also with arguments after them). Any other command
-/// that exits 0 shows nothing (seen: a stopped task counted done on an `ls`).
-fn verified_since_last_edit(entries: &[JournalEntry], run_id: &str, task_id: &str, checks: &[String]) -> bool {
-    let checks: Vec<String> = checks.iter().map(|check| crate::repetition::base_command(check)).filter(|check| !check.is_empty()).collect();
-    let is_check = |command: &str, display: &Value| {
-        if display.get("tests").is_some_and(Value::is_object) && display.get("no_tests").and_then(Value::as_bool) != Some(true) {
-            return true;
-        }
-        let base = crate::repetition::base_command(command);
-        !base.is_empty() && checks.iter().any(|check| base == *check || base.starts_with(&format!("{check} ")))
-    };
-    let Some(start) = entries
-        .iter()
-        .rev()
-        .find(|entry| entry.kind == kinds::NOTE && str_field(&entry.data, "run_id") == run_id && str_field(&entry.data, "purpose") == "task_start" && str_field(&entry.data, "task_id") == task_id)
-        .map(|entry| entry.seq)
-    else {
-        return false;
-    };
-    // call id -> (tool, its command when it is a run)
-    let mut tools: std::collections::HashMap<String, (String, String)> = std::collections::HashMap::new();
-    let mut last_edit = start;
-    let mut last_pass = 0;
-    for entry in entries.iter().filter(|entry| entry.seq > start) {
-        let call_id = str_field(&entry.data, "call_id").to_owned();
-        match entry.kind.as_str() {
-            kinds::TOOL_CALL if str_field(&entry.data, "run_id") == run_id && entry.data.get("host").and_then(Value::as_bool) != Some(true) => {
-                let command = entry.data.get("args").map(|args| str_field(args, "command").to_owned()).unwrap_or_default();
-                tools.insert(call_id, (str_field(&entry.data, "tool").to_owned(), command));
-            }
-            kinds::TOOL_RESULT => match tools.get(&call_id).map(|(tool, command)| (tool.as_str(), command.as_str())) {
-                Some(("edit", _)) if entry.data.get("ok").and_then(Value::as_bool) == Some(true) => last_edit = entry.seq,
-                Some(("run", command)) => {
-                    let display = entry.data.get("display").cloned().unwrap_or(Value::Null);
-                    if display.get("exit_code").and_then(Value::as_i64) == Some(0) && is_check(command, &display) {
-                        last_pass = entry.seq;
-                    }
-                }
-                _ => {}
-            },
-            _ => {}
-        }
-    }
-    last_pass > last_edit
 }
 
 /// What a foreground task is about: DECIDE writes a `brief` only for a reader outside the

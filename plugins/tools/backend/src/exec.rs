@@ -217,7 +217,11 @@ pub async fn execute_in(
     }
     lap.mark("step log");
     let mut out = match canonical.tool {
-        "read" => exec_read(core, host, &session, &canonical.args).await,
+        "read" => tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Out::fail("cancelled", "Read cancelled.".to_owned()),
+            result = exec_read(core, host, &session, &canonical.args) => result,
+        },
         "edit" => exec_edit(core, host, &session, &canonical.args).await,
         "terminal" => exec_terminal(host, &session, &canonical.args, &cancel).await,
         _ => exec_run(core, host, &session, &canonical.args, &items, cancel).await,
@@ -265,7 +269,6 @@ pub async fn execute_in(
         }
         out.code_hits.extend(hits);
     }
-    next_step(core, &session, canonical.tool, &mut out);
     read_hint(&session, canonical.tool, &canonical.args, &mut out);
     same_refusal(core, &session, canonical.tool, &canonical.args, &mut out);
     attach_code_skills(core, host.as_ref(), &session.context.session_id, &mut out).await;
@@ -374,6 +377,16 @@ pub async fn read_target(
     record: bool,
     diagnostics: crate::langs::DiagnosticsRead,
 ) -> Out {
+    if let Some(literal) = target.trim_start().strip_prefix("text://") {
+        if range.is_some() {
+            return Out::fail("bad_range", "Read the matched file with a line range.".to_owned());
+        }
+        let session_id = record.then(|| session.context.session_id.clone());
+        return match crate::textsearch::search(core.clone(), &session.workspace, literal, session_id).await {
+            Ok(text) => Out::ok(text),
+            Err(message) => Out::fail("search_failed", message),
+        };
+    }
     let target = target.trim();
     if let Some(rest) = target.strip_prefix("artifact://") {
         let (id, suffix) = split_path_range(rest);
@@ -423,7 +436,8 @@ pub async fn read_target(
         let scope = uris::Scope { project_id: &session.context.project_id, workspace: &session.workspace };
         // `graph://<project>/...`, `definition://<project>:...`: another project (crate::xproject).
         let mut code_hits = Vec::new();
-        let result = match crate::xproject::read_uri(host.as_ref(), &session.workspace, &session.context.project_id, target, core.config.reference_wait).await {
+        let reader = record.then_some((&core.read_state, session.context.session_id.as_str()));
+        let result = match crate::xproject::read_uri(host.as_ref(), &session.workspace, &session.context.project_id, target, core.config.reference_wait, reader).await {
             Some(result) => result,
             // The workspace's diagnostics: their codes can bring a skill along.
             None if uris::split_uri(target).is_some_and(|(scheme, _, _)| scheme == "diagnostics") => {
@@ -442,7 +456,7 @@ pub async fn read_target(
                 Some((_, path, params)) => crate::delegate::read(&core.delegated, host.as_ref(), &uris::decode(path), &params, &session.workspace).await,
                 None => Err(uris::UriError::new("bad_uri", format!("`{target}` is not a URI"))),
             },
-            None => uris::read(host.as_ref(), &scope, target).await,
+            None => uris::read(host.as_ref(), &scope, target, reader).await,
         };
         return match result {
             Ok(text) => Out { code_hits, ..Out::ok(text) },
@@ -522,7 +536,7 @@ pub async fn read_target(
                 }
             }
             let mut out = Out::ok(text);
-            out.display = json!({ "path": display, "mode": view.mode, "total_lines": view.total_lines });
+            out.display = json!({ "path": display, "mode": view.mode, "total_lines": view.total_lines, "file_hash": view.hash });
             out
         }
         Err(error) => {
@@ -796,42 +810,13 @@ fn read_hint(session: &Session<'_>, tool: &str, args: &Map<String, Value>, out: 
     }
 }
 
-/// An edit result ends with the step to take next: run the check (seen: seven edits in a row from
-/// re-reading the file shown after each one, never run). After two edits of project files without a
-/// run it says so. A run starts the count again.
-fn next_step(core: &Core, session: &Session<'_>, tool: &str, out: &mut Out) {
-    let session_id = &session.context.session_id;
-    let Ok(mut counts) = core.edits_since_run.lock() else { return };
-    if tool == "run" {
-        counts.remove(session_id);
-        return;
-    }
-    if tool != "edit" || !out.ok || out.changed_files.is_empty() || !out.output.trim_end().ends_with("No errors.") {
-        return;
-    }
-    let scratch = util::scratch_dir(&session.workspace);
-    let in_scratch = out.changed_files.iter().all(|file| util::is_inside(&util::resolve(&session.workspace, file), &scratch));
-    if in_scratch {
-        out.output.push_str("Next: run it.\n");
-        return;
-    }
-    let count = counts.entry(session_id.clone()).or_insert(0);
-    *count += 1;
-    if *count >= 2 {
-        let _ = writeln!(out.output, "You changed the code {count} times without running it: run the check now.");
-    } else {
-        out.output.push_str("Next: run the check.\n");
-    }
-}
-
-/// The check line(s) of an edited file: "No errors." when the syntax check and the language server
-/// are both clean; else one list, the syntax check's new errors first and the language server's
-/// for the other lines, each with its anchored line. Empty when nothing checks the file.
+/// Syntax errors introduced by this edit and diagnostics reported for the file.
 pub async fn check_text(host: &dyn Host, session: &Session<'_>, check: Check, several: bool) -> (String, Vec<crate::codeskills::CodeHit>) {
     let server = crate::langs::after_edit(host, &session.workspace, &check.absolute, &check.display).await;
     if check.syntax.is_none() && server.is_none() {
         return (String::new(), Vec::new());
     }
+    let has_server = server.is_some();
     let syntax = check.syntax.unwrap_or_default();
     // (line, text, is an error)
     let mut items: Vec<(usize, String, bool)> = syntax.iter().map(|issue| (issue.line, issue.detail.clone(), true)).collect();
@@ -853,7 +838,8 @@ pub async fn check_text(host: &dyn Host, session: &Session<'_>, check: Check, se
     let partial = if partial { crate::langs::PARTIAL } else { "" };
     let label = if several { format!("{}: ", check.display) } else { String::new() };
     if items.is_empty() {
-        return (format!("{label}No errors{partial}.\n"), hits);
+        let result = if has_server { "No diagnostics for this file" } else { "No new syntax errors" };
+        return (format!("{label}{result}{partial}.\n"), hits);
     }
     let errors = items.iter().filter(|(_, _, error)| *error).count();
     let mut text = format!("{label}{}{partial}:\n", crate::langs::counts(errors, items.len() - errors));
@@ -870,10 +856,6 @@ pub async fn check_text(host: &dyn Host, session: &Session<'_>, check: Check, se
     }
     if items.len() > crate::langs::EDIT_DIAGNOSTICS_SHOWN {
         let _ = writeln!(text, "... {} more (read diagnostics://{})", items.len() - crate::langs::EDIT_DIAGNOSTICS_SHOWN, check.display);
-    }
-    if errors > 0 {
-        let what = if errors == 1 { "the error".to_owned() } else { format!("the {errors} errors") };
-        let _ = writeln!(text, "Next: fix {what} above, each at its line{}.", if errors < items.len() { "; the warnings can wait" } else { "" });
     }
     (text, hits)
 }
@@ -933,11 +915,9 @@ fn widen_to_definitions(path: &Path, text: &str, changed: &[(usize, usize)]) -> 
 /// Lines shown before and after each syntax error in a refused edit.
 const SYNTAX_CONTEXT: usize = 3;
 
-fn render_regions(doc: &Doc, changed: &[(usize, usize)]) -> String {
-    let total = doc.len();
-    if total == 0 {
-        return "(the file is now empty)\n".to_owned();
-    }
+/// Merged 1-based inclusive ranges actually returned by a successful anchored edit.
+fn changed_regions(total: usize, changed: &[(usize, usize)]) -> Vec<(usize, usize)> {
+    if total == 0 { return Vec::new(); }
     let mut regions: Vec<(usize, usize)> = changed
         .iter()
         .map(|(start, end)| {
@@ -954,8 +934,13 @@ fn render_regions(doc: &Doc, changed: &[(usize, usize)]) -> String {
             _ => merged.push((start, end)),
         }
     }
+    merged
+}
+
+fn render_regions(doc: &Doc, regions: &[(usize, usize)]) -> String {
+    if doc.is_empty() { return "(the file is now empty)\n".to_owned(); }
     let mut out = String::new();
-    for (index, (start, end)) in merged.iter().enumerate() {
+    for (index, (start, end)) in regions.iter().enumerate() {
         if index > 0 {
             out.push_str("...\n");
         }
@@ -1087,8 +1072,9 @@ async fn listed_from_index(host: &dyn Host, session: &Session<'_>, cwd: &Path, l
     Some(format!("{}\n[Listed from the project's index, not by walking the folders.]\n", lines.join("\n")))
 }
 
-/// Files of at most this many lines are shown whole after an edit: the same size a read shows whole.
-const WHOLE_AFTER_EDIT: usize = 300;
+/// Keep tiny files in view. For larger files the result carries fresh anchors around the edit.
+const WHOLE_AFTER_EDIT: usize = 32;
+const WHOLE_AFTER_EDIT_BYTES: usize = 3 * 1024;
 
 /// Top-level definitions one edit may replace in an existing file.
 const MAX_DEFINITIONS_PER_EDIT: usize = 2;
@@ -1493,11 +1479,13 @@ fn commit(core: &Core, host: &Arc<dyn Host>, session: &Session<'_>, commit: Comm
     }
     let new_hash = util::content_hash(new.as_bytes());
     let doc = Doc::parse(&new);
+    let show_whole = doc.len() <= WHOLE_AFTER_EDIT && new.len() <= WHOLE_AFTER_EDIT_BYTES;
+    let regions = if show_whole { vec![(1, doc.len())] } else { changed_regions(doc.len(), &changed) };
     match (&old, &line_map) {
         (Some(old), Some(map)) => {
             let old_hash = util::content_hash(old.as_bytes());
             // A file shown whole after the edit (below) is the session's picture of it from here.
-            core.read_state.record_edit(&session.context.session_id, &absolute, &old_hash, &new_hash, Some(map), &doc.lines, doc.len() <= WHOLE_AFTER_EDIT);
+            core.read_state.record_edit(&session.context.session_id, &absolute, &old_hash, &new_hash, Some(map), &doc.lines, show_whole, &regions);
         }
         _ => core.read_state.record_write(&session.context.session_id, &absolute, &new_hash, &doc.lines),
     }
@@ -1511,10 +1499,6 @@ fn commit(core: &Core, host: &Arc<dyn Host>, session: &Session<'_>, commit: Comm
         // The prefix is named once here: after a whole-file echo the model doubted whether the
         // `N:hhhh|` prefixes were in the file and sent edits that repeated them.
         let anchors = if edit_format(session.context) == EditFormat::Hashline { ", with new anchors (the `N:hhhh|` prefix is not part of a line)" } else { "" };
-        // A change inside a function shows that whole function as it now is: the model compares
-        // its intent with the real function, never with fragments it pieced together.
-        let (shown, whole) = widen_to_definitions(&absolute, &new, &changed);
-        let what = if whole { "Each changed function, whole, as it is now" } else { "Changed lines and 2 around them" };
         // A read of this file earlier in the conversation now shows an older version (reads are
         // never rewritten afterwards: that keeps the conversation in the model's cache). Said once
         // per edit after a read, so the model does not doubt the file on disk (seen: caches
@@ -1522,7 +1506,7 @@ fn commit(core: &Core, host: &Arc<dyn Host>, session: &Session<'_>, commit: Comm
         if core.read_state.take_read_since_edit(&session.context.session_id, &absolute) {
             let _ = writeln!(output, "Your earlier reads of {display} above are older than this edit; the file on disk is as shown here.");
         }
-        if doc.len() <= WHOLE_AFTER_EDIT {
+        if show_whole {
             // A small file is shown whole after every edit: the model has the complete current
             // file and no reason to read it again (seen: re-reads after every edit when only the
             // changed functions were shown). Older views collapse to one line at the next settle.
@@ -1530,15 +1514,15 @@ fn commit(core: &Core, host: &Arc<dyn Host>, session: &Session<'_>, commit: Comm
             output.push_str(&doc.render(1, doc.len()));
             let _ = writeln!(output, "[end of file]");
         } else {
-            let _ = writeln!(output, "{verb} {display}. {what}{anchors} ({} lines; the rest is unchanged):", doc.len());
-            output.push_str(&render_regions(&doc, &shown));
+            let _ = writeln!(output, "{verb} {display}. Changed lines and their context{anchors}:");
+            output.push_str(&render_regions(&doc, &regions));
         }
         // Lines the edit took out whose text is nowhere in what it wrote: a replace over the wrong
         // range shows here, not only when a run fails later (seen: a branch replaced away).
         if let (Some(old), Some(map)) = (&old, &line_map) {
             output.push_str(&render_removed(old, map, &doc, &changed));
         }
-    } else if doc.len() <= 200 {
+    } else if show_whole {
         let _ = writeln!(output, "{verb} {display}:");
         output.push_str(&doc.render(1, doc.len()));
     } else {
@@ -2879,7 +2863,7 @@ async fn exec_run(core: &Arc<Core>, host: &Arc<dyn Host>, session: &Session<'_>,
     if searches_whole_disk(command) {
         return Out::fail(
             "whole_disk_search",
-            format!("Not run: `/` and the home folder hold the whole machine, and searching them takes minutes. Search the project ({}) or a folder you know, e.g. `grep -rn <text> .`.", session.workspace.display()),
+            format!("Not run: `/` and the home folder hold the whole machine, and searching them takes minutes. Search tracked text with read `text://<literal>`, or scope the command to a folder in {}.", session.workspace.display()),
         );
     }
     let runtime = match core.runtime(host.as_ref(), &session.context.session_id, &session.workspace, session.python_env).await {
@@ -3335,10 +3319,11 @@ async fn exec_run(core: &Arc<Core>, host: &Arc<dyn Host>, session: &Session<'_>,
                         (false, Some("nonzero_exit"))
                     }
                     Some((stage, failed)) => {
-                        let _ = writeln!(text, "{}", exit_line(code, run.duration_ms));
                         let which = if stage == 0 { "the command before the first `|`".to_owned() } else { format!("command {} of the pipe", stage + 1) };
-                        let _ = writeln!(text, "[{which} exited {failed}: the exit 0 above is only the pipe's last command]");
-                        (true, None)
+                        let _ = writeln!(text, "[{which} exited {failed}. The last pipeline stage exited {code}.]");
+                        let _ = writeln!(text, "{}", exit_line(failed, run.duration_ms));
+                        shown_code = Some(failed);
+                        (false, Some("nonzero_exit"))
                     }
                     None => {
                         let _ = writeln!(text, "{}", exit_line(code, run.duration_ms));

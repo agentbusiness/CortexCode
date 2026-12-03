@@ -24,9 +24,9 @@ use cc_protocol::RpcError;
 use cc_protocol::contracts::agents::{ProposeResult, VerifyReport, methods as agents_methods};
 use cc_protocol::contracts::frame::{JournalEntry, kinds};
 use cc_protocol::codes;
-use cc_protocol::contracts::memory::{Contract, Task, methods as memory_methods};
+use cc_protocol::contracts::memory::{Contract, Task, check_kinds, methods as memory_methods};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+
 
 
 fn str_field<'a>(data: &'a Value, field: &str) -> &'a str {
@@ -90,6 +90,11 @@ fn describe(data: &Dataset, contract: &Contract) -> String {
     text
 }
 
+/// Keep the original typed checks, including each expected output and manual or screen check.
+fn selected(contract: &Contract, commands: &[String]) -> Contract {
+    Contract { checks: contract.checks.iter().filter(|check| check.kind != check_kinds::COMMAND || commands.contains(&check.spec)).cloned().collect() }
+}
+
 /// The CHECKS decision over `current`: a pick among the current checks (keep = pick again, drop =
 /// leave out); never free text. No other command is offered: the host runs no build or test of
 /// its own (owner, 2026-12-01), only the checks a task was given.
@@ -99,9 +104,7 @@ async fn decide(env: &RunEnv, journal: &mut Journal, live: &str, current: &Contr
     let shape = env.data.shape("CHECKS").cloned().ok_or_else(|| RpcError::internal("the data set has no CHECKS schema"))?;
     let shape = shape.filled(crate::schemas::VERIFIERS_PLACEHOLDER, &offered, None);
     let (decided, _) = decide_json::<Checks>(env, journal, "CHECKS", &shape, live).await?;
-    let dirs = [env.scope.workspace.as_str(), env.scope.root.as_str()];
-    let commands: Vec<String> = decided.checks.iter().map(|command| contract::rooted(command, &dirs)).collect();
-    Ok(contract::contract_from(&commands))
+    Ok(selected(current, &decided.checks))
 }
 
 async fn record(env: &RunEnv, journal: &mut Journal, contract: &Contract, changed: bool, settled: bool, when: &str) -> Result<(), RpcError> {
@@ -130,25 +133,26 @@ pub async fn refine(env: &RunEnv, journal: &mut Journal, proposed: &Contract) ->
     if let Some(last) = notes.last()
         && last.data.get("settled").and_then(Value::as_bool).unwrap_or(false)
     {
-        return Ok(contract::contract_from(&note_checks(last)));
+        return Ok(selected(proposed, &note_checks(last)));
     }
     let mut history: Vec<Vec<String>> = vec![contract::commands(proposed)];
     history.extend(notes.iter().map(|note| note_checks(note)));
     let mut current = match notes.last() {
-        Some(last) => contract::contract_from(&note_checks(last)),
+        Some(last) => selected(proposed, &note_checks(last)),
         None => proposed.clone(),
     };
     let mut rounds = notes.len();
     // The checks whose baseline output a decision has seen: every check run before a decision.
     let mut judged: Vec<String> = history[..history.len() - 1].iter().flatten().cloned().collect();
     loop {
-        if current.checks.is_empty() {
+        if contract::commands(&current).is_empty() {
             record(env, journal, &current, false, true, "before").await?;
             return Ok(current);
         }
         env.set_stage("baseline");
         let any = env.stops.any();
-        let (report, _) = contract::verify(&env.host, "baseline", &env.session_id, &env.scope.workspace, &current, &any).await?;
+        let command_checks = Contract { checks: current.checks.iter().filter(|check| check.kind == check_kinds::COMMAND).cloned().collect() };
+        let (report, _) = contract::verify(&env.host, "baseline", &env.session_id, &env.scope.workspace, &command_checks, &any).await?;
         journal
             .append(
                 kinds::NOTE,
@@ -166,7 +170,7 @@ pub async fn refine(env: &RunEnv, journal: &mut Journal, proposed: &Contract) ->
             .await?;
         // Structural stop: after a revision, a decision only when a check it has not seen fail fails
         // now. A replacement that passes, or one failing as a check the model kept failed, is settled.
-        if rounds > 0 && !unjudged_failure(&report, &judged) {
+        if report.ok || (rounds > 0 && !unjudged_failure(&report, &judged)) {
             record(env, journal, &current, false, true, "before").await?;
             return Ok(current);
         }
@@ -197,6 +201,9 @@ fn unjudged_failure(report: &VerifyReport, judged: &[String]) -> bool {
 /// After the work failed its checks: one CHECKS decision over the failure. Returns the proposed
 /// contract when the model replaced a check it judged broken (a proposal, see [`submit`]).
 pub async fn propose_after_failure(env: &RunEnv, journal: &mut Journal, current: &Contract, report: &VerifyReport) -> Result<Option<(Contract, String)>, RpcError> {
+    if !report.checks.iter().any(|check| !check.ok && report.contract.checks.iter().any(|spec| spec.name == check.name && spec.kind == check_kinds::COMMAND)) {
+        return Ok(None);
+    }
     let live = report_text(&env.data, "checks_after", report);
     let revised = decide(env, journal, &live, current).await?;
     let changed = contract::commands(&revised) != contract::commands(current);
@@ -245,111 +252,28 @@ pub fn failed_before(data: &Dataset, journal: &Journal, run_id: &str, report: &V
     lines
 }
 
-/// Whether the work made nothing worse: every failed check of `report` fails only tests that a
-/// baseline of this session named as failing for the same command before (both lists known).
-/// Unknown failing tests (a build error, a report without names) are never "nothing worse".
-pub fn no_worse(journal: &Journal, report: &VerifyReport) -> bool {
+/// Every failed check names only tests that failed for the same command in this run's baseline.
+pub fn no_worse(journal: &Journal, run_id: &str, report: &VerifyReport) -> bool {
+    let Some(baseline) = run_notes(journal, run_id, "baseline").last().copied() else { return false };
     let failed: Vec<_> = report.checks.iter().filter(|check| !check.ok).collect();
-    !failed.is_empty()
-        && failed.iter().all(|check| {
-            let (Some(now), Some(spec)) = (&check.failed_tests, report.contract.checks.iter().find(|spec| spec.name == check.name)) else { return false };
-            let before = journal
-                .entries()
-                .filter(|entry| entry.kind == kinds::NOTE && str_field(&entry.data, "purpose") == "baseline")
-                .filter_map(|note| note.data.get("failed_tests")?.get(&spec.spec)?.as_array().cloned())
-                .last();
-            before.is_some_and(|before| now.iter().all(|name| before.iter().any(|known| known.as_str() == Some(name.as_str()))))
-        })
+    !failed.is_empty() && failed.iter().all(|check| {
+        let Some(now) = check.failed_tests.as_ref().filter(|names| !names.is_empty()) else { return false };
+        let Some(spec) = report.contract.checks.iter().find(|spec| spec.name == check.name) else { return false };
+        baseline.data.get("failed_tests").and_then(|by_command| by_command.get(&spec.spec)).and_then(Value::as_array)
+            .is_some_and(|before| now.iter().all(|name| before.iter().any(|known| known.as_str() == Some(name.as_str()))))
+    })
 }
 
-/// The files a check's output names in its error lines (`src/a.rs:12:5: error[E0425]`, `a.ts(3,1):
-/// error TS2304`, `--> src/a.rs:12:5` under an `error` line, `./a.go:7:2: undefined: x`), relative
-/// to `workspace`. Warnings and notes do not count. None when no error line names a file: the
-/// failure (a test that failed, a crash) cannot be placed by its files.
-pub fn error_files(output: &str, workspace: &str) -> Option<HashSet<String>> {
-    let mut files = HashSet::new();
-    let mut in_error = false;
-    for line in output.lines() {
-        let trimmed = line.trim_start();
-        let lower = trimmed.to_ascii_lowercase();
-        if lower.starts_with("error") {
-            in_error = true;
-        } else if lower.starts_with("warning") || lower.starts_with("note") || lower.starts_with("help") {
-            in_error = false;
-        }
-        let (located, rest) = match trimmed.strip_prefix("--> ") {
-            Some(rest) if in_error => (true, rest),
-            _ => (false, trimmed),
-        };
-        let path: String = rest.chars().take_while(|c| !matches!(c, ':' | '(' | ' ')).collect();
-        let after = &rest[path.len()..];
-        let has_line = (after.starts_with(':') || after.starts_with('(')) && after[1..].starts_with(|c: char| c.is_ascii_digit());
-        let file_like = path.rsplit('/').next().is_some_and(|name| name.contains('.') && !name.ends_with('.')) && !path.contains("://");
-        if !(has_line && file_like) {
-            continue;
-        }
-        let message = after.to_ascii_lowercase();
-        if located || (!message.contains("warning") && !message.contains(" note:")) {
-            let path = path.strip_prefix(workspace).map(|rest| rest.trim_start_matches('/')).unwrap_or(&path).trim_start_matches("./").to_owned();
-            files.insert(path);
-        }
-    }
-    (!files.is_empty()).then_some(files)
-}
-
-/// Whether every failed check of a report fails only outside `own` (the files this task changed
-/// and those its changed signatures reached): each failed check's full output (`outputs`, in the
-/// report's order) names its errors' files, and none of them is the task's. Such errors belong to
-/// another task's part, and the plan's last task makes every check pass; a failure that names no
-/// file is never decided this way.
-pub fn not_its_failures(report: &VerifyReport, outputs: &[String], own: &HashSet<String>, workspace: &str) -> bool {
-    let failed: Vec<(&cc_protocol::contracts::agents::CheckResult, &String)> = report.checks.iter().zip(outputs).filter(|(check, _)| !check.ok && !check.indeterminate).collect();
-    !failed.is_empty() && failed.iter().all(|(_, output)| error_files(output, workspace).is_some_and(|files| files.iter().all(|file| !own.contains(file))))
-}
-
-/// Whether a later task of the same plan still waits for `task`: such a task is done when it made
-/// nothing worse, and what failed before is the work of the task that waits (the plan's last task,
-/// "fix what failed before", waits for them all). A task nothing waits for must pass its checks.
-pub async fn awaited(env: &RunEnv, task: &Task) -> bool {
+/// A known failing check may pass to a pending dependent that explicitly has the same check.
+pub async fn awaited(env: &RunEnv, task: &Task, report: &VerifyReport) -> bool {
     let Some(parent) = &task.parent_id else { return false };
     let Ok(list) = env.host.get::<cc_protocol::contracts::memory::TaskListResult>(memory_methods::TASK_LIST, json!({"project_id": task.project_id, "parent_id": parent})).await else { return false };
-    list.tasks.iter().any(|other| other.id != task.id && other.depends_on.contains(&task.id) && !matches!(other.status.as_str(), "done" | "cancelled" | "failed"))
-}
-
-/// The commands that failed in this run's newest baseline, with their failing tests (names when
-/// known): what the plan's last task fixes. Empty when the baseline passed or none ran.
-pub fn baseline_failures(journal: &Journal, run_id: &str) -> Vec<(String, Option<Vec<String>>)> {
-    let Some(note) = run_notes(journal, run_id, "baseline").last().copied() else { return Vec::new() };
-    let Some(map) = note.data.get("failed_tests").and_then(Value::as_object) else { return Vec::new() };
-    map.iter()
-        .map(|(command, names)| (command.clone(), names.as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect())))
-        .collect()
-}
-
-/// Run `checks` on the work before any change and journal it as this run's baseline (no decision:
-/// the plan's checks stand as written). For a plan that goes to agents, whose runs settle their own
-/// checks later.
-pub async fn record_baseline(env: &RunEnv, journal: &mut Journal, checks: &[String]) -> Result<(), RpcError> {
-    if checks.is_empty() || !run_notes(journal, &env.run_id, "baseline").is_empty() {
-        return Ok(());
-    }
-    let current = contract::contract_from(checks);
-    let (report, _) = contract::verify(&env.host, "baseline", &env.session_id, &env.scope.workspace, &current, &env.stops.any()).await?;
-    journal
-        .append(
-            kinds::NOTE,
-            json!({
-                "text": report_text(&env.data, "baseline", &report),
-                "purpose": "baseline",
-                "run_id": env.run_id,
-                "host_message": false,
-                "passed": report.checks.iter().filter(|check| check.ok).count(),
-                "checks": report.checks.len(),
-                "failed_tests": failed_tests_by_command(&report),
-            }),
-        )
-        .await
-        .map(|_| ())
+    report.checks.iter().filter(|check| !check.ok).all(|check| {
+        report.contract.checks.iter().find(|spec| spec.name == check.name).is_some_and(|spec| list.tasks.iter().any(|other| {
+            other.depends_on.contains(&task.id) && !matches!(other.status.as_str(), "done" | "cancelled" | "failed")
+                && other.contract.checks.iter().any(|later| later.kind == spec.kind && later.spec == spec.spec && later.expect == spec.expect)
+        }))
+    })
 }
 
 /// The baseline output a proposal made before the work rests on.

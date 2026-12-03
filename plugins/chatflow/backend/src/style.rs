@@ -105,6 +105,7 @@ fn markup_of(answer: &str) -> Option<String> {
 
 /// SECTION: the model writes one section's words into its markup.
 async fn write_section(env: &RunEnv, journal: &mut Journal, live: &str) -> Result<String, RpcError> {
+    let env = &env.without_tools();
     let messages = crate::fit::fitted(env, journal, |entries| {
         let mut messages = crate::prewarm::conversation(&env.prefix, &env.data, entries, env.image_input);
         messages.push(prompts::stage_message(&env.data, &env.prefix.role, SECTION_STAGE, live));

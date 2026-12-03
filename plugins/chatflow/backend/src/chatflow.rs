@@ -89,6 +89,7 @@ pub fn hello() -> Hello {
         frame_topics::PLUGIN_STATE.to_owned(),
         frame_topics::PROJECT_CHANGED.to_owned(),
         cc_protocol::contracts::memory::topics::KNOWLEDGE_CHANGED.to_owned(),
+        cc_protocol::contracts::memory::topics::SETTINGS_CHANGED.to_owned(),
         // The app's work paused or resumed (the header's Pause).
         agents_topics::PAUSED.to_owned(),
         // Who does agent work changed: lead mode may have ended.
@@ -183,13 +184,13 @@ impl crate::replay::Replayer for FlowReplayer {
         self.flow.lock_runs().values().all(|handle| handle.done.borrow().is_some())
     }
 
-    fn begin(&self) -> Option<crate::replay::ReplayGuard> {
+    fn begin(&self, pass: &CancellationToken) -> Option<crate::replay::ReplayGuard> {
         let mut replay = self.flow.inner.replay.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if replay.active || replay.paused || replay.foreground > 0 || !self.idle() || self.flow.inner.park.is_cancelled() {
             return None;
         }
         replay.active = true;
-        replay.cancel = self.flow.inner.park.child_token();
+        replay.cancel = pass.child_token();
         let cancel = replay.cancel.clone();
         let inner = self.flow.inner.clone();
         Some(crate::replay::ReplayGuard::new(cancel, move || {
@@ -543,7 +544,7 @@ impl Chatflow {
         // tasks go to agents of whichever worker is chosen, one after the other.
         let lead = !matches!(priority, Priority::Agent) && !crate::runner::on(&journal.entries_vec()) && crate::lead::leads(host, session).await;
         let skills_changed_ms = self.inner.skills_changed_ms.load(Ordering::SeqCst);
-        let prefix: Prefix = context::ensure(journal, &project.id, &data, role, lead, skills_changed_ms).await?;
+        let prefix: Prefix = context::ensure(journal, &project, &data, role, lead, skills_changed_ms).await?;
         // A lead keeps this computer's model for its whole conversation, between its calls too:
         // as much as the conversation holds, so its agents fit beside it.
         if lead {
@@ -647,10 +648,11 @@ impl Chatflow {
         self.ensure_project_open(&host, &project.id, &project.root).await;
         let data = self.inner.data.get();
         let lead = crate::lead::frontier_active(&host).await;
-        let prefix = context::build(&host, &project.id, &data, crate::data::ROLE_CHAT, lead).await?;
+        let mut prefix = context::build(&host, &project, &data, crate::data::ROLE_CHAT, lead).await?;
         if prefix.ctx_window == 0 {
             return Ok(PrewarmResult { state: "skipped".into(), messages: 0 });
         }
+        prefix.for_routing();
         let messages = crate::prewarm::next_conversation(&prefix, &data);
         let count = messages.len() as u32;
         let cache_key = format!("{}:next", project.id);
@@ -695,7 +697,7 @@ impl Chatflow {
         let data = self.inner.data.get();
         let skills_changed_ms = self.inner.skills_changed_ms.load(Ordering::SeqCst);
         let lead = !crate::runner::on(&journal.entries_vec()) && crate::lead::leads(&host, &session).await;
-        let prefix = context::ensure(&mut journal, &project.id, &data, crate::data::ROLE_CHAT, lead, skills_changed_ms).await?;
+        let prefix = context::ensure(&mut journal, &project, &data, crate::data::ROLE_CHAT, lead, skills_changed_ms).await?;
         let image_input = context::model_info(&host).await.is_some_and(|info| info.accepts_images());
         // A turn may have started while the prefix was read: its own calls keep the cache.
         if self.active(&params.session_id).is_some() {
@@ -712,7 +714,9 @@ impl Chatflow {
             // No model size known (model.info failed): the model is not there to prefill.
             return PrewarmResult { state: "skipped".into(), messages: 0 };
         }
-        let messages = crate::prewarm::closed(crate::prewarm::conversation(prefix, data, entries, image_input));
+        let mut prefix = prefix.clone();
+        prefix.for_routing();
+        let messages = crate::prewarm::closed(crate::prewarm::conversation(&prefix, data, entries, image_input));
         let count = messages.len() as u32;
         // An idle-only prefill may have stopped early for other work: the same state asked for
         // soon (the user opened the conversation) is sent again.
@@ -830,6 +834,7 @@ impl Chatflow {
             let paths = crate::replay::Paths::new(&data_dir(&ctx));
             let (session_id, run) = (params.session_id.clone(), run_id.clone());
             tokio::spawn(async move {
+                if !crate::learn::enabled(&snapshot_host).await { return }
                 let Ok(session) = snapshot_host.session_get(&session_id).await else { return };
                 if let Err(reason) = crate::replay::snapshot(&snapshot_host, &paths, &session_id, &run, &session.workspace).await {
                     tracing::debug!(%reason, session = %session_id, "no snapshot of the run's start");
@@ -964,7 +969,7 @@ impl Chatflow {
             let session_status = match state.as_str() {
                 "done" => SessionStatus::Done,
                 "cancelled" => SessionStatus::Cancelled,
-                "blocked" | "stopped" => SessionStatus::Waiting,
+                "blocked" | "stopped" | "stuck" => SessionStatus::Waiting,
                 _ => SessionStatus::Failed,
             };
             if state == "cancelled" {
@@ -974,8 +979,10 @@ impl Chatflow {
             // The user reads the answer now: compact a long conversation and let the model re-read
             // it meanwhile, so the next turn starts warm.
             if let Some(env) = &ran {
-                let conversation = |entries: &[JournalEntry]| crate::prewarm::conversation(&env.prefix, &env.data, entries, env.image_input);
-                let prewarm = crate::fit::prepare(env, &mut journal, u64::MAX, env.data.limits.compact_idle_tokens, crate::prewarm::When::Idle, conversation).await;
+                let mut next_turn = env.clone();
+                next_turn.prefix.for_routing();
+                let conversation = |entries: &[JournalEntry]| crate::prewarm::conversation(&next_turn.prefix, &env.data, entries, env.image_input);
+                let prewarm = crate::fit::prepare(&next_turn, &mut journal, u64::MAX, env.data.limits.compact_idle_tokens, crate::prewarm::When::Idle, conversation).await;
                 self.set_prewarm(session_id, prewarm);
                 // A lead keeps its model while its agents still work (its conversation stays in the
                 // pool for their reports), and gives it back when nothing of its work is open.
@@ -1847,6 +1854,14 @@ impl Chatflow {
                 (new_run, effort)
             }
         };
+        // A correction continues the original task against its pre-edit baseline. Running
+        // a new baseline here would relabel a regression introduced by the first attempt.
+        let baseline_run = match &resumed {
+            Some(status) => status.data.get("baseline_run").and_then(Value::as_str).map(str::to_owned),
+            None => journal.pending_steers("followup").into_iter()
+                .find(|entry| str_field(&entry.data, "verification_retry") == task.id)
+                .and_then(|entry| entry.data.get("baseline_run").and_then(Value::as_str).map(str::to_owned)),
+        };
         let env = self.environment(&host, &mut journal, &session, &run_id, &params.mode, Priority::Agent, stops.clone(), stage).await?;
         // The work, ended at once by a stop. The outer error leaves the run as it is (parked, or a
         // record that could not be written); the inner result is the run's end.
@@ -1865,12 +1880,12 @@ impl Chatflow {
                     .await?;
             }
             journal
-                .append(kinds::STATUS, json!({"state": "running", "run_id": run_id, "kind": "agent", "task_id": task.id, "effort": effort, "mode": params.mode, "data_version": env.data.version()}))
+                .append(kinds::STATUS, json!({"state": "running", "run_id": run_id, "kind": "agent", "task_id": task.id, "baseline_run": baseline_run, "effort": effort, "mode": params.mode, "data_version": env.data.version()}))
                 .await?;
             let _ = host.session_status(&session.id, SessionStatus::Running).await;
-            if first_time && !task.touches.is_empty() {
+            if first_time {
                 // The graph-first start: read what the task touches before the first decision.
-                let planned = touch_reads(&env.scope, &session.id, &task.touches, &env.data.limits);
+                let planned = touch_reads(&env.scope, &session.id, &task.title, &task.touches, &env.data.limits);
                 let mut done = HashSet::new();
                 let any = stops.any();
                 if let Err(error) = reads::run(&mut journal, &run_id, &env.scope, planned, &mut done, &any, env.data.limits.reads_per_round).await
@@ -1881,7 +1896,7 @@ impl Chatflow {
             }
         }
         // Settle the contract against a baseline run in this workspace (once per run).
-        if !task.contract.checks.is_empty() {
+        if !task.contract.checks.is_empty() && baseline_run.is_none() {
             let refined = crate::checks::refine(&env, &mut journal, &task.contract).await;
             match refined {
                 Ok(contract) if contract != task.contract && task.contract_hash.is_none() => {
@@ -1906,7 +1921,8 @@ impl Chatflow {
         }
         items.send(json!({"event": "running", "run_id": run_id, "session_id": session.id}));
         let name = session.agent.clone().unwrap_or_else(|| "agent".into());
-        let spec = LoopSpec { kind: LoopKind::Agent { name }, effort, task: Some(task.clone()), step: None };
+        let verify_on_handoff = params.options.get("verify_on_handoff").and_then(Value::as_bool) == Some(true) && env.scope.workspace == env.scope.root;
+        let spec = LoopSpec { kind: LoopKind::Agent { name, verify_on_handoff }, effort, task: Some(task.clone()), step: None };
         let mut outcome = agent_loop::run(&env, &mut journal, &spec).await;
         // Follow-ups queued while working run after the work, in the same run.
         while let Ok(done) = &outcome {
@@ -1959,8 +1975,7 @@ impl Chatflow {
                 LoopOutcome { outcome: "failed".into(), summary: error.message.clone(), turns: 0, tool_calls: 0, changed_files: vec![], verified: None, check: String::new(), check_detail: String::new() }
             }
         };
-        // The run goes into the graph (docs/PROJECT-KNOWLEDGE-PLAN.md P5); it cannot fail the run.
-        let _ = crate::afteraction::record_run(&env, &journal, Some(&task.id), &outcome).await;
+        let work_ended_ms = cc_protocol::contracts::now_ms();
         let run_started_ms = journal
             .entries()
             .find(|entry| entry.kind == kinds::STATUS && str_field(&entry.data, "run_id") == run_id && str_field(&entry.data, "state") == "running")
@@ -1975,9 +1990,11 @@ impl Chatflow {
         {
             tracing::debug!(%error, "agent run cleanup failed");
         }
-        if let Some(note) = crate::afteraction::changed_note(&env.host, &env.scope.workspace, &params.session_id, run_started_ms, &run_id).await {
+        if let Some(mut note) = crate::afteraction::changed_note(&env.host, &env.scope.workspace, &params.session_id, run_started_ms, &run_id).await {
+            note["work_ended_ms"] = json!(work_ended_ms);
             journal.append(kinds::NOTE, note).await?;
         }
+        let graph_run_id = crate::afteraction::record_run(&env, &journal, Some(&task.id), &outcome).await;
         let result = AgentRunResult {
             outcome: outcome.outcome.clone(),
             summary: outcome.summary.clone(),
@@ -1988,13 +2005,13 @@ impl Chatflow {
         };
         journal
             // An agent's task ending done is quiet: its lead session's answer is what the person reads.
-            .append(kinds::STATUS, json!({"state": outcome.outcome, "detail": outcome.summary, "run_id": run_id, "task_id": task.id, "result": result, "quiet": true, "data_version": env.data.version()}))
+            .append(kinds::STATUS, json!({"state": outcome.outcome, "detail": outcome.summary, "run_id": run_id, "task_id": task.id, "result": result, "graph_run_id": graph_run_id, "verify_on_handoff": outcome.check == "handoff", "baseline_run": baseline_run, "quiet": true, "data_version": env.data.version()}))
             .await?;
         self.learn(&params.session_id, &run_id);
         let status = match outcome.outcome.as_str() {
             "done" => SessionStatus::Done,
             "cancelled" => SessionStatus::Cancelled,
-            "blocked" | "stopped" => SessionStatus::Waiting,
+            "blocked" | "stopped" | "stuck" => SessionStatus::Waiting,
             _ => SessionStatus::Failed,
         };
         let _ = host.session_status(&session.id, status).await;
@@ -2009,6 +2026,11 @@ impl Chatflow {
         for session in sessions.into_iter().filter(|session| session.flow == FLOW && session.kind == SessionKind::Chat && matches!(session.status, SessionStatus::Running | SessionStatus::Waiting)) {
             let journal = Journal::load(host.clone(), &session.id).await?;
             let Some(status) = running_status(&journal) else { continue };
+            if crate::replay::arm(&journal.entries_vec()).is_some_and(|(arm, _, _)| matches!(arm.as_str(), "with" | "without"))
+                && !crate::learn::enabled(&host).await
+            {
+                continue;
+            }
             let run_id = str_field(&status.data, "run_id").to_owned();
             let mode = match str_field(&status.data, "mode") {
                 "" => "auto".to_owned(),
@@ -2047,25 +2069,19 @@ fn usage_of(journal: &Journal, run_id: &str) -> Value {
 
 /// The first message of an agent session: the task as the planner wrote it.
 pub fn task_message(data: &Dataset, task: &Task) -> String {
-    // A plan task's brief ends with its next step (write the change): it moves to the very end,
-    // after the contract and the files, so the last line before the work is the step to take
-    // (seen: briefs ending on "Touches" and "read first" with agents reading for an hour).
-    let mut brief = task.brief.trim().to_owned();
-    let mut next = String::new();
-    for candidate in [data.text("plan_task_write", &[]), data.text("plan_task_write_files", &[("files", &task.touches.join(", "))])] {
-        let candidate = candidate.trim().to_owned();
-        if !candidate.is_empty() && brief.ends_with(&candidate) {
-            brief.truncate(brief.len() - candidate.len());
-            brief = brief.trim_end().to_owned();
-            next = candidate;
-            break;
-        }
-        // Skills follow the next step in a plan task's brief: the step is the line before them.
-        if let Some(at) = brief.find(&candidate) {
-            let rest = brief[at + candidate.len()..].to_owned();
-            brief = format!("{}{}", brief[..at].trim_end(), rest);
-            next = candidate;
-            break;
+    // Older stored plans can carry the generated directive immediately before their skills.
+    // Remove only the standalone host line inside its generated plan section.
+    let mut brief = task.brief.clone();
+    if let Some((_, section)) = brief.rsplit_once("\n\nPart of plan ") {
+        let start = brief.len() - section.len();
+        for cue in [data.text("plan_task_write", &[]), data.text("plan_task_write_files", &[("files", &task.touches.join(", "))])] {
+            if let Some(offset) = brief[start..].find(&cue).filter(|_| !cue.trim().is_empty()) {
+                let end = start + offset + cue.len();
+                if brief[end..].is_empty() || brief[end..].starts_with('\n') {
+                    brief.replace_range(start + offset..end, "");
+                    break;
+                }
+            }
         }
     }
     let mut text = data.text("task", &[("title", task.title.trim()), ("brief", brief.trim())]);
@@ -2081,15 +2097,11 @@ pub fn task_message(data: &Dataset, task: &Task) -> String {
     if !task.touches.is_empty() {
         text.push_str(&data.text("task_touches", &[("touches", &task.touches.join(", "))]));
     }
-    if !next.is_empty() {
-        text.push_str("\n\n");
-        text.push_str(&next);
-    }
     text
 }
 
 /// Reads for what a task touches: files are read, other names are resolved as symbols.
-fn touch_reads(scope: &Scope, session_id: &str, touches: &[String], limits: &crate::data::Limits) -> Vec<ReadReq> {
+fn touch_reads(scope: &Scope, session_id: &str, topic: &str, touches: &[String], limits: &crate::data::Limits) -> Vec<ReadReq> {
     let mut files = Vec::new();
     let mut symbols = Vec::new();
     for touch in touches {
@@ -2103,7 +2115,7 @@ fn touch_reads(scope: &Scope, session_id: &str, touches: &[String], limits: &cra
             symbols.push(touch.clone());
         }
     }
-    reads::plan(scope, &reads::Wanted { symbols: &symbols, files: &files, queries: &[], focus: &[], work: None, change: true, session_id, diagnostics: None }, limits)
+    reads::plan(scope, &reads::Wanted { symbols: &symbols, files: &files, queries: &[], focus: &[], work: Some(topic), change: true, session_id, diagnostics: None }, limits)
 }
 
 // ---- probe: a real self-test of the flow's pure machinery ----------------------------------------
@@ -2263,6 +2275,17 @@ impl Plugin for Chatflow {
     }
 
     fn event(&self, ctx: Ctx, topic: String, data: Value) -> BoxFuture<'static, ()> {
+        if topic == cc_protocol::contracts::memory::topics::SETTINGS_CHANGED
+            && matches!(str_field(&data, "scope"), "" | "global")
+            && str_field(&data, "path") == crate::learn::SETTING
+            && let Some(learner) = self.inner.learner.get()
+        {
+            if data.get("value").and_then(Value::as_bool) == Some(true) {
+                learner.backlog();
+            } else {
+                learner.pause();
+            }
+        }
         // Lead mode ended: the leads' model reservations go back.
         if topic == agents_topics::WORKERS_CHANGED && data.get("active").and_then(Value::as_str).is_some_and(|active| !cc_protocol::contracts::agents::workers::frontier(active)) {
             let host = Host::new(ctx.clone());
@@ -2296,7 +2319,7 @@ impl Plugin for Chatflow {
             }
             frame_topics::PROJECT_CHANGED | SKILLS_CHANGED => true,
             cc_protocol::contracts::memory::topics::KNOWLEDGE_CHANGED => {
-                matches!(data.get("kind").and_then(Value::as_str), Some(cc_protocol::contracts::memory::knowledge::DESCRIPTION | cc_protocol::contracts::memory::knowledge::CONTRACT))
+                matches!(data.get("kind").and_then(Value::as_str), Some(cc_protocol::contracts::memory::knowledge::DESCRIPTION))
             }
             _ => false,
         };

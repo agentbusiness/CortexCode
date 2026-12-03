@@ -208,6 +208,12 @@ impl Sentinel {
             }
             return;
         }
+        if topic == memory_topics::SETTINGS_CHANGED
+            && matches!(data.get("scope").and_then(Value::as_str), None | Some("" | "global"))
+            && data.get("path").and_then(Value::as_str).is_some_and(|p| p == "security" || p.starts_with("security."))
+        {
+            self.read_settings().await;
+        }
         if topic == memory_topics::SECURITY_CHANGED {
             if let Some(project) = data.get("project_id").and_then(Value::as_str) {
                 let mut state = lock(&self.state);
@@ -236,13 +242,15 @@ impl Sentinel {
             if let Err(error) = self.ensure_loaded().await {
                 tracing::debug!(error = %error.message, "security sentinel: the saved state is not readable yet");
             }
-            self.read_settings().await;
+            let settings_ready = self.read_settings().await;
             if let Some(request) = self.next_request(now_ms()) {
                 self.sweep(request).await;
             }
             self.judge_dirty().await;
-            self.advance_investigations().await;
-            self.advance_siblings().await;
+            if settings_ready {
+                self.advance_investigations().await;
+                self.advance_siblings().await;
+            }
             self.digest().await;
             let wait = self.until_next(now_ms());
             tokio::select! {
@@ -263,9 +271,9 @@ impl Sentinel {
         Ok(())
     }
 
-    async fn read_settings(&self) {
-        let Ok(ctx) = self.ctx() else { return };
-        let Ok(answer) = ctx.call(cc_protocol::contracts::memory::methods::SETTINGS_LIST, json!({"prefix": "security"})).await else { return };
+    async fn read_settings(&self) -> bool {
+        let Ok(ctx) = self.ctx() else { return false };
+        let Ok(answer) = ctx.call(cc_protocol::contracts::memory::methods::SETTINGS_LIST, json!({"prefix": "security"})).await else { return false };
         let tree = answer.get("settings").cloned().unwrap_or(Value::Null);
         let section = tree.get("security").cloned().unwrap_or(tree);
         let mut settings = Settings::default();
@@ -288,6 +296,7 @@ impl Sentinel {
             settings.notify = notify.to_owned();
         }
         lock(&self.state).settings = settings;
+        true
     }
 
     fn next_request(&self, now: u64) -> Option<Request> {
@@ -608,7 +617,6 @@ impl Sentinel {
         let ctx = self.ctx()?.clone();
         let rules = store::mutes(&ctx).await?;
         let now = now_ms();
-        let investigate = lock(&self.state).settings.investigate;
         let mut list: Vec<SecurityFinding> = match ids {
             Some(ids) => store::findings(&ctx, project_id, &["open", "fixing"], None).await?.into_iter().filter(|f| ids.contains(&f.id)).collect(),
             None => store::findings(&ctx, project_id, &["open", "fixing"], Some(&["pending"])).await?,
@@ -632,6 +640,7 @@ impl Sentinel {
             } else if let Some(judgment) = triage::host_rule(&finding) {
                 Some(judgment)
             } else if let (Some(dir), true) = (cards_dir.as_deref(), model_up) {
+                let investigate = lock(&self.state).settings.investigate;
                 match triage::model_judgment(&ctx, &Cards { dir }, &finding, investigate).await {
                     Ok(judgment) => Some(judgment),
                     Err(error) => {
@@ -773,11 +782,7 @@ impl Sentinel {
             }
         }
         // One session of the sentinel at a time: an investigation starts after a running search.
-        let held = {
-            let state = lock(&self.state);
-            !state.settings.investigate || state.siblings.is_some()
-        };
-        if held {
+        if lock(&self.state).siblings.is_some() {
             return;
         }
         if lock(&self.state).queue.is_empty() {
@@ -787,6 +792,9 @@ impl Sentinel {
                     if let Ok(list) = store::findings(&ctx, &project.project_id, &["open", "fixing"], Some(&["investigating"])).await {
                         let mut state = lock(&self.state);
                         for finding in list.into_iter().filter(|f| f.investigation_session.is_none()) {
+                            if !state.settings.investigate && finding.triage_by.as_deref() != Some("user") {
+                                continue;
+                            }
                             state.queue.push_back((project.project_id.clone(), finding.id));
                         }
                     }
@@ -797,6 +805,9 @@ impl Sentinel {
             let Some((project_id, id)) = lock(&self.state).queue.pop_front() else { return };
             let Ok(finding) = store::finding(&ctx, &project_id, &id).await else { continue };
             if finding.triage.as_deref() != Some("investigating") || finding.investigation_session.is_some() {
+                continue;
+            }
+            if !lock(&self.state).settings.investigate && finding.triage_by.as_deref() != Some("user") {
                 continue;
             }
             match self.open_investigation(&ctx, &project_id, &finding).await {

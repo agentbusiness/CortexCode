@@ -20,6 +20,9 @@ fn carried(data: &Dataset, role: &str) -> HashSet<String> {
 
 /// The stage protocol carried in `role`'s cached prefix: each rule part once, in stage order.
 pub fn stage_protocol(data: &Dataset, role: &str) -> String {
+    if data.protocol(role).is_empty() {
+        return String::new();
+    }
     let mut text = data.text("protocol_heading", &[]);
     let mut seen: HashSet<&str> = HashSet::new();
     for stage in data.protocol(role) {
@@ -46,13 +49,10 @@ pub struct PrefixParts<'a> {
     /// `cd`s into the project before it runs tests (a habit from its training); without the path it
     /// guesses one (seen: the user's home folder, a folder invented from an `ls` owner name).
     pub project_root: &'a str,
-    pub tools_guide: &'a str,
     pub rules: &'a [String],
     pub style: &'a [String],
     /// The project's knowledge brief (`memory.knowledge.brief`), already within its token budget.
     pub brief: &'a str,
-    /// The project's own contract section (its `AGENTS.md` or `CLAUDE.md`), already rendered.
-    pub contract: &'a str,
     pub repo_map: &'a str,
 }
 
@@ -66,17 +66,11 @@ pub fn system_prompt(data: &Dataset, role: &str, parts: &PrefixParts<'_>) -> Str
     if !parts.project_root.trim().is_empty() {
         sections.push(data.text("section_project", &[("root", parts.project_root.trim())]));
     }
-    if !parts.tools_guide.trim().is_empty() {
-        sections.push(data.text("section_tools", &[("text", parts.tools_guide.trim())]));
-    }
     if !parts.rules.is_empty() {
         sections.push(data.text("section_rules", &[("text", &list(data, parts.rules))]));
     }
     if !parts.style.is_empty() {
         sections.push(data.text("section_style", &[("text", &list(data, parts.style))]));
-    }
-    if !parts.contract.trim().is_empty() {
-        sections.push(parts.contract.trim().to_owned());
     }
     if !parts.brief.trim().is_empty() {
         sections.push(data.text("section_knowledge", &[("text", parts.brief.trim())]));
@@ -84,6 +78,7 @@ pub fn system_prompt(data: &Dataset, role: &str, parts: &PrefixParts<'_>) -> Str
     if !parts.repo_map.trim().is_empty() {
         sections.push(data.text("section_map", &[("text", parts.repo_map.trim())]));
     }
+    sections.retain(|section| !section.is_empty());
     sections.join("\n\n")
 }
 

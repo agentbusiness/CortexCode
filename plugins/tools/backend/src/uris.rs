@@ -15,6 +15,8 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+pub type SessionRead<'a> = Option<(&'a crate::readstate::ReadState, &'a str)>;
+
 pub struct Scope<'a> {
     pub project_id: &'a str,
     pub workspace: &'a Path,
@@ -39,7 +41,7 @@ fn rpc(error: RpcError, what: &str) -> UriError {
     match error.code.as_str() {
         cc_protocol::codes::UNAVAILABLE | cc_protocol::codes::UNKNOWN_METHOD | cc_protocol::codes::CONNECTION_CLOSED => {
             if what == CODE_GRAPH {
-                UriError::new("unavailable", "the code graph is not available right now; search with run `grep -rn <words>` and read the files.")
+                UriError::new("unavailable", "The code graph is unavailable. Read a named file or search this workspace with `text://<literal>`.")
             } else {
                 UriError::new("unavailable", format!("{what} is not available right now."))
             }
@@ -96,9 +98,9 @@ fn source_line(scope: &Scope, path: &str, line: u32) -> Option<String> {
 /// A definition's code as its file on disk has it now (the graph keeps only where it is).
 enum Definition {
     /// Its lines, hashline-rendered: editable anchors.
-    Lines(String),
+    Lines { path: PathBuf, code: String },
     /// Lines whose first ones no longer name the definition: the file changed since it was indexed.
-    Moved(String),
+    Moved,
     /// The file does not exist.
     Gone,
     /// The file is not readable text.
@@ -112,20 +114,27 @@ const HEADER_LINES: usize = 4;
 
 /// Read lines `start_line..=end_line` (1-based) of a symbol's file.
 fn read_definition(scope: &Scope, symbol: &SymbolRef) -> Definition {
-    let path = abs(scope, &symbol.path);
+    use std::io::Read;
+    let path = util::canonical_lenient(&abs(scope, &symbol.path));
     if crate::sandbox::host_control_read_denied(&path) || !path.is_file() {
         return Definition::Gone;
     }
-    let Ok(text) = crate::util::read_host_text(&path) else { return Definition::NotText };
+    let mut text = String::new();
+    if util::open_source_file(&path).and_then(|mut file| file.read_to_string(&mut text)).is_err() {
+        return Definition::NotText;
+    }
     let doc = crate::doc::Doc::parse(&text);
     let (start, end) = (symbol.start_line as usize, symbol.end_line.max(symbol.start_line) as usize);
     if start == 0 || start > doc.len() {
         return Definition::PastEnd(doc.len());
     }
-    let rendered = doc.render(start, end);
     let header_end = end.min(start + HEADER_LINES - 1).min(doc.len());
     // A file (from line 1) has no header that names it.
-    if symbol.name.is_empty() || symbol.kind == "file" || doc.lines[start - 1..header_end].iter().any(|line| line.contains(&symbol.name)) { Definition::Lines(rendered) } else { Definition::Moved(rendered) }
+    if symbol.name.is_empty() || symbol.kind == "file" || doc.lines[start - 1..header_end].iter().any(|line| line.contains(&symbol.name)) {
+        Definition::Lines { path, code: doc.render(start, end) }
+    } else {
+        Definition::Moved
+    }
 }
 
 /// One code result as the model reads it: `path:line  signature — description` (the signature's
@@ -305,13 +314,13 @@ fn number(params: &HashMap<String, String>, key: &str) -> Option<u64> {
 }
 
 /// Read one URI. `artifact://` is handled by the caller (it is local).
-pub async fn read(host: &dyn Host, scope: &Scope<'_>, uri: &str) -> Result<String, UriError> {
+pub async fn read(host: &dyn Host, scope: &Scope<'_>, uri: &str, session: SessionRead<'_>) -> Result<String, UriError> {
     let Some((scheme, path, params)) = split_uri(uri) else {
         return Err(UriError::new("bad_uri", format!("`{uri}` is not a URI")));
     };
     match scheme {
         "graph" => graph(host, scope, path, &params).await,
-        "symbol" => symbol(host, scope, &decode(path)).await,
+        "symbol" => symbol(host, scope, &decode(path), session).await,
         "outline" => outline(host, scope, &decode(path)).await,
         "task" => task(host, scope, &decode(path), &params).await,
         "agent" => agent(host, scope, &decode(path)).await,
@@ -383,7 +392,7 @@ async fn graph(host: &dyn Host, scope: &Scope<'_>, path: &str, params: &HashMap<
                 let _ = writeln!(out, "{}", symbol_line(scope, &hit.symbol));
             }
             if result.hits.is_empty() {
-                out.push_str("Nothing found. Search again with other words, or run `grep -rn` for exact text.\n");
+                out.push_str("Nothing found. Try another concept or search tracked text in the current workspace with `text://<literal>`.\n");
             }
             Ok(out)
         }
@@ -442,7 +451,7 @@ async fn graph(host: &dyn Host, scope: &Scope<'_>, path: &str, params: &HashMap<
                     out.push_str("Nothing in this repository uses it.\n");
                 } else {
                     let name = given.rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).find(|part| !part.is_empty()).unwrap_or(&given);
-                    let _ = writeln!(out, "No call found in the code graph.\nSearch the text for the name: run `grep -rn '{name}' .`");
+                    let _ = writeln!(out, "No call found in the code graph.\nSearch the current workspace with `text://{name}`.");
                 }
             }
             Ok(out)
@@ -586,18 +595,26 @@ async fn lookup_symbol(host: &dyn Host, scope: &Scope<'_>, name: &str) -> Result
 /// At most this many definitions of one name are shown with their code; more are listed.
 const SYMBOL_CODE_MAX: usize = 3;
 
-async fn symbol(host: &dyn Host, scope: &Scope<'_>, name: &str) -> Result<String, UriError> {
+async fn symbol(host: &dyn Host, scope: &Scope<'_>, name: &str, session: SessionRead<'_>) -> Result<String, UriError> {
     if name.trim().is_empty() {
         return Err(UriError::new("bad_uri", "symbol://<name> needs a name, qualified name or sid"));
     }
     let mut result = lookup_symbol(host, scope, name).await?;
     // A definition its file no longer has where the graph says: the index is behind the files.
     // Re-index those files (a deleted file leaves the graph) and look the name up again.
-    let mut stale: Vec<String> = result.matches.iter().filter(|detail| !matches!(read_definition(scope, &detail.symbol), Definition::Lines(_))).map(|detail| detail.symbol.path.clone()).collect();
+    let read_bodies = |found: &SymbolMatches| -> Vec<Definition> {
+        if found.matches.len() > SYMBOL_CODE_MAX { return Vec::new(); }
+        found.matches.iter().map(|detail| read_definition(scope, &detail.symbol)).collect()
+    };
+    let mut bodies = read_bodies(&result);
+    let mut stale: Vec<String> = result.matches.iter().zip(&bodies)
+        .filter(|(_, body)| !matches!(body, Definition::Lines { .. }))
+        .map(|(detail, _)| detail.symbol.path.clone()).collect();
     stale.sort();
     stale.dedup();
     if !stale.is_empty() && host.call("memory.refresh", merge(scope_params(scope), json!({ "paths": stale }))).await.is_ok() {
         result = lookup_symbol(host, scope, name).await?;
+        bodies = read_bodies(&result);
     }
     if result.matches.is_empty() {
         if !stale.is_empty() {
@@ -609,7 +626,7 @@ async fn symbol(host: &dyn Host, scope: &Scope<'_>, name: &str) -> Result<String
     // A name many definitions share: one line each, with the range that reads it (seen: one
     // name with 40 definitions read in full, 41k characters, none of them the one the work needed).
     if result.matches.len() > SYMBOL_CODE_MAX {
-        let mut out = format!("symbol://{name}: {} definitions have this name. Read the one the work is about by its range:\n", result.matches.len());
+        let mut out = format!("symbol://{name}: {} indexed candidates. Read the relevant range and confirm the definition:\n", result.matches.len());
         for detail in &result.matches {
             let symbol = &detail.symbol;
             let head = symbol.signature.lines().next().map(str::trim).filter(|line| !line.is_empty()).unwrap_or(&symbol.qname);
@@ -619,7 +636,7 @@ async fn symbol(host: &dyn Host, scope: &Scope<'_>, name: &str) -> Result<String
     }
     // Each match: its line, what it takes and returns, where it goes next (by name), its code.
     let mut out = String::new();
-    for detail in &result.matches {
+    for (detail, body) in result.matches.iter().zip(bodies) {
         let symbol = &detail.symbol;
         let _ = writeln!(out, "{}", symbol_head(scope, symbol));
         // The rest of what is said about it (its head line shows the first).
@@ -660,8 +677,18 @@ async fn symbol(host: &dyn Host, scope: &Scope<'_>, name: &str) -> Result<String
             let _ = writeln!(out, "Tested by: {}", tests.join(", "));
         }
         let file = rel(scope, &symbol.path);
-        match read_definition(scope, symbol) {
-            Definition::Lines(code) | Definition::Moved(code) => out.push_str(&code),
+        match body {
+            Definition::Lines { path, code } => {
+                if let Some((state, session_id)) = session && path.starts_with(scope.workspace) {
+                    let anchors: Vec<u64> = code.lines().filter_map(hashline::parse_anchor)
+                        .map(|anchor| crate::hashedit::Shown::key(anchor.line, &anchor.tag)).collect();
+                    state.record_matches(session_id, &path, &anchors);
+                }
+                out.push_str(&code);
+            }
+            Definition::Moved => {
+                let _ = writeln!(out, "The indexed range no longer identifies this definition. Read {file}#{} in the current file.", symbol.name);
+            }
             Definition::Gone => {
                 let _ = writeln!(out, "{file} does not exist any more. Search for it: graph://search/{}", symbol.name);
             }

@@ -47,8 +47,22 @@ use cc_protocol::contracts::model::{ChatMessage, ChatResult, methods as model_me
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
+
+/// The owner's global switch. A missing setting preserves learning on existing installations.
+pub const SETTING: &str = "chatflow.learning";
+
+pub async fn enabled(host: &Host) -> bool {
+    match host.call(memory_methods::SETTINGS_GET, json!({"path": SETTING})).await {
+        Ok(setting) => setting.get("value").and_then(Value::as_bool) == Some(true),
+        Err(error) if error.code == cc_protocol::codes::NOT_FOUND => true,
+        Err(error) => {
+            tracing::warn!(%error, "could not read the learning setting; skipping learning");
+            false
+        }
+    }
+}
 
 /// The model conversation every LEARN call runs under (its slot is cleared after each call).
 const CACHE_KEY: &str = "learn";
@@ -69,6 +83,7 @@ enum Job {
 #[derive(Clone)]
 pub struct Learner {
     tx: mpsc::UnboundedSender<Job>,
+    current_pass: watch::Receiver<CancellationToken>,
 }
 
 impl Learner {
@@ -76,6 +91,7 @@ impl Learner {
     pub fn start(host: Host, data: Arc<Data>, park: CancellationToken, paths: crate::replay::Paths, replayer: Arc<dyn crate::replay::Replayer>) -> Self {
         let (tx, mut rx) = mpsc::unbounded_channel::<Job>();
         let again = tx.clone();
+        let (pass_tx, current_pass) = watch::channel(park.child_token());
         tokio::spawn(async move {
             // Records older versions kept in files move into the graph once.
             crate::replay::migrate(&host, &paths).await;
@@ -88,26 +104,32 @@ impl Learner {
                     _ = park.cancelled() => None,
                 };
                 let Some(job) = job else { return };
+                let pass = park.child_token();
+                pass_tx.send_replace(pass.clone());
+                if !enabled(&host).await || pass.is_cancelled() {
+                    continue;
+                }
                 let dataset = data.get();
                 match job {
                     Job::Run { session_id, run_id } => {
-                        if let Err(error) = learn_run(&host, &dataset, &session_id, &run_id, &park).await {
+                        if let Err(error) = learn_run(&host, &dataset, &session_id, &run_id, &pass).await {
                             tracing::warn!(%error, session = %session_id, run = %run_id, "the run was not learned");
                         }
                     }
                     Job::Backlog => {}
                 }
-                if park.is_cancelled() {
+                if pass.is_cancelled() {
                     continue;
                 }
-                match backlog(&host, &dataset, &park).await {
+                match backlog(&host, &dataset, &pass).await {
                     // More may wait: the next pass is queued behind any run that ends meanwhile.
                     Ok(learned) if learned > 0 => {
                         let _ = again.send(Job::Backlog);
                     }
+                    Ok(_) if pass.is_cancelled() => continue,
                     Ok(_) => {
                         // Lessons kept under earlier rules are judged again by the current ones.
-                        match recheck(&host, &dataset, &park).await {
+                        match recheck(&host, &dataset, &pass).await {
                             Ok(true) => {
                                 let _ = again.send(Job::Backlog);
                                 continue;
@@ -115,16 +137,19 @@ impl Learner {
                             Ok(false) => {}
                             Err(error) => tracing::warn!(%error, "stored lessons were not judged again"),
                         }
-                        if replayer.idle() {
-                            match crate::procedures::synthesize(&host, &dataset, &park).await {
+                        if !pass.is_cancelled() && replayer.idle() {
+                            match crate::procedures::synthesize(&host, &dataset, &pass).await {
                                 Ok(true) => { let _ = again.send(Job::Backlog); }
                                 Ok(false) => {}
                                 Err(error) => tracing::warn!(%error, "a reusable procedure was not proposed"),
                             }
                         }
+                        if pass.is_cancelled() {
+                            continue;
+                        }
                         crate::night::report_if_due(&host).await;
-                        if replayer.idle()
-                            && let Some(dom) = crate::replay::replay_one(&host, &paths, replayer.as_ref(), last_dom).await
+                        if !pass.is_cancelled() && replayer.idle()
+                            && let Some(dom) = crate::replay::replay_one(&host, &paths, replayer.as_ref(), last_dom, &pass).await
                         {
                             last_dom = Some(dom);
                             let _ = again.send(Job::Backlog);
@@ -134,7 +159,11 @@ impl Learner {
                 }
             }
         });
-        Self { tx }
+        Self { tx, current_pass }
+    }
+
+    pub fn pause(&self) {
+        self.current_pass.borrow().cancel();
     }
 
     /// Learn this run when the worker gets to it.

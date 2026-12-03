@@ -104,8 +104,6 @@ pub struct Core {
     pub approvals: Mutex<HashMap<String, BTreeSet<String>>>,
     /// The plugin's records in the app's graph (see [`crate::graph`]).
     pub graph: Arc<crate::graph::Graph>,
-    /// Per session: edits of project files since its last run (an edit result names the next step).
-    pub edits_since_run: Mutex<HashMap<String, usize>>,
     /// Per session: the files `edit` created in the running turn (cleared when it ends). The model
     /// may write those whole again: nothing of the user's is in them.
     pub created: Mutex<HashMap<String, BTreeSet<PathBuf>>>,
@@ -219,7 +217,6 @@ impl Core {
             delegated: crate::delegate::Commands::new(graph.clone()),
             mcp: crate::mcp_client::McpServers::new(graph.clone(), std::time::Duration::from_millis(config.default_timeout_ms)),
             graph,
-            edits_since_run: Mutex::new(HashMap::new()),
             created: Mutex::new(HashMap::new()),
             originals: Mutex::new(HashMap::new()),
             refused: Mutex::new(HashMap::new()),

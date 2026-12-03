@@ -31,8 +31,8 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "cortex-protocol"
-version = "1.1.5"
-source = "git+https://github.com/agentbusiness/CortexMeshStandard?tag=v1.1.5#e0277d41830a247df7f13e30ba4029d351fc7a04"
+version = "1.1.6"
+source = "git+https://github.com/agentbusiness/CortexMeshStandard?tag=v1.1.6#9de3a6d8543ecb9826fc45026023b2c07185e8ba"
 dependencies = [
  "serde",
  "serde_json",

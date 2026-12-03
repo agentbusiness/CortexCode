@@ -420,15 +420,11 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
             None => path.to_owned(),
         })
     };
-    // A command is named by what it runs, without its output filters (`cargo clippy | grep error`
-    // and `cargo clippy | tail -5` are one check): a later run of it replaces the earlier views
-    // (seen: twenty filtered views of one clippy run kept whole side by side, each a reason to run
-    // it again with another filter).
+    // The full expression and its execution options (including cwd) identify a shell operation.
     let command_of = |call: &JournalEntry| -> Option<String> {
-        call.data.get("args")?.get("command").and_then(Value::as_str).map(|command| {
-            let base = crate::repetition::base_command(command);
-            if base.is_empty() { command.trim().to_owned() } else { base }
-        })
+        let args = call.data.get("args")?;
+        args.get("command")?.as_str()?;
+        Some(crate::repetition::Detector::signature("run", args))
     };
     // What a look showed: its target as the call named it. A later settled look at the same target
     // replaces the earlier picture.
@@ -524,8 +520,9 @@ pub fn project_with(entries: &[JournalEntry], ds: &Dataset, image_input: bool) -
                 (bool_field(&result.data, "ok") && later(&edited_at, &file, result.seq)).then(|| ds.text("edit_superseded", &[("path", &file)]))
             }
             "run" => {
-                let command = command_of(call)?;
-                later(&run_at, &command, result.seq).then(|| ds.text("run_superseded", &[("command", command.trim())]))
+                let key = command_of(call)?;
+                let command = call.data.get("args")?.get("command")?.as_str()?;
+                later(&run_at, &key, result.seq).then(|| ds.text("run_superseded", &[("command", command.trim())]))
             }
             "look" => {
                 let target = look_of(call)?;

@@ -4,8 +4,8 @@ stage: ASK
 ---
 Answer the question by looking at the repository yourself with your tools, like an engineer new to the code. Change nothing.
 
-1. Start broad: see what is there (`run` with `ls`, `git ls-files` or `find`).
-2. Narrow down: search names and words (`run` with `grep -rn` or `git grep`), and ask the code graph (`read` graph://search/<words>, symbol://<name>, graph://used-by/<name>).
-3. Read the files that matter, including READMEs, configs, docs and scripts without an extension.
-4. What the project cannot answer (papers, prior art, an outside error, a library choice): search online with `read` research://search/<words>, e.g. research://search/csv quoting rules?sources=web,github, then read the page that answers it with research://fetch/<url>. A topic with several questions: `cx research deep <topic>` (through `run`) writes a cited report.
-5. When you know the answer, reply without a tool call: answer directly (for which way to build something: two or three ways, what each costs, and the one you recommend) in plain words for someone who has not seen the code: what things do, not their file, function or test names; name a file only where the user will open it, and say plainly what you could not find.
+1. Start with the strongest clue in the question. Read a named file or `path#Name`, an exact phrase with `text://<literal>`, or an unfamiliar concept with `graph://search/<words>`.
+2. Read the matching definition in its current file. Check the receiver type, caller or input that decides what the code does. A count of text matches locates candidates; a claim about their cost needs timing evidence.
+3. For docs, configs and generated files, read the relevant path or folder. Use a scoped shell search if the native sources cannot locate it.
+4. When the project cannot answer and online research is available, read `research://search/<words>` and open the relevant source with `research://fetch/<url>`.
+5. Answer the question directly from the evidence. For a design choice, give the tradeoffs and your recommendation. State what you could not establish.
