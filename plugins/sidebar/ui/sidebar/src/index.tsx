@@ -48,6 +48,7 @@ const STATUS_LABEL: Record<string, string> = {
   failed: 'Failed',
   cancelled: 'Stopped',
   working: 'Working',
+  verifying: 'Verifying',
   queued: 'Queued',
   blocked: 'Blocked',
   stopped: 'Stopped',
@@ -328,6 +329,7 @@ function Sidebar() {
         <host.Slots name="sidebar.actions@1" className="cx-action" />
       </div>
       {error && <p className="inline-error" role="alert">{error}</p>}
+      <ModelActivity />
       <div className="cx-sidebar-scroll" ref={scroller} onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}>
         {projects.error && !projects.data && <p className="hint cx-pad">The frame did not list the projects: {projects.error}</p>}
         {projects.data && list.length === 0 && (
@@ -419,6 +421,7 @@ function Strip({ rows, notices, isSelected, selectedSession, onSelect, onExpand 
   return (
     <div className="cx-sidebar cx-strip" data-build={__CORTEX_BUILD__} data-mode="strip">
       <host.Slots name="sidebar.actions@1" className="cx-strip-action" props={{ compact: true }} />
+      <ModelActivity compact />
       <div className="cx-strip-scroll">
         {rows.map((row) => (
           <ComputerScope key={row.key} node={row.node}>
@@ -474,7 +477,7 @@ function StripProject({ project, remote, notices, selected, selectedSession, onS
         const notice = row.sessionId && selectedSession !== row.sessionId ? notices.get(row.sessionId) : undefined;
         const state = `${notice ? `${agentLabel(row.status)}; ${notice.label}: ${notice.title}` : agentLabel(row.status)}; ${workerLabel(row.worker)}`;
         return (
-          <button key={row.name} type="button" className={`cx-strip-mark cx-strip-agent${row.sessionId && selectedSession === row.sessionId ? ' sel' : ''}${notice ? ' cx-notice' : ''}`}
+          <button key={row.sessionId ?? row.name} type="button" className={`cx-strip-mark cx-strip-agent${row.sessionId && selectedSession === row.sessionId ? ' sel' : ''}${notice ? ' cx-notice' : ''}`}
             data-strip-agent={row.name} data-worker={row.worker} data-status={row.status} data-notice={notice?.kind} disabled={!row.sessionId} aria-label={`@${row.name}, ${state}`}
             title={`@${row.name}${row.title ? ` · ${row.title}` : ''} · ${project.name} — ${state}`} onClick={() => row.sessionId && onSelect(row.sessionId)}>
             <span className="cx-strip-code"><span className="cx-strip-at">@</span>{markCode(row.name).slice(0, 2)}</span>
@@ -545,10 +548,15 @@ function ProjectBlock({ row, index, notices, open, onToggle, selected, selectedS
     else looseAgents.push(agentRow);
   }
 
+  // Folding hides history. Keep every active conversation and agent directly accessible.
+  const visibleAgents = (rows: AgentRow[]) => open ? rows : rows.filter((agent) => isActive(agent.status));
+  const visibleLooseAgents = visibleAgents(looseAgents);
+  const visibleChats = open ? chats : chats.filter((chat) => isActive(sessionState(chat, agentsOf.get(chat.id) ?? NO_AGENTS).status));
+
   const agentItem = (agentRow: AgentRow) => {
     const notice = agentRow.sessionId && selectedSession !== agentRow.sessionId ? notices.get(agentRow.sessionId) : undefined;
     return (
-      <li key={agentRow.name} className={['cx-row', agentRow.sessionId && selectedSession === agentRow.sessionId ? 'sel' : '', notice ? 'cx-notice' : ''].filter(Boolean).join(' ') || undefined}
+      <li key={agentRow.sessionId ?? agentRow.name} className={['cx-row', agentRow.sessionId && selectedSession === agentRow.sessionId ? 'sel' : '', notice ? 'cx-notice' : ''].filter(Boolean).join(' ') || undefined}
         data-agent={agentRow.name} data-status={agentRow.status} data-notice={notice?.kind}>
         <button type="button" disabled={!agentRow.sessionId} onClick={() => agentRow.sessionId && onSelect(agentRow.sessionId)}
           title={agentRow.sessionId ? `Show @${agentRow.name}'s session${notice ? ` — ${notice.title}` : ''}` : `@${agentRow.name} has no session yet`}>
@@ -569,11 +577,11 @@ function ProjectBlock({ row, index, notices, open, onToggle, selected, selectedS
             </div>
           </div>
         </button>
-        <DeleteButton what="agent" verb="Stop" detail="its run ends and its task is cancelled; what it changed stays in the files"
+        {agentRow.canStop && <DeleteButton what="agent" verb="Stop" detail="its run ends and its task is cancelled; what it changed stays in the files"
           onDelete={async () => {
             await onStopAgent(agentRow.name);
             await Promise.all([agents.refresh(), sessions.refresh()]);
-          }} />
+          }} />}
       </li>
     );
   };
@@ -584,7 +592,7 @@ function ProjectBlock({ row, index, notices, open, onToggle, selected, selectedS
     const notice = agentRow.sessionId ? notices.get(agentRow.sessionId) : undefined;
     const state = `${agentLabel(agentRow.status)}; ${workerLabel(agentRow.worker)}`;
     return (
-      <button key={agentRow.name} type="button" className={`cx-chip${notice ? ' cx-notice' : ''}`} data-chip-agent={agentRow.name} data-status={agentRow.status} data-notice={notice?.kind}
+      <button key={agentRow.sessionId ?? agentRow.name} type="button" className={`cx-chip${notice ? ' cx-notice' : ''}`} data-chip-agent={agentRow.name} data-status={agentRow.status} data-notice={notice?.kind}
         disabled={!agentRow.sessionId} onClick={() => agentRow.sessionId && onSelect(agentRow.sessionId)} aria-label={`@${agentRow.name}, ${state}`}
         title={`@${agentRow.name}${agentRow.title ? ` · ${agentRow.title}` : ''} — ${notice ? `${notice.label}: ${notice.title}` : state}`}>
         <StatePip status={agentRow.status} />
@@ -620,14 +628,14 @@ function ProjectBlock({ row, index, notices, open, onToggle, selected, selectedS
           onDelete={onDelete} />
       </div>
       <ProjectAbout row={row} />
-      {open && (
+      {(open || visibleChats.length > 0 || visibleLooseAgents.length > 0) && (
         <>
           <ul className="lst cx-sessions" aria-label={`Conversations in ${project.name}`}>
-            {chats.map((session) => {
-              const own = agentsOf.get(session.id) ?? NO_AGENTS;
-              // Its agents are rows while the conversation or one of them is the one shown; chips otherwise.
-              const unfolded = own.length > 0 && selectedSession !== null
-                && (selectedSession === session.id || own.some((agentRow) => agentRow.sessionId === selectedSession));
+            {visibleChats.map((session) => {
+              const own = visibleAgents(agentsOf.get(session.id) ?? NO_AGENTS);
+              // Active agents show their task and state even when another conversation is selected.
+              const unfolded = own.some((agent) => isActive(agent.status)) || (own.length > 0 && selectedSession !== null
+                && (selectedSession === session.id || own.some((agentRow) => agentRow.sessionId === selectedSession)));
               const label = `Agents started by ${session.title.trim() || 'this conversation'}`;
               return (
                 <Fragment key={session.id}>
@@ -655,13 +663,13 @@ function ProjectBlock({ row, index, notices, open, onToggle, selected, selectedS
               );
             })}
           </ul>
-          {looseAgents.length > 0 && (
+          {visibleLooseAgents.length > 0 && (
             <>
               <div className="cx-sub">
                 <span className="ap faint" title="Agents whose conversation is not in this list">Agents without a conversation</span>
               </div>
               <ul className="lst cx-agents" aria-label={`Agents without a conversation in ${project.name}`}>
-                {looseAgents.map(agentItem)}
+                {visibleLooseAgents.map(agentItem)}
               </ul>
             </>
           )}
@@ -805,7 +813,7 @@ function leavesList(status: string): boolean {
 }
 
 function isActive(status: string): boolean {
-  return status === 'running' || status === 'working' || status === 'queued' || needsYou(status);
+  return status === 'running' || status === 'working' || status === 'queued' || status === 'verifying' || needsYou(status);
 }
 
 /**
@@ -841,6 +849,7 @@ function statusTone(status: string): string {
 
 interface AgentRow {
   name: string;
+  canStop: boolean;
   status: string;
   /** Who does its work (`agents.agent.worker`): `local`, `claude` or `openai`. */
   worker: string;
@@ -866,14 +875,30 @@ function useWaiting(projectId: string): Set<string> {
  * The sessions the model answers now: the keys of its busy slots (`model.slots`; a session's model
  * calls are keyed by its id). Read again when a request is queued, starts or ends.
  */
-function useServed(): Set<string> {
-  const slots = useQuery<{ slots?: Array<{ busy: boolean; cache_key?: string | null }> }>('model.slots', (c) => c.call('model.slots', {}), {
+function useModelSlots() {
+  return useQuery<{ slots?: Array<{ busy: boolean; cache_key?: string | null }>; queued?: number }>('model.slots', (c) => c.call('model.slots', {}), {
     topics: ['model.progress'],
     when: (_topic, data) => {
       const event = data as { phase?: string; prefill_done?: number } | null;
       return !!event && (event.phase === 'queued' || event.phase === 'done' || (event.phase === 'prefill' && (event.prefill_done ?? 0) === 0));
     },
   });
+}
+
+function ModelActivity({ compact = false }: { compact?: boolean }) {
+  const slots = useModelSlots();
+  const busy = slots.data?.slots?.filter((slot) => slot.busy) ?? [];
+  const queued = slots.data?.queued ?? 0;
+  if (!busy.length && !queued) return null;
+  const details = [busy.length ? `${busy.length} running` : '', queued ? `${queued} queued` : ''].filter(Boolean).join(', ');
+  const triaging = busy.some((slot) => slot.cache_key === 'security-filter');
+  const compactLabel = busy.length ? `Model ${busy.length}` : `Queue ${queued}`;
+  const label = `Local model · ${details}${triaging ? ' · Security triage' : ''}`;
+  return <div className="ap origin cx-model-activity" aria-label={label} title={label}>{compact ? compactLabel : label}</div>;
+}
+
+function useServed(): Set<string> {
+  const slots = useModelSlots();
   return new Set((slots.data?.slots ?? []).filter((slot) => slot.busy && slot.cache_key).map((slot) => slot.cache_key as string));
 }
 
@@ -908,9 +933,11 @@ function WorkerTag({ worker, away }: { worker: string; away?: string }) {
  */
 function mergeAgents(records: AgentRecord[], sessions: Session[], waiting: Set<string>): AgentRow[] {
   const rows = new Map<string, AgentRow>();
+  const otherActiveSessions: AgentRow[] = [];
   for (const record of records) {
     rows.set(record.name, {
       name: record.name,
+      canStop: true,
       status: record.status === 'working' && waiting.has(record.name) ? 'queued' : record.status,
       worker: (record as AgentRecord & { worker?: string }).worker || 'local',
       role: record.role,
@@ -920,23 +947,35 @@ function mergeAgents(records: AgentRecord[], sessions: Session[], waiting: Set<s
       parent: null,
     });
   }
-  for (const session of sessions) {
+  for (const session of orderSessions(sessions)) {
     const name = session.agent ?? session.title;
     const existing = rows.get(name);
     if (existing) {
-      // An agent name can have older sessions. Only its current session supplies live state.
-      if (existing.sessionId && existing.sessionId !== session.id) continue;
+      // A name can be reused. A still-active older session opens by ID, but stopping
+      // by name here would stop the current agent instead.
+      if (existing.sessionId && existing.sessionId !== session.id) {
+        if (isActive(session.status)) otherActiveSessions.push(rowFromSession(session, name));
+        continue;
+      }
       existing.sessionId = existing.sessionId ?? session.id;
       existing.title = session.title || existing.title;
       existing.parent = session.parent ?? existing.parent;
-      // Its run was stopped from its session: the agent is stopped too, unless it had finished.
+      if (isActive(session.status) && !isActive(existing.status)) existing.status = session.status === 'running' ? 'working' : session.status;
       if (session.status === 'cancelled' && existing.status !== 'done') existing.status = 'stopped';
       existing.updated = Math.max(existing.updated, session.updated_ms);
     } else {
-      rows.set(name, { name, status: session.status === 'running' ? 'working' : session.status, worker: 'local', role: null, sessionId: session.id, title: session.title || null, updated: session.updated_ms, parent: session.parent ?? null });
+      rows.set(name, rowFromSession(session, name));
     }
   }
-  return [...rows.values()].filter((row) => !leavesList(row.status)).sort((a, b) => Number(isActive(b.status)) - Number(isActive(a.status)) || b.updated - a.updated);
+  return [...rows.values(), ...otherActiveSessions].filter((row) => !leavesList(row.status)).sort((a, b) => Number(isActive(b.status)) - Number(isActive(a.status)) || b.updated - a.updated);
+}
+
+function rowFromSession(session: Session, name: string): AgentRow {
+  return {
+    name, canStop: false, status: session.status === 'running' ? 'working' : session.status,
+    worker: 'local', role: null, sessionId: session.id, title: session.title || null,
+    updated: session.updated_ms, parent: session.parent ?? null,
+  };
 }
 
 export default definePlugin({ slot: 'workbench.sidebar@1', component: SidebarRoot });

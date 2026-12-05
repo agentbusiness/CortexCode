@@ -166,10 +166,11 @@ The plugin's backend serves, beside `skills@1`, the methods of
    alert); then the local model, in one constrained call with the class's decision card: reason
    first, then `dismiss`, `hardening`, `alert` or `investigate`. Text from the project and from
    packages is data to the model; an instruction inside it is a reason to alert.
-5. **Investigations.** What the model sends to `investigate` gets a chat session of its own, one at
+5. **Investigations.** An unsettled finding stays visible as an alert until you choose **Investigate**. Enabling
+   `security.investigate` lets the filter start that session automatically. Each investigation gets a chat session of its own, one at
    a time (`Investigate: <title>`): it reads the code and records `verdict <id> alert|quiet` with its
    evidence; a session that ends without one leaves the finding shown as an alert.
-6. **The same mistake elsewhere.** A finding fixed in a session (`memory.security.changed` with
+6. **The same mistake elsewhere.** With `security.variants` enabled, a finding fixed in a session (`memory.security.changed` with
    status `fixed`) queues one search, beside the investigations and never together with one. The
    host gathers, with no model step, the fixing session's real change (`tools.timeline` for the
    session, `tools.timeline.diff` per file; the finding's stored commit is the one before the fix)
@@ -188,8 +189,8 @@ The plugin's backend serves, beside `skills@1`, the methods of
    critical, high and called) is told at once; the other alerts in one daily digest; quiet and muted
    findings never.
 
-Settings (`memory.settings`, section `security`, all optional): `investigate` (true),
-`variants` (true: the search after a fix), `validate_secrets` (false), `notify` (`alerts`, `urgent` or `off`), `delta_minutes` (15),
+Settings (`memory.settings`, section `security`, all optional): `investigate` (false),
+`variants` (false, enables the search after a fix), `validate_secrets` (false), `notify` (`alerts`, `urgent` or `off`), `delta_minutes` (15),
 `full_hours` (24). The per-project dependency watch routines an earlier version made are ended at
 the first full sweep. The install gate (the tools plugin, before an install command runs) checks
 the same live sources and adds a note when the version an install takes was published less than

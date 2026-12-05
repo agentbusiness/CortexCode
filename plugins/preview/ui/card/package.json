@@ -1,7 +1,7 @@
 {
   "name": "@cortex-ui/preview-card",
   "version": "0.1.0",
-  "description": "The project's running app in the card: each service's state, Run the app, Show, Restart, Stop, and one failure card with Fix this.",
+  "description": "The project's running app in the card: each service's state, address and controls.",
   "type": "module",
   "license": "Apache-2.0",
   "cortex": {

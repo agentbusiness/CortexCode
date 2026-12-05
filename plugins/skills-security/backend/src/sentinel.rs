@@ -8,12 +8,12 @@
 //!   findings into each project's graph, closes the ones a complete sweep no longer sees, and
 //!   records the feed cursor, the trees' stamps and posture, and what it found on the computer.
 //! - **The filter** then judges every finding not judged yet (`triage.rs`), wherever it came from:
-//!   a sweep, an audit, a review. Findings the model could not settle are investigated, one session
-//!   at a time.
+//!   a sweep, an audit, a review. Unsettled findings stay alerts unless automatic investigations
+//!   are enabled or the person requests one.
 //! - **Notifications.** An alert that is urgent (malicious, a campaign indicator, a live credential,
 //!   exploited, critical) is told at once; the other alerts wait for one daily digest. Nothing
 //!   quiet or muted is ever told.
-//! - **The same mistake elsewhere** (siblings). A finding fixed in a session queues one search,
+//! - **The same mistake elsewhere** (siblings). When enabled, a finding fixed in a session queues one search,
 //!   beside the investigations and never with one: the sentinel runs one session at a time. The
 //!   host gathers the session's real change (`tools.timeline`, `tools.timeline.diff`) and the
 //!   places to compare (`siblings.rs`), with no model step; then one session per fixed finding
@@ -64,7 +64,7 @@ struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { investigate: true, variants: true, validate: false, delta_ms: 15 * MINUTE_MS, full_ms: DAY_MS, notify: "alerts".into() }
+        Self { investigate: false, variants: false, validate: false, delta_ms: 15 * MINUTE_MS, full_ms: DAY_MS, notify: "alerts".into() }
     }
 }
 
@@ -792,9 +792,6 @@ impl Sentinel {
                     if let Ok(list) = store::findings(&ctx, &project.project_id, &["open", "fixing"], Some(&["investigating"])).await {
                         let mut state = lock(&self.state);
                         for finding in list.into_iter().filter(|f| f.investigation_session.is_none()) {
-                            if !state.settings.investigate && finding.triage_by.as_deref() != Some("user") {
-                                continue;
-                            }
                             state.queue.push_back((project.project_id.clone(), finding.id));
                         }
                     }
@@ -808,6 +805,15 @@ impl Sentinel {
                 continue;
             }
             if !lock(&self.state).settings.investigate && finding.triage_by.as_deref() != Some("user") {
+                // Older scans can leave an automatic investigation queued with no session.
+                // Return it to the alert list so the person can choose Investigate.
+                let alert = SecurityTriage {
+                    id, triage: "alert".into(), reason: finding.triage_reason.unwrap_or_default(),
+                    by: finding.triage_by.unwrap_or_else(|| "host".into()), ..Default::default()
+                };
+                if let Err(error) = store::judge(&ctx, &project_id, vec![alert]).await {
+                    tracing::warn!(%error, "could not return a queued investigation to the alert list");
+                }
                 continue;
             }
             match self.open_investigation(&ctx, &project_id, &finding).await {
@@ -1000,6 +1006,9 @@ impl Sentinel {
         };
         // Only "away for now" fails the gathering; a search that finds nothing is an empty list.
         let Ok(candidates) = siblings::candidates(ctx, project_id, &fixed, &known).await else { return Start::Later };
+        if !lock(&self.state).settings.variants {
+            return Start::Skipped;
+        }
         if candidates.is_empty() {
             let steps = Some((change.first_step, change.last_step));
             if let Err(error) = store::searched(ctx, project_id, &fixed, "searched for the same mistake elsewhere: no other place resembles the fixed one", steps).await {

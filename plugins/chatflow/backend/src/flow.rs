@@ -1581,8 +1581,7 @@ fn accept_run_text(data: &crate::data::Dataset, command: &str, exit: Option<i64>
     let inline = words.any(|word| matches!(word, "-c" | "-e" | "--eval" | "--print"));
     let reader = matches!(first, "echo" | "printf" | "cat" | "head" | "tail" | "grep" | "rg" | "sed" | "awk" | "ls" | "find");
     let compound = command.contains([';', '|', '&', '`', '$', '\n']);
-    RunEvidence { view, output: if own || inline || reader || compound || exit.parse::<i64>().is_err() { String::new() } else { output.to_owned() } }
-
+    RunEvidence { view, output: if own || inline || reader || compound || exit.is_none() { String::new() } else { output.to_owned() } }
 }
 
 fn shown_runs(data: &crate::data::Dataset, runs: Vec<RunEvidence>) -> (String, HashSet<String>) {

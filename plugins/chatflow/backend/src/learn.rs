@@ -50,13 +50,13 @@ use std::sync::Arc;
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
-/// The owner's global switch. A missing setting preserves learning on existing installations.
+/// The owner's global switch. Learning runs only when explicitly enabled.
 pub const SETTING: &str = "chatflow.learning";
 
 pub async fn enabled(host: &Host) -> bool {
     match host.call(memory_methods::SETTINGS_GET, json!({"path": SETTING})).await {
         Ok(setting) => setting.get("value").and_then(Value::as_bool) == Some(true),
-        Err(error) if error.code == cc_protocol::codes::NOT_FOUND => true,
+        Err(error) if error.code == cc_protocol::codes::NOT_FOUND => false,
         Err(error) => {
             tracing::warn!(%error, "could not read the learning setting; skipping learning");
             false

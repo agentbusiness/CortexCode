@@ -1,10 +1,8 @@
 # @cortex-ui/preview-card
 
-The project's running app in the card: each service with its state in plain words (starting, with
-the line it printed last; running, with its address; stopped), Show, Restart and Stop. The app
-starts by itself the first time a project is opened in the window, when the project says how it
-runs; otherwise one button, Run the app. Something wrong is one card: the cause in plain words and
-Fix this, which sends it whole to the conversation.
+Each service has a row with its state, its address when ready, and its controls. A service that
+failed to start shows “Not running” and can be retried if it has a start command. Declared
+services start when the project first opens in the window.
 
 - **Plugin id:** `preview.card`
 - **Slot:** `card.preview@1`

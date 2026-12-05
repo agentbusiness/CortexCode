@@ -96,7 +96,10 @@ function ComposerPlugin() {
     { topics: ['agents.changed'] },
   );
   const runningAgents = (agents.data ?? []).filter((agent) => ['working', 'running', 'blocked', 'verifying'].includes(agent.status));
-  const agentName = session?.kind === 'agent' ? session.agent ?? null : null;
+  // Names can be reused. Controls for an older session must address its own run.
+  const agentName = session?.kind === 'agent'
+    ? agents.data?.find((agent) => agent.session_id === session.id)?.name ?? null
+    : null;
   const running = isRunning(journal.entries) || flow.data?.running === true;
   // An agent is also at work between its runs (waiting for a slot, blocked, being verified).
   const stoppable = running || (agentName !== null && runningAgents.some((agent) => agent.name === agentName));

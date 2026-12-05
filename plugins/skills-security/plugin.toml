@@ -7,7 +7,7 @@
 [plugin]
 id = "skills-security"
 name = "Security skills"
-version = "0.1.28"
+version = "0.1.29"
 description = "Security know-how for the model (a whole-codebase audit, a review of a change, the triage of a reported vulnerability, a fix) with the bundled secaudit tool; and the security sentinel: every project of this computer swept for new advisories every few minutes and for supply-chain, CI, AI-agent-file and credential signals daily, each finding judged by host rules and the local model, only real alerts shown in colour and told, the rest kept grey."
 license = "UNLICENSED"
 platforms = ["macos", "linux"]
@@ -57,8 +57,8 @@ dirs = ["data"]
 [settings]
 section = "security"
 keys = [
-  "security.investigate (boolean, default true): what the fast filter cannot settle is investigated by a session",
-  "security.variants (boolean, default true): after a fix, the other places with the same mistake are searched by a session",
+  "security.investigate (boolean, default false): what the fast filter cannot settle is investigated by a session",
+  "security.variants (boolean, default false): after a fix, the other places with the same mistake are searched by a session",
   "security.validate_secrets (boolean, default false): ask each credential's own provider whether it is live",
   "security.notify (alerts | urgent | off, default alerts): urgent alerts at once and a daily digest of the rest",
   "security.delta_minutes (number, default 15)", "security.full_hours (number, default 24)",

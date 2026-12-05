@@ -3,8 +3,8 @@
 The project's app, running and kept running. What the project declares runs as a background job
 on a free port, is watched until it answers, is restarted when it crashes, is shown in a browser
 tab of its own, and what goes wrong in it is pushed as events. The person never chooses a port and
-never configures anything: "Run the app" just works, progress shows from the first second, and a
-failure is one card with its cause in plain words and Fix this. Contract: `preview@1`
+never configures anything: the card shows each service’s state, address and controls.
+Diagnostic details are available through preview logs and events. Contract: `preview@1`
 (`protocol/src/contracts/preview.rs`). Design: `docs/BUILDER-PLAN.md` section 3 and 4.1 (tier A).
 
 Rules it keeps: the graph is the only record (previews, the commands the person gave, the names of
@@ -18,7 +18,7 @@ without it a preview runs and reports its build errors, and opens its tab when t
 |---|---|
 | `plugin.toml` | identity, build command and output, provides / publishes / uses, the UI package, `data/` |
 | `backend/` | Cargo workspace (depends on `cc-protocol`, `cc-lang-kit` and `cortex-stats-kit` by path), binary `cc-preview`: category `preview`, contract `preview@1` |
-| `ui/card/` | `card.preview@1`: the project's services in the card, Run the app, Show, Restart, Stop, the failure card with Fix this |
+| `ui/card/` | `card.preview@1`: the project's services in the card, Run the app, Show, Restart, Stop, Try again |
 | `data/skills/` | `preview-run`: how the model sees the running app, reads its errors, restarts it, and asks once how it runs |
 | `data/stamp/vite-stamp.mjs` | the dependency-free Vite plugin that stamps every intrinsic element with `data-cx-src="<path>:<line>:<col>"` in development |
 

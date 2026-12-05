@@ -2,6 +2,8 @@
 
 The workbench sidebar (`workbench.sidebar@1`): projects with their conversations and agents, live from the frame (a session with a notification CortexCode showed only in the app — its window was in front, or macOS did not show it — carries a mark until it is opened; read from `notify.history`, cleared by cc-notify on `notify.changed`), and the actions it hosts (`sidebar.actions@1`): Open project (the native folder dialog, then `frame.project.open`) and New chat.
 
+Folding a project keeps its active sessions and agents visible. Each running session opens by its own ID, even when two sessions share an agent name. The sidebar also shows local model activity during background calls such as security triage.
+
 One self-contained plugin folder, separable into its own repository (only `cc-protocol` and `@cortex/sdk` come from outside):
 
 | Path | What |

@@ -3,6 +3,8 @@
 #cc .cx-sidebar>.bar{padding:8px 16px 8px 0;gap:8px;justify-content:flex-start;box-sizing:border-box;min-height:0px;}
 #cc .cx-sidebar .cx-action{flex:0 0 auto;}
 #cc .cx-sidebar>.inline-error{margin:8px 16px 0 0;}
+#cc .cx-model-activity{padding:4px 8px;line-height:1.4;}
+#cc .cx-strip .cx-model-activity{padding:4px 0;text-align:center;}
 #cc .cx-sidebar-scroll{flex:1;min-height:0;overflow:auto;padding:0 0 24px;}
 #cc .cx-pad{padding:16px 16px 0 0;}
 #cc .cx-flush{padding:0;}

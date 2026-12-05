@@ -45,8 +45,7 @@ uses = [
 dir = "ui"
 build = ["npm", "run", "build"]
 
-# The project card's section: each service with its state, Run the app, Restart, Stop, and one
-# failure card with Fix this.
+# The project card shows each service's state, address and controls.
 [[ui.package]]
 dir = "ui/card"
 id = "preview.card"
